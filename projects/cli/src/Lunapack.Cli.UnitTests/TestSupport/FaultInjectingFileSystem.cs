@@ -1,7 +1,7 @@
 using System.IO.Abstractions;
 using System.Reflection;
 
-namespace Lunapack.Cli.UnitTests;
+namespace Lunapack.Cli.UnitTests.TestSupport;
 
 internal sealed class FaultInjectingFileSystem : IFileSystem
 {

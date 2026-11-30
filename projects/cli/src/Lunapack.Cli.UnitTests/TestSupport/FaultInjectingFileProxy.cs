@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 
-namespace Lunapack.Cli.UnitTests;
+namespace Lunapack.Cli.UnitTests.TestSupport;
 
 public class FaultInjectingFileProxy : DispatchProxy
 {

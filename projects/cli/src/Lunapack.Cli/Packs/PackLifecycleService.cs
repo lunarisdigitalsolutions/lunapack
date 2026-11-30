@@ -2063,11 +2063,11 @@ internal sealed class PackLifecycleService(
 
         var isCheckpointPersisted = false;
         var isPersisted = false;
-        string? operationError = null;
-        var rollbackResult = new PackUpdateRollbackResult([]);
+        string? operationError;
+        PackUpdateRollbackResult rollbackResult;
         try
         {
-            var completion = await CompleteUpdateAsync(
+            (operationError, isCheckpointPersisted, isPersisted) = await CompleteUpdateAsync(
                 state,
                 nextConfiguration,
                 graph,
@@ -2078,9 +2078,6 @@ internal sealed class PackLifecycleService(
                 authorizedHooks,
                 cancellationToken
             );
-            isCheckpointPersisted = completion.IsCheckpointPersisted;
-            isPersisted = completion.IsPersisted;
-            operationError = completion.Error;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
