@@ -138,7 +138,33 @@ internal sealed class CacheEntryLease : IDisposable
                 : normalized;
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes(comparable));
         var bucket = Convert.ToHexString(digest, 0, 2)[..3].ToLowerInvariant();
-        return fileSystem.Path.Combine(root, CoordinationDirectoryName, bucket);
+        return fileSystem.Path.Combine(GetCoordinationDirectory(fileSystem, location), bucket);
+    }
+
+    internal static string GetCoordinationDirectory(IFileSystem fileSystem, CacheLocation location)
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        ArgumentNullException.ThrowIfNull(location);
+        var root = fileSystem.Path.GetFullPath(location.Root);
+        var parent = fileSystem.Path.GetDirectoryName(root);
+        if (string.IsNullOrEmpty(parent))
+        {
+            throw new IOException("The cache location parent could not be identified.");
+        }
+
+        var comparableRoot =
+            fileSystem.Path.DirectorySeparatorChar == '\\' || OperatingSystem.IsMacOS()
+                ? root.ToUpperInvariant()
+                : root;
+        var rootIdentity = Convert
+            .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(comparableRoot)), 0, 8)
+            .ToLowerInvariant();
+        return fileSystem.Path.Combine(
+            parent,
+            CoordinationDirectoryName,
+            location.Kind.ToString(),
+            rootIdentity
+        );
     }
 
     public void Dispose()

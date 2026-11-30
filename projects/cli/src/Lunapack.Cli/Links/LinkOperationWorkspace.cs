@@ -9,11 +9,13 @@ namespace Lunapack.Cli.Links;
 internal sealed class LinkOperationWorkspace : IDisposable
 {
     private readonly IFileSystem _fileSystem;
+    private readonly LunapackTemporaryWorkspace _workspace;
 
-    private LinkOperationWorkspace(IFileSystem fileSystem, string directory)
+    private LinkOperationWorkspace(IFileSystem fileSystem, LunapackTemporaryWorkspace workspace)
     {
         _fileSystem = fileSystem;
-        Directory = directory;
+        _workspace = workspace;
+        Directory = workspace.Path;
     }
 
     public string Directory { get; }
@@ -22,9 +24,23 @@ internal sealed class LinkOperationWorkspace : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
 
-        var directory = LunapackTemporaryPaths.CreateLinksWorkspace(fileSystem);
-        fileSystem.Directory.CreateDirectory(directory);
-        return new LinkOperationWorkspace(fileSystem, directory);
+        var path = LunapackTemporaryPaths.CreateLinksWorkspace(fileSystem);
+        var workspace = LunapackTemporaryWorkspace.Create(
+            fileSystem,
+            CacheLocationKind.Links,
+            path,
+            cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath)
+        );
+        try
+        {
+            fileSystem.Directory.CreateDirectory(path);
+            return new LinkOperationWorkspace(fileSystem, workspace);
+        }
+        catch
+        {
+            workspace.Dispose();
+            throw;
+        }
     }
 
     public async Task<ManifestOperationResult<string>> WriteAsync(
@@ -97,5 +113,5 @@ internal sealed class LinkOperationWorkspace : IDisposable
 
     public byte[] Read(string snapshotPath) => _fileSystem.File.ReadAllBytes(snapshotPath);
 
-    public void Dispose() => GitTemporaryWorkspace.Delete(_fileSystem, Directory);
+    public void Dispose() => _workspace.Dispose();
 }

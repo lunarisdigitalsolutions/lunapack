@@ -1,25 +1,18 @@
-using System.IO.Abstractions;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Packs.Planning;
 
 namespace Lunapack.Cli.Sources.Git;
 
 internal sealed class GitPackMaterialization(
-    IFileSystem fileSystem,
     ResolvedPackGraph graph,
-    string? workspace,
-    IOperationSnapshotSecurity snapshotSecurity
+    LunapackTemporaryWorkspace workspace
 ) : IAsyncDisposable
 {
     public ResolvedPackGraph Graph { get; } = graph;
 
     public ValueTask DisposeAsync()
     {
-        if (workspace is not null)
-        {
-            snapshotSecurity.PrepareForDelete(fileSystem, workspace);
-        }
-        GitTemporaryWorkspace.Delete(fileSystem, workspace);
-
+        workspace.Dispose();
         return ValueTask.CompletedTask;
     }
 }

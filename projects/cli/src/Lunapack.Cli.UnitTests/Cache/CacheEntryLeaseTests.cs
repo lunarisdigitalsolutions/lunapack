@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Abstractions;
 using Lunapack.Cli.Cache;
 
@@ -5,11 +6,7 @@ namespace Lunapack.Cli.UnitTests.Cache;
 
 public sealed class CacheEntryLeaseTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(),
-        "lunapack-cache-lease-tests",
-        Guid.NewGuid().ToString("N")
-    );
+    private readonly ConcurrentBag<string> _roots = [];
 
     [Test]
     public async Task TryAcquire_WhenAnotherLeaseIsHeld_ReportsActive()
@@ -76,10 +73,7 @@ public sealed class CacheEntryLeaseTests : IDisposable
         await Assert
             .That(
                 fileSystem.Directory.Exists(
-                    fileSystem.Path.Combine(
-                        location.Root,
-                        CacheEntryLease.CoordinationDirectoryName
-                    )
+                    CacheEntryLease.GetCoordinationDirectory(fileSystem, location)
                 )
             )
             .IsFalse();
@@ -99,26 +93,65 @@ public sealed class CacheEntryLeaseTests : IDisposable
         await Assert.That(fileSystem.Path.GetFileName(first).Length).IsEqualTo(3);
         await Assert
             .That(fileSystem.Path.GetDirectoryName(first))
-            .IsEqualTo(
-                fileSystem.Path.Combine(location.Root, CacheEntryLease.CoordinationDirectoryName)
-            );
+            .IsEqualTo(CacheEntryLease.GetCoordinationDirectory(fileSystem, location));
+    }
+
+    [Test]
+    public async Task TemporaryWorkspace_WhenCreated_HoldsLeaseUntilDisposal()
+    {
+        var fileSystem = new FileSystem();
+        var path = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
+        var location = CacheLocationCatalog.ResolveTemporary(
+            fileSystem,
+            CacheLocationKind.Operations
+        );
+        using var workspace = LunapackTemporaryWorkspace.Create(
+            fileSystem,
+            CacheLocationKind.Operations,
+            path,
+            cleanupPath =>
+            {
+                if (fileSystem.Directory.Exists(cleanupPath))
+                {
+                    fileSystem.Directory.Delete(cleanupPath, recursive: true);
+                }
+            }
+        );
+        fileSystem.Directory.CreateDirectory(path);
+
+        using var active = CacheEntryLease.Probe(fileSystem, location, path);
+        await Assert.That(active.Status).IsEqualTo(CacheEntryLeaseStatus.Active);
+
+        workspace.Dispose();
+        using var inactive = CacheEntryLease.Probe(fileSystem, location, path);
+        await Assert.That(inactive.Status).IsEqualTo(CacheEntryLeaseStatus.Inactive);
+        await Assert.That(fileSystem.Directory.Exists(path)).IsFalse();
     }
 
     public void Dispose()
     {
-        if (Directory.Exists(_root))
+        foreach (var root in _roots)
         {
-            Directory.Delete(_root, recursive: true);
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
         }
     }
 
     private CacheLocation CreateLocation(IFileSystem fileSystem, bool createRoot = true)
     {
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            "lunapack-cache-lease-tests",
+            Guid.NewGuid().ToString("N")
+        );
+        _roots.Add(root);
         if (createRoot)
         {
-            fileSystem.Directory.CreateDirectory(_root);
+            fileSystem.Directory.CreateDirectory(root);
         }
 
-        return new(CacheLocationKind.Operations, _root);
+        return new(CacheLocationKind.Operations, root);
     }
 }

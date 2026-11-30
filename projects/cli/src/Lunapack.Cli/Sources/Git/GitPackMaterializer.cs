@@ -40,30 +40,43 @@ internal sealed class GitPackMaterializer(
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
-        var workspace = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
+        var workspacePath = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
+        LunapackTemporaryWorkspace? workspace = null;
+        var workspaceTransferred = false;
         try
         {
-            PrepareWorkspace(workspace);
-            return await MaterializeGraphAsync(
+            workspace = CreateWorkspace(workspacePath, cancellationToken);
+            PrepareWorkspace(workspacePath);
+            var materialized = await MaterializeGraphAsync(
                 projectDirectory,
                 graph,
                 configuration,
-                workspace,
+                workspacePath,
                 effectiveResourceLimits,
+                workspace,
                 cancellationToken
             );
+            workspaceTransferred = materialized.Value is not null;
+            return materialized;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return Failure(
-                workspace,
+                workspacePath,
                 $"Unable to create Git materialization workspace: {exception.Message}"
             );
         }
         catch (OperationCanceledException)
         {
-            PrepareForDelete(workspace);
+            PrepareForDelete(workspacePath);
             throw;
+        }
+        finally
+        {
+            if (!workspaceTransferred)
+            {
+                workspace?.Dispose();
+            }
         }
     }
 
@@ -79,6 +92,7 @@ internal sealed class GitPackMaterializer(
         ProjectConfiguration configuration,
         string workspace,
         ResourceLimits resourceLimits,
+        LunapackTemporaryWorkspace workspaceLease,
         CancellationToken cancellationToken
     )
     {
@@ -119,10 +133,8 @@ internal sealed class GitPackMaterializer(
 
         return ManifestOperationResult<GitPackMaterialization>.Success(
             new GitPackMaterialization(
-                fileSystem,
                 new ResolvedPackGraph(materializedPacks, graph.RootPackIds),
-                workspace,
-                _snapshotSecurity
+                workspaceLease
             )
         );
     }
@@ -504,4 +516,20 @@ internal sealed class GitPackMaterializer(
         _snapshotSecurity.PrepareForDelete(fileSystem, workspace);
         GitTemporaryWorkspace.Delete(fileSystem, workspace);
     }
+
+    private LunapackTemporaryWorkspace CreateWorkspace(
+        string path,
+        CancellationToken cancellationToken
+    ) =>
+        LunapackTemporaryWorkspace.Create(
+            fileSystem,
+            CacheLocationKind.Operations,
+            path,
+            cleanupPath =>
+            {
+                _snapshotSecurity.PrepareForDelete(fileSystem, cleanupPath);
+                GitTemporaryWorkspace.Delete(fileSystem, cleanupPath);
+            },
+            cancellationToken
+        );
 }

@@ -11,7 +11,7 @@
       inactive, and active results; verify focused tests for stable hashing,
       cross-handle exclusion, release after disposal, and reuse after the
       owning process is gone.
-- [ ] 1.3 Hold leases across project Git metadata, Git link cache, Git
+- [x] 1.3 Hold leases across project Git metadata, Git link cache, Git
       discovery, pack/external-source operation, link snapshot, and OCI temporary
       lifetimes; verify unit tests preserve each existing behavior and
       integration coverage observes active work as leased until disposal.

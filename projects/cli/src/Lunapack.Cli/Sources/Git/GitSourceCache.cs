@@ -252,6 +252,9 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
             .SerializeToUtf8Bytes(manifest, LunapackJsonContext.Default.PackManifest)
             .LongLength;
 
+    internal string GetCachePath(string projectDirectory, ProjectConfiguration.GitSource source) =>
+        GetCachePath(projectDirectory, GitSourceCacheIdentity.Create(source));
+
     private string GetCachePath(string projectDirectory, GitSourceCacheIdentity identity) =>
         fileSystem.Path.Combine(
             GetCacheDirectory(fileSystem, projectDirectory),

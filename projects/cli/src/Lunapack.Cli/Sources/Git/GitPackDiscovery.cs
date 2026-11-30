@@ -61,6 +61,15 @@ internal sealed class GitPackDiscovery(
             );
         }
 
+        using var cacheLease = CacheEntryLease.Acquire(
+            fileSystem,
+            new(
+                CacheLocationKind.ProjectGitMetadata,
+                GitSourceCache.GetCacheDirectory(fileSystem, projectDirectory)
+            ),
+            cache.GetCachePath(projectDirectory, source),
+            cancellationToken
+        );
         var authorization = await transportPolicy.AuthorizeAsync(
             projectDirectory,
             source.Url,
@@ -175,6 +184,14 @@ internal sealed class GitPackDiscovery(
         ResourceLimits? resourceLimits = null
     )
     {
+        using var cacheLease = CacheEntryLease.Acquire(
+            fileSystem,
+            new(
+                CacheLocationKind.ProjectGitMetadata,
+                GitSourceCache.GetCacheDirectory(fileSystem, projectDirectory)
+            ),
+            cache.GetCachePath(projectDirectory, source)
+        );
         var loadedCache = cache.Load(projectDirectory, source, resourceLimits);
         return loadedCache.Value is { } entry
             ? ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(
@@ -191,14 +208,22 @@ internal sealed class GitPackDiscovery(
         CancellationToken cancellationToken
     )
     {
-        var workspace = LunapackTemporaryPaths.CreateGitDiscoveryWorkspace(fileSystem);
+        var workspacePath = LunapackTemporaryPaths.CreateGitDiscoveryWorkspace(fileSystem);
+        LunapackTemporaryWorkspace? workspace = null;
         var timeout = TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds);
         try
         {
+            workspace = LunapackTemporaryWorkspace.Create(
+                fileSystem,
+                CacheLocationKind.GitDiscovery,
+                workspacePath,
+                cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath),
+                cancellationToken
+            );
             var preparationFailure = await PrepareWorkspaceAsync(
                 source,
                 resolvedCommit,
-                workspace,
+                workspacePath,
                 timeout,
                 transportMode,
                 cancellationToken
@@ -211,7 +236,7 @@ internal sealed class GitPackDiscovery(
             var listed = await ListRepositoryPathsAsync(
                 source,
                 resolvedCommit,
-                workspace,
+                workspacePath,
                 timeout,
                 resourceLimits,
                 transportMode,
@@ -238,7 +263,7 @@ internal sealed class GitPackDiscovery(
             var packs = await DiscoverPacksAsync(
                 source,
                 resolvedCommit,
-                workspace,
+                workspacePath,
                 timeout,
                 repositoryPaths,
                 resourceLimits,
@@ -253,7 +278,7 @@ internal sealed class GitPackDiscovery(
         }
         finally
         {
-            GitTemporaryWorkspace.Delete(fileSystem, workspace);
+            workspace?.Dispose();
         }
     }
 

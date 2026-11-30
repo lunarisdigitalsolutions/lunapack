@@ -13,6 +13,8 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
 {
     public const int CacheVersion = 2;
 
+    public string CacheRoot => cacheRoot;
+
     public GitLinkCacheMetadata? LoadMetadata(
         ConfiguredSourceIdentity identity,
         string commit,
@@ -208,7 +210,7 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
     private string GetBlobPath(ConfiguredSourceIdentity identity, string commit, string blobId) =>
         fileSystem.Path.Combine(GetCommitDirectory(identity, commit), "blobs", blobId);
 
-    private string GetCommitDirectory(ConfiguredSourceIdentity identity, string commit) =>
+    internal string GetCommitDirectory(ConfiguredSourceIdentity identity, string commit) =>
         fileSystem.Path.Combine(cacheRoot, CreateSourceKey(identity), commit);
 
     private static string CreateSourceKey(ConfiguredSourceIdentity identity) =>

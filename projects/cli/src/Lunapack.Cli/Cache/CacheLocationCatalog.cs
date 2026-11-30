@@ -6,6 +6,26 @@ namespace Lunapack.Cli.Cache;
 
 internal static class CacheLocationCatalog
 {
+    public static CacheLocation ResolveTemporary(IFileSystem fileSystem, CacheLocationKind kind) =>
+        kind switch
+        {
+            CacheLocationKind.GitDiscovery => new(
+                kind,
+                LunapackTemporaryPaths.GetGitDiscoveryRoot(fileSystem)
+            ),
+            CacheLocationKind.Operations => new(
+                kind,
+                LunapackTemporaryPaths.GetOperationsRoot(fileSystem)
+            ),
+            CacheLocationKind.Links => new(kind, LunapackTemporaryPaths.GetLinksRoot(fileSystem)),
+            CacheLocationKind.Oci => new(kind, LunapackTemporaryPaths.GetOciRoot(fileSystem)),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(kind),
+                kind,
+                "The cache location kind is not a temporary location."
+            ),
+        };
+
     public static IReadOnlyList<CacheLocation> Resolve(
         IFileSystem fileSystem,
         string projectDirectory

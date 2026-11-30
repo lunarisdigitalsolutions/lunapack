@@ -7,18 +7,12 @@ namespace Lunapack.Cli.Sources.Oci;
 
 internal sealed class OciTemporaryWorkspace : IDisposable
 {
-    private readonly IFileSystem _fileSystem;
-    private readonly IOperationSnapshotSecurity _security;
+    private readonly LunapackTemporaryWorkspace _workspace;
 
-    private OciTemporaryWorkspace(
-        IFileSystem fileSystem,
-        IOperationSnapshotSecurity security,
-        string path
-    )
+    private OciTemporaryWorkspace(LunapackTemporaryWorkspace workspace)
     {
-        _fileSystem = fileSystem;
-        _security = security;
-        Path = path;
+        _workspace = workspace;
+        Path = workspace.Path;
     }
 
     public string Path { get; }
@@ -28,42 +22,56 @@ internal sealed class OciTemporaryWorkspace : IDisposable
         IOperationSnapshotSecurity? security = null
     )
     {
-        var workspace = LunapackTemporaryPaths.CreateOciWorkspace(fileSystem);
+        var path = LunapackTemporaryPaths.CreateOciWorkspace(fileSystem);
         var snapshotSecurity = security ?? new OperationSnapshotSecurity();
+        LunapackTemporaryWorkspace? workspace = null;
         try
         {
-            fileSystem.Directory.CreateDirectory(workspace);
-            snapshotSecurity.ApplyDirectory(workspace);
+            workspace = LunapackTemporaryWorkspace.Create(
+                fileSystem,
+                CacheLocationKind.Oci,
+                path,
+                cleanupPath => Delete(fileSystem, snapshotSecurity, cleanupPath)
+            );
+            fileSystem.Directory.CreateDirectory(path);
+            snapshotSecurity.ApplyDirectory(path);
             return ManifestOperationResult<OciTemporaryWorkspace>.Success(
-                new OciTemporaryWorkspace(fileSystem, snapshotSecurity, workspace)
+                new OciTemporaryWorkspace(workspace)
             );
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            workspace?.Dispose();
             return ManifestOperationResult<OciTemporaryWorkspace>.Failure(
                 $"Unable to create a private OCI temporary workspace: {exception.Message}"
             );
         }
     }
 
-    public void Dispose()
+    public void Dispose() => _workspace.Dispose();
+
+    private static void Delete(
+        IFileSystem fileSystem,
+        IOperationSnapshotSecurity security,
+        string path
+    )
     {
-        if (!_fileSystem.Directory.Exists(Path))
+        if (!fileSystem.Directory.Exists(path))
         {
             return;
         }
 
-        _security.PrepareForDelete(_fileSystem, Path);
+        security.PrepareForDelete(fileSystem, path);
         foreach (
-            var file in _fileSystem.Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories)
+            var file in fileSystem.Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
         )
         {
-            _fileSystem.File.SetAttributes(file, FileAttributes.Normal);
+            fileSystem.File.SetAttributes(file, FileAttributes.Normal);
         }
 
         try
         {
-            _fileSystem.Directory.Delete(Path, recursive: true);
+            fileSystem.Directory.Delete(path, recursive: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

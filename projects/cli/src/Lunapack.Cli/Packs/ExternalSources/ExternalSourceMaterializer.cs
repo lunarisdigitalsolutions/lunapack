@@ -29,11 +29,24 @@ internal sealed class ExternalSourceMaterializer(
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
-        var workspace = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
+        var workspacePath = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
+        LunapackTemporaryWorkspace? workspace = null;
+        var workspaceTransferred = false;
         try
         {
-            fileSystem.Directory.CreateDirectory(workspace);
-            _snapshotSecurity.ApplyDirectory(workspace);
+            workspace = LunapackTemporaryWorkspace.Create(
+                fileSystem,
+                CacheLocationKind.Operations,
+                workspacePath,
+                cleanupPath =>
+                {
+                    _snapshotSecurity.PrepareForDelete(fileSystem, cleanupPath);
+                    GitTemporaryWorkspace.Delete(fileSystem, cleanupPath);
+                },
+                cancellationToken
+            );
+            fileSystem.Directory.CreateDirectory(workspacePath);
+            _snapshotSecurity.ApplyDirectory(workspacePath);
             var materialized = new Dictionary<string, MaterializedRoot>(StringComparer.Ordinal);
             var roots = new List<(string PackId, ExternalContentRoot Root)>();
             foreach (var group in plan.Groups)
@@ -41,7 +54,7 @@ internal sealed class ExternalSourceMaterializer(
                 var materializedGroup = await MaterializeGroupAsync(
                     projectDirectory,
                     group,
-                    workspace,
+                    workspacePath,
                     materialized,
                     effectiveResourceLimits,
                     cancellationToken
@@ -49,7 +62,7 @@ internal sealed class ExternalSourceMaterializer(
                 if (materializedGroup.Value is not { } groupContent)
                 {
                     return Failure(
-                        workspace,
+                        workspacePath,
                         materializedGroup.Error
                             ?? $"Unable to materialize source '{group.WorkspaceSourceName}'.",
                         materializedGroup.ErrorKind
@@ -59,14 +72,12 @@ internal sealed class ExternalSourceMaterializer(
                 AddRoots(roots, group, groupContent);
             }
 
-            return ManifestOperationResult<ExternalSourceMaterialization>.Success(
-                new ExternalSourceMaterialization(
-                    fileSystem,
-                    new ExternalContentRoots(roots),
-                    workspace,
-                    _snapshotSecurity
-                )
+            var materialization = new ExternalSourceMaterialization(
+                new ExternalContentRoots(roots),
+                workspace
             );
+            workspaceTransferred = true;
+            return ManifestOperationResult<ExternalSourceMaterialization>.Success(materialization);
         }
         catch (Exception exception)
             when (exception
@@ -77,9 +88,16 @@ internal sealed class ExternalSourceMaterializer(
             )
         {
             return Failure(
-                workspace,
+                workspacePath,
                 $"Unable to materialize external sources: {exception.Message}"
             );
+        }
+        finally
+        {
+            if (!workspaceTransferred)
+            {
+                workspace?.Dispose();
+            }
         }
     }
 
