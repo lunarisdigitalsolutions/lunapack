@@ -2,18 +2,18 @@
 
 ## 1. Define Policy State and Schema
 
-- [ ] 1.1 Add the version-1 project-policy model, defaults, YAML serialization
+- [x] 1.1 Add the version-1 project-policy model, defaults, YAML serialization
   registration, normalization, and current-state validation to the CLI;
   verify round-trip and no-policy compatibility through `ProjectStateStore`
   unit tests.
-- [ ] 1.2 Extend `projects/schema/lunapack.schema.json` for policy,
+- [x] 1.2 Extend `projects/schema/lunapack.schema.json` for policy,
   typed source selectors, Git and script rules, and exact expiring waivers;
   verify valid and invalid fixtures with the schema and manifest-model test
   suites.
-- [ ] 1.3 Preserve an existing policy object and omitted defaults during
+- [x] 1.3 Preserve an existing policy object and omitted defaults during
   unrelated configuration, source, install, and update persistence; verify
   with focused state-store and lifecycle persistence tests.
-- [ ] 1.4 Update `docs/developer/cli/configuration.md` and its reference page
+- [x] 1.4 Update `docs/developer/cli/configuration.md` and its reference page
   with the additive project-schema contract and compatibility behavior;
   verify examples parse and links resolve.
 

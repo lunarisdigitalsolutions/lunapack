@@ -5,6 +5,7 @@ using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Packs.ManagedFiles;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Oci;
@@ -860,7 +861,30 @@ internal static partial class ManifestModelValidator
         }
 
         var sources = configuration.Sources ?? [];
-        if (configuration.Sources is null)
+        var sourceNames = ValidateProjectSources(configuration.Sources, sources, issues);
+        ValidateRemapping(configuration.Remap, issues);
+        ValidateRequestedPacks(configuration.Packs, issues);
+        ValidateLinks(configuration.Links, sourceNames, issues);
+        ValidateProjectTrust(configuration.Trust, sourceNames, issues);
+        ValidateProjectPolicy(configuration.Policy, issues);
+        ValidateVariables(configuration.Variables, issues);
+        issues.AddRange(
+            ResourceLimits.ValidateOverrides(
+                configuration.Preferences?.ResourceLimits,
+                projectScope: true
+            )
+        );
+
+        return issues;
+    }
+
+    private static HashSet<string> ValidateProjectSources(
+        List<ProjectConfiguration.Source>? configuredSources,
+        List<ProjectConfiguration.Source> sources,
+        List<string> issues
+    )
+    {
+        if (configuredSources is null)
         {
             issues.Add("Project sources must be a list.");
         }
@@ -909,19 +933,210 @@ internal static partial class ManifestModelValidator
         }
 
         ValidateSourceFingerprintUniqueness(sources, issues);
-        ValidateRemapping(configuration.Remap, issues);
-        ValidateRequestedPacks(configuration.Packs, issues);
-        ValidateLinks(configuration.Links, sourceNames, issues);
-        ValidateProjectTrust(configuration.Trust, sourceNames, issues);
-        ValidateVariables(configuration.Variables, issues);
-        issues.AddRange(
-            ResourceLimits.ValidateOverrides(
-                configuration.Preferences?.ResourceLimits,
-                projectScope: true
-            )
-        );
+        return sourceNames;
+    }
 
-        return issues;
+    private static void ValidateProjectPolicy(ProjectPolicy? policy, List<string> issues)
+    {
+        if (policy is null)
+        {
+            return;
+        }
+
+        if (policy.Version != ProjectPolicy.CurrentVersion)
+        {
+            issues.Add("Project policy version must be 1.");
+        }
+
+        if (
+            policy.Enforcement is not null
+            && policy.Enforcement
+                is not (
+                    ProjectPolicy.EnforcementModes.Report
+                    or ProjectPolicy.EnforcementModes.Block
+                )
+        )
+        {
+            issues.Add("Project policy enforcement must be 'report' or 'block'.");
+        }
+
+        ValidatePolicySelectors(policy.Sources?.Allow, "allow", issues);
+        ValidatePolicySelectors(policy.Sources?.Deny, "deny", issues);
+        ValidatePolicyScriptModes(policy.Scripts?.AllowedModes, issues);
+        ValidatePolicyWaivers(policy.Waivers, issues);
+    }
+
+    private static void ValidatePolicySelectors(
+        List<ProjectPolicy.SourceSelector>? selectors,
+        string collection,
+        List<string> issues
+    )
+    {
+        if (selectors is null)
+        {
+            return;
+        }
+
+        if (selectors.Any(selector => selector is null))
+        {
+            issues.Add($"Project policy source {collection} selectors must define a selector.");
+        }
+
+        var duplicateSelectors = selectors
+            .Where(selector => selector is not null)
+            .GroupBy(selector => selector)
+            .Any(group => group.Skip(1).Any());
+        if (duplicateSelectors)
+        {
+            issues.Add($"Project policy source {collection} selectors must be unique.");
+        }
+
+        foreach (var selector in selectors.Where(selector => selector is not null))
+        {
+            ValidatePolicySelector(selector, collection, issues);
+        }
+    }
+
+    private static void ValidatePolicySelector(
+        ProjectPolicy.SourceSelector selector,
+        string collection,
+        List<string> issues
+    )
+    {
+        switch (selector.Type)
+        {
+            case "local":
+                if (
+                    selector.Url is not null
+                    || selector.Path is { } && !IsSafeProjectRelativePath(selector.Path)
+                )
+                {
+                    issues.Add(
+                        $"Project policy local {collection} selector must use an optional safe relative path."
+                    );
+                }
+
+                break;
+            case "git":
+                var invalidRepository =
+                    selector.Url is not null
+                    && !SourceIdentityNormalizer.NormalizeRepository(selector.Url).IsSuccess;
+                var invalidPath =
+                    selector.Path is not null && !IsSafeProjectRelativePath(selector.Path);
+                if (invalidRepository || invalidPath)
+                {
+                    issues.Add(
+                        $"Project policy Git {collection} selector must use a valid optional repository and path."
+                    );
+                }
+
+                break;
+            case "oci":
+                ValidatePolicyOciSelector(selector, collection, issues);
+                break;
+            default:
+                issues.Add($"Project policy source {collection} selector has an unsupported type.");
+                break;
+        }
+    }
+
+    private static void ValidatePolicyOciSelector(
+        ProjectPolicy.SourceSelector selector,
+        string collection,
+        List<string> issues
+    )
+    {
+        var hasInvalidPath =
+            selector.Path is not null
+            && (
+                string.IsNullOrWhiteSpace(selector.Path)
+                || !selector
+                    .Path.Split(
+                        '/',
+                        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+                    )
+                    .All(component =>
+                        SourceIdentityNormalizer.ValidateOciRepositoryComponent(component).IsSuccess
+                    )
+            );
+        var hasInvalidUrl =
+            selector.Url is not null
+            && !SourceIdentityNormalizer
+                .NormalizeOciLocation(selector.Url, selector.Path)
+                .IsSuccess;
+        if (hasInvalidPath || hasInvalidUrl)
+        {
+            issues.Add(
+                $"Project policy OCI {collection} selector must use a valid optional HTTPS registry and repository path."
+            );
+        }
+    }
+
+    private static void ValidatePolicyScriptModes(List<string>? allowedModes, List<string> issues)
+    {
+        if (allowedModes is null)
+        {
+            return;
+        }
+
+        var hasInvalidMode =
+            allowedModes.Count == 0
+            || allowedModes.Any(mode => !ScriptExecutionMode.Parse(mode).IsSuccess)
+            || allowedModes.Distinct(StringComparer.Ordinal).Count() != allowedModes.Count;
+        if (hasInvalidMode)
+        {
+            issues.Add("Project policy allowed script modes must be unique and non-empty.");
+        }
+    }
+
+    private static void ValidatePolicyWaivers(
+        List<ProjectPolicy.Waiver>? waivers,
+        List<string> issues
+    )
+    {
+        if (waivers is null)
+        {
+            return;
+        }
+
+        foreach (var waiver in waivers)
+        {
+            if (waiver is null)
+            {
+                issues.Add("Project policy waiver entries must define a waiver.");
+                continue;
+            }
+
+            if (
+                waiver.Rule is null
+                || !ProjectPolicy.RuleCodes.All.Contains(waiver.Rule)
+                || string.IsNullOrWhiteSpace(waiver.Subject)
+                || string.IsNullOrWhiteSpace(waiver.Reason)
+                || !DateOnly.TryParseExact(
+                    waiver.ExpiresOn,
+                    "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None,
+                    out _
+                )
+            )
+            {
+                issues.Add(
+                    "Project policy waivers require a supported rule, subject, reason, and expiration date."
+                );
+            }
+        }
+
+        var duplicateScopes = waivers
+            .Where(waiver =>
+                waiver is not null && waiver.Rule is not null && waiver.Subject is not null
+            )
+            .GroupBy(waiver => $"{waiver.Rule}\0{waiver.Subject}", StringComparer.Ordinal)
+            .Any(group => group.Skip(1).Any());
+        if (duplicateScopes)
+        {
+            issues.Add("Project policy waiver rule and subject pairs must be unique.");
+        }
     }
 
     private static void ValidateSourceFingerprintUniqueness(

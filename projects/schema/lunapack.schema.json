@@ -40,6 +40,9 @@
     "preferences": {
       "$ref": "#/definitions/cliPreferences"
     },
+    "policy": {
+      "$ref": "#/definitions/projectPolicy"
+    },
     "trust": {
       "$ref": "#/definitions/projectTrust"
     },
@@ -282,6 +285,161 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1800
+        }
+      }
+    },
+    "projectPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": {
+          "enum": [1]
+        },
+        "enforcement": {
+          "enum": ["report", "block"],
+          "default": "report"
+        },
+        "sources": {
+          "$ref": "#/definitions/projectPolicySourceRules"
+        },
+        "git": {
+          "$ref": "#/definitions/projectPolicyGitRules"
+        },
+        "scripts": {
+          "$ref": "#/definitions/projectPolicyScriptRules"
+        },
+        "waivers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/projectPolicyWaiver"
+          }
+        }
+      }
+    },
+    "projectPolicySourceRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/projectPolicySourceSelector"
+          }
+        },
+        "deny": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/projectPolicySourceSelector"
+          }
+        }
+      }
+    },
+    "projectPolicySourceSelector": {
+      "oneOf": [
+        { "$ref": "#/definitions/projectPolicyLocalSourceSelector" },
+        { "$ref": "#/definitions/projectPolicyGitSourceSelector" },
+        { "$ref": "#/definitions/projectPolicyOciSourceSelector" }
+      ]
+    },
+    "projectPolicyLocalSourceSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["local"]
+        },
+        "path": {
+          "$ref": "#/definitions/destination"
+        }
+      }
+    },
+    "projectPolicyGitSourceSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["git"]
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "$ref": "#/definitions/repositoryRelativePath"
+        }
+      }
+    },
+    "projectPolicyOciSourceSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["oci"]
+        },
+        "url": {
+          "$ref": "#/definitions/ociRegistryUrl"
+        },
+        "path": {
+          "$ref": "#/definitions/ociRepositoryPath"
+        }
+      }
+    },
+    "projectPolicyGitRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requireCommitPin": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "projectPolicyScriptRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowedModes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["prompt", "run", "skip"]
+          }
+        }
+      }
+    },
+    "projectPolicyWaiver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "subject", "reason", "expiresOn"],
+      "properties": {
+        "rule": {
+          "enum": [
+            "source-denied",
+            "source-not-allowed",
+            "git-commit-pin-required",
+            "script-mode-not-allowed"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expiresOn": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
         }
       }
     },

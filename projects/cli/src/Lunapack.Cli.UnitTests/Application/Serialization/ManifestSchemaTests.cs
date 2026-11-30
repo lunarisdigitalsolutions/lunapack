@@ -18,6 +18,53 @@ public sealed class ManifestSchemaTests
     ];
 
     [Test]
+    public async Task Scenario_ProjectSchemaDeclaresVersionedPolicyWithTypedRules()
+    {
+        using var schema = JsonDocument.Parse(
+            File.ReadAllText(
+                Path.Combine(AppContext.BaseDirectory, "TestData", "lunapack.schema.json")
+            )
+        );
+        var root = schema.RootElement;
+        var definitions = root.GetProperty("definitions");
+        var policyProperty = root.GetProperty("properties").GetProperty("policy");
+        var policy = definitions.GetProperty("projectPolicy");
+        var required = policy
+            .GetProperty("required")
+            .EnumerateArray()
+            .Select(item => item.GetString())
+            .ToArray();
+        var selectors = definitions.GetProperty("projectPolicySourceSelector");
+        var waiver = definitions.GetProperty("projectPolicyWaiver");
+
+        await Assert
+            .That(policyProperty.GetProperty("$ref").GetString())
+            .IsEqualTo("#/definitions/projectPolicy");
+        await Assert.That(required).Contains("version");
+        await Assert.That(policy.GetProperty("additionalProperties").GetBoolean()).IsFalse();
+        await Assert
+            .That(
+                policy
+                    .GetProperty("properties")
+                    .GetProperty("enforcement")
+                    .GetProperty("default")
+                    .GetString()
+            )
+            .IsEqualTo("report");
+        await Assert.That(selectors.GetProperty("oneOf").GetArrayLength()).IsEqualTo(3);
+        await Assert.That(waiver.GetProperty("required").GetArrayLength()).IsEqualTo(4);
+        await Assert
+            .That(
+                waiver
+                    .GetProperty("properties")
+                    .GetProperty("expiresOn")
+                    .GetProperty("format")
+                    .GetString()
+            )
+            .IsEqualTo("date");
+    }
+
+    [Test]
     public async Task PackSchema_WhenManagedFileTargetDeclared_RequiresSafeRelativePath()
     {
         using var schema = JsonDocument.Parse(

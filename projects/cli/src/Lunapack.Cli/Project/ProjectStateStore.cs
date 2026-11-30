@@ -5,6 +5,7 @@ using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Packs.Manifest;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Trust;
 using YamlDotNet.Serialization;
@@ -679,10 +680,18 @@ internal sealed class ProjectStateStore(
             }
 
             var document = _deserializer.Deserialize<TDocument>(contents.Text);
-            if (document is null || !await IsValidAsync(document, validate))
+            if (document is null)
             {
                 return ManifestOperationResult<LoadedDocument<TDocument>>.Failure(
                     $"Invalid {fileName} in '{projectDirectory}'."
+                );
+            }
+
+            var issues = await ValidateAsync(document, validate);
+            if (issues.Count > 0)
+            {
+                return ManifestOperationResult<LoadedDocument<TDocument>>.Failure(
+                    $"Invalid {fileName} in '{projectDirectory}': {string.Join("; ", issues)}"
                 );
             }
 
@@ -856,9 +865,59 @@ internal sealed class ProjectStateStore(
                 StringComparer.Ordinal
             ),
             Packs = [.. configuration.Packs.Select(NormalizeRequestedPack)],
+            Policy = NormalizePolicy(configuration.Policy),
             Remap = NormalizeRemapping(configuration.Remap),
             Sources = [.. configuration.Sources.Select(NormalizeSource)],
         };
+
+    private static ProjectPolicy? NormalizePolicy(ProjectPolicy? policy) =>
+        policy is null
+            ? null
+            : policy with
+            {
+                Sources = policy.Sources is null
+                    ? null
+                    : policy.Sources with
+                    {
+                        Allow = NormalizePolicySelectors(policy.Sources.Allow),
+                        Deny = NormalizePolicySelectors(policy.Sources.Deny),
+                    },
+                Waivers = policy.Waivers is null
+                    ? null
+                    : [.. policy.Waivers.Select(waiver => waiver with { })],
+            };
+
+    private static List<ProjectPolicy.SourceSelector>? NormalizePolicySelectors(
+        IReadOnlyList<ProjectPolicy.SourceSelector>? selectors
+    ) =>
+        selectors is null
+            ? null
+            : [.. selectors.Select(selector => NormalizePolicySelector(selector))];
+
+    private static ProjectPolicy.SourceSelector NormalizePolicySelector(
+        ProjectPolicy.SourceSelector selector
+    )
+    {
+        if (
+            string.Equals(selector.Type, SourceFingerprint.OciType, StringComparison.Ordinal)
+            && selector.Url is not null
+        )
+        {
+            var location = SourceIdentityNormalizer.NormalizeOciLocation(
+                selector.Url,
+                selector.Path
+            );
+            if (location.Value is { } normalized)
+            {
+                return selector with { Path = normalized.Path, Url = normalized.Url };
+            }
+        }
+
+        return selector with
+        {
+            Path = ProjectPath.NormalizeOptional(selector.Path),
+        };
+    }
 
     private static ProjectLockFile NormalizeLockFile(ProjectLockFile lockFile) =>
         lockFile with

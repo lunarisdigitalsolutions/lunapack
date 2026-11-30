@@ -8,13 +8,13 @@ lookup behavior.
 
 ## Project files
 
-| File                                    | Owner        | Purpose                                                                                  |
-| --------------------------------------- | ------------ | ---------------------------------------------------------------------------------------- |
-| `lunapack.yml`                          | Project team | Sources, requested packs, variables, remaps, links, preferences, and trust declarations. |
-| `lunapack-lock.yml`                     | LunaPack     | Exact resolved graph, source provenance, effective targets, and content digests.         |
-| `~/.lunapack/config.yml`                | Current user | Global and canonical-project trust, preferences, and acknowledgements.                   |
-| `~/.lunapack/source-ignores.yml`        | Current user | Project and source ignore state.                                                         |
-| `~/.lunapack/lifecycle-hook-policy.yml` | Current user | Lifecycle environment warning names and hook timeout policy.                             |
+| File                                    | Owner        | Purpose                                                                                          |
+| --------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------ |
+| `lunapack.yml`                          | Project team | Sources, requested packs, variables, remaps, links, preferences, policy, and trust declarations. |
+| `lunapack-lock.yml`                     | LunaPack     | Exact resolved graph, source provenance, effective targets, and content digests.                 |
+| `~/.lunapack/config.yml`                | Current user | Global and canonical-project trust, preferences, and acknowledgements.                           |
+| `~/.lunapack/source-ignores.yml`        | Current user | Project and source ignore state.                                                                 |
+| `~/.lunapack/lifecycle-hook-policy.yml` | Current user | Lifecycle environment warning names and hook timeout policy.                                     |
 
 `LUNAPACK_USER_PROFILE` replaces the user profile root for the user-owned
 files. It does not move project files or source caches.
@@ -32,6 +32,7 @@ The project configuration schema requires `schemaVersion`, `sources`, and
 | `links`         | Link map             | No       | Luna Link definitions keyed by exact link name.                       |
 | `remap`         | Remapping object     | No       | Project-wide directory and file target remappings.                    |
 | `preferences`   | CLI preferences      | No       | Project-local CLI preference and resource-limit values.               |
+| `policy`        | Policy object        | No       | Portable source, Git pinning, and script-mode governance.             |
 | `trust`         | Trust object         | No       | Project script denial and portable source/pack trust declarations.    |
 | `variables`     | Variable map         | No       | Project string, Boolean, or string-array values.                      |
 
@@ -117,6 +118,62 @@ variables:
 | `ref`         | String                   | No       | Git ref override.                                  |
 | `stripPrefix` | Repository-relative path | No       | Prefix removed from every target.                  |
 | `flatten`     | Boolean                  | No       | Place every selected file directly under `target`. |
+
+## Project policy
+
+`policy` is optional and independently versioned. When present, `version: 1`
+is required. Omitting `policy` preserves prior behavior.
+
+| Property               | Type                | Required | Default  | Meaning                                      |
+| ---------------------- | ------------------- | -------- | -------- | -------------------------------------------- |
+| `version`              | Integer             | Yes      | None     | Policy contract version, currently `1`.      |
+| `enforcement`          | `report` or `block` | No       | `report` | Whether findings warn or stop planning.      |
+| `sources.allow`        | Selector array      | No       | Unset    | Sources permitted by normalized identity.    |
+| `sources.deny`         | Selector array      | No       | Empty    | Sources rejected by normalized identity.     |
+| `git.requireCommitPin` | Boolean             | No       | `false`  | Require a full commit ref for Git sources.   |
+| `scripts.allowedModes` | Mode array          | No       | Unset    | Permitted `prompt`, `run`, and `skip` modes. |
+| `waivers`              | Waiver array        | No       | Unset    | Exact expiring exceptions for policy rules.  |
+
+Selectors require `type`. `url` and `path` are optional constraints; a type-only
+selector matches every source of that type. Local selectors accept only `path`.
+Git and OCI selectors accept `url` and `path`. Source names are labels and do
+not participate in matching.
+
+```yaml
+policy:
+  version: 1
+  enforcement: report
+  sources:
+    allow:
+      - type: git
+        url: https://github.com/example/packs.git
+      - type: oci
+        url: https://registry.example.com
+        path: engineering/packs
+    deny:
+      - type: local
+  git:
+    requireCommitPin: true
+  scripts:
+    allowedModes:
+      - prompt
+      - skip
+  waivers:
+    - rule: git-commit-pin-required
+      subject: git:github.com/example/packs@refs/heads/main#/
+      reason: Migrate the configured branch to a commit during the next release
+      expiresOn: 2027-01-31
+```
+
+When both `allow` and `deny` match, deny wins. When `allow` is present, a source
+must match at least one entry. Git pinning requires the configured input ref to
+be a 40- or 64-character hexadecimal commit; resolving a branch or tag to a
+commit does not satisfy the rule.
+
+Each waiver requires `rule`, `subject`, `reason`, and an ISO `expiresOn` date. A
+waiver matches one exact canonical subject and rule. It remains active through
+the expiration date in UTC and does not cover another rule, a differently
+spelled subject, or a later date.
 
 ## Preferences
 
