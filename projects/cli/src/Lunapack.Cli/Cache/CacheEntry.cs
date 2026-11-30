@@ -6,5 +6,9 @@ internal sealed record CacheEntry(
     long SizeBytes,
     DateTimeOffset LastWriteTimeUtc,
     TimeSpan Age,
-    bool IsActive
-);
+    bool IsActive,
+    string? LeasePath = null
+)
+{
+    public string CoordinatedPath => LeasePath ?? Path;
+}

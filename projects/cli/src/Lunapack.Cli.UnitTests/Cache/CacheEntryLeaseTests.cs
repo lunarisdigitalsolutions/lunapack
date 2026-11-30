@@ -97,6 +97,18 @@ public sealed class CacheEntryLeaseTests : IDisposable
     }
 
     [Test]
+    [Arguments(11)]
+    [Arguments(32)]
+    [Arguments(33)]
+    [Arguments(35)]
+    public async Task IsSharingViolation_WhenPlatformErrorIsContention_ReturnsTrue(int hResult)
+    {
+        var exception = new IOException("contended") { HResult = hResult };
+
+        await Assert.That(CacheEntryLease.IsSharingViolation(exception)).IsTrue();
+    }
+
+    [Test]
     public async Task TemporaryWorkspace_WhenCreated_HoldsLeaseUntilDisposal()
     {
         var fileSystem = new FileSystem();

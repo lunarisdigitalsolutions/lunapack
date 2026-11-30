@@ -185,10 +185,10 @@ internal sealed class CacheEntryLease : IDisposable
         _stream.Dispose();
     }
 
-    private static bool IsSharingViolation(IOException exception)
+    internal static bool IsSharingViolation(IOException exception)
     {
         var error = exception.HResult & 0xffff;
-        return error is 11 or 32 or 33;
+        return error is 11 or 32 or 33 or 35;
     }
 
     private static CacheEntryLeaseAttempt Failed(string message) =>

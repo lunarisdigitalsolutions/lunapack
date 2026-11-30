@@ -496,14 +496,24 @@ internal sealed class CliApplication(
     private CacheCommandHandler CreateCacheCommandHandler(CliConsole console) =>
         cacheCommandHandler
         ?? new(
-            new CacheInventoryService(fileSystem, TimeProvider.System),
-            new CacheCleanupService(
-                fileSystem,
-                new CacheEntryRemover(fileSystem, new OperationSnapshotSecurity())
-            ),
+            CreateCacheInventoryService(),
+            CreateCacheCleanupService(),
             new WorkspaceDirectoryResolver(fileSystem),
             console
         );
+
+    private CacheInventoryService CreateCacheInventoryService() =>
+        new(fileSystem, TimeProvider.System);
+
+    private CacheCleanupService CreateCacheCleanupService()
+    {
+        var inventoryService = CreateCacheInventoryService();
+        return new(
+            fileSystem,
+            inventoryService,
+            new CacheEntryRemover(fileSystem, new OperationSnapshotSecurity())
+        );
+    }
 
     private IDoctorService CreateDoctorService(CliConsole console)
     {

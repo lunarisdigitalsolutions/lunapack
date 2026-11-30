@@ -26,14 +26,11 @@ internal static class CachePathGuard
                 );
             }
 
-            var fullRoot = fileSystem.Path.GetFullPath(root);
+            var fullRoot = ResolvePhysicalRoot(fileSystem, fileSystem.Path.GetFullPath(root));
             if (FileSystemEntryExists(fileSystem, fullRoot))
             {
                 var attributes = fileSystem.File.GetAttributes(fullRoot);
-                if (
-                    attributes.HasFlag(FileAttributes.ReparsePoint)
-                    || !attributes.HasFlag(FileAttributes.Directory)
-                )
+                if (!attributes.HasFlag(FileAttributes.Directory))
                 {
                     return ManifestOperationResult<string>.Failure(
                         $"Cache location '{root}' must be a non-aliased directory."
@@ -81,8 +78,9 @@ internal static class CachePathGuard
                 );
             }
 
-            var fullEntry = fileSystem.Path.GetFullPath(entryPath);
-            var relativePath = fileSystem.Path.GetRelativePath(fullRoot, fullEntry);
+            var lexicalRoot = fileSystem.Path.GetFullPath(root);
+            var lexicalEntry = fileSystem.Path.GetFullPath(entryPath);
+            var relativePath = fileSystem.Path.GetRelativePath(lexicalRoot, lexicalEntry);
             var normalized = ProjectPath.Normalize(relativePath);
             if (
                 string.Equals(normalized, ".", StringComparison.Ordinal)
@@ -120,7 +118,11 @@ internal static class CachePathGuard
                 }
             }
 
-            return ManifestOperationResult<string>.Success(fullEntry);
+            return ManifestOperationResult<string>.Success(
+                fileSystem.Path.GetFullPath(
+                    fileSystem.Path.Combine([fullRoot, .. normalized.Split('/')])
+                )
+            );
         }
         catch (Exception exception)
             when (exception
@@ -138,4 +140,47 @@ internal static class CachePathGuard
 
     private static bool FileSystemEntryExists(IFileSystem fileSystem, string path) =>
         fileSystem.File.Exists(path) || fileSystem.Directory.Exists(path);
+
+    private static string ResolvePhysicalRoot(IFileSystem fileSystem, string fullRoot)
+    {
+        if (fileSystem is not FileSystem)
+        {
+            return fullRoot;
+        }
+
+        var missingSegments = new Stack<string>();
+        var existingRoot = fileSystem.Path.TrimEndingDirectorySeparator(fullRoot);
+        while (!fileSystem.Directory.Exists(existingRoot))
+        {
+            if (fileSystem.File.Exists(existingRoot))
+            {
+                throw new IOException($"Cache location '{fullRoot}' is a file.");
+            }
+
+            var parent = fileSystem.Path.GetDirectoryName(existingRoot);
+            if (string.IsNullOrEmpty(parent))
+            {
+                throw new IOException($"Cache location '{fullRoot}' has no existing parent.");
+            }
+
+            var segment = fileSystem.Path.GetFileName(existingRoot);
+            if (string.IsNullOrEmpty(segment))
+            {
+                throw new IOException($"Cache location '{fullRoot}' cannot be resolved.");
+            }
+
+            missingSegments.Push(segment);
+            existingRoot = parent;
+        }
+
+        var canonical = CanonicalProjectPath.Resolve(fileSystem, existingRoot);
+        if (canonical.Value is not { } physicalRoot)
+        {
+            throw new IOException(canonical.Error ?? "The cache location root is invalid.");
+        }
+
+        return fileSystem.Path.GetFullPath(
+            fileSystem.Path.Combine([physicalRoot, .. missingSegments])
+        );
+    }
 }

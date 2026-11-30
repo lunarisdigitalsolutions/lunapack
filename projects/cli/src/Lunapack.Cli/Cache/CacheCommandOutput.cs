@@ -47,13 +47,18 @@ internal sealed class CacheCommandOutput(CliConsole console)
             console.Warning($"Skipped active cache entry: {entry.Path}");
         }
 
+        foreach (var entry in result.ChangedEntries)
+        {
+            console.Warning($"Skipped changed cache entry: {entry.Path}");
+        }
+
         foreach (var failure in result.Failures)
         {
             console.Error($"Unable to remove '{failure.Entry.Path}': {failure.Error}");
         }
 
         console.Info(
-            $"Cache cleanup complete: {result.RemovedEntries.Count} removed, {result.ActiveEntries.Count} active, {result.Failures.Count} failed."
+            $"Cache cleanup complete: {result.RemovedEntries.Count} removed, {result.ActiveEntries.Count} active, {result.ChangedEntries.Count} changed, {result.Failures.Count} failed."
         );
     }
 

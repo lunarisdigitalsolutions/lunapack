@@ -44,6 +44,53 @@ public sealed class CachePathGuardSecurityTests
     }
 
     [Test]
+    public async Task ResolveRoot_WhenRootHasAlias_UsesOnePhysicalLeaseIdentity()
+    {
+        var temporaryRoot = CreateTemporaryRoot();
+        var physicalRoot = Path.Combine(temporaryRoot, "physical-cache");
+        var aliasRoot = Path.Combine(temporaryRoot, "cache-alias");
+        var entryName = "0123456789abcdef0123456789abcdef";
+        Directory.CreateDirectory(Path.Combine(physicalRoot, entryName));
+
+        try
+        {
+            try
+            {
+                Directory.CreateSymbolicLink(aliasRoot, physicalRoot);
+            }
+            catch (Exception exception)
+                when (exception is IOException or UnauthorizedAccessException)
+            {
+                Skip.Test($"Directory symbolic links are unavailable: {exception.Message}");
+            }
+
+            var fileSystem = new FileSystem();
+            var physicalLocation = new CacheLocation(CacheLocationKind.Operations, physicalRoot);
+            var aliasLocation = new CacheLocation(CacheLocationKind.Operations, aliasRoot);
+            using var lease = CacheEntryLease.Acquire(
+                fileSystem,
+                aliasLocation,
+                Path.Combine(aliasRoot, entryName)
+            );
+            using var physicalAttempt = CacheEntryLease.TryAcquire(
+                fileSystem,
+                physicalLocation,
+                Path.Combine(physicalRoot, entryName),
+                createIfMissing: true
+            );
+
+            await Assert.That(physicalAttempt.Status).IsEqualTo(CacheEntryLeaseStatus.Active);
+            await Assert
+                .That(CacheEntryLease.GetCoordinationDirectory(fileSystem, aliasLocation))
+                .IsEqualTo(CacheEntryLease.GetCoordinationDirectory(fileSystem, physicalLocation));
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
     public async Task Inspect_WhenRecognizedEntryIsLinked_DoesNotMeasureOutsideContent()
     {
         var temporaryRoot = CreateTemporaryRoot();
@@ -120,6 +167,7 @@ public sealed class CachePathGuardSecurityTests
             var fileSystem = new FileSystem();
             var service = new CacheCleanupService(
                 fileSystem,
+                new CacheInventoryService(fileSystem),
                 new CacheEntryRemover(fileSystem, new OperationSnapshotSecurity())
             );
 

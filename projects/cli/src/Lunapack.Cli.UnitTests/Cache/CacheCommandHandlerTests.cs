@@ -153,6 +153,7 @@ public sealed class CacheCommandHandlerTests
         );
         var cleanup = new CacheCleanupService(
             fileSystem,
+            inventory,
             new CacheEntryRemover(fileSystem, new NoOpSnapshotSecurity())
         );
         var handler = new CacheCommandHandler(

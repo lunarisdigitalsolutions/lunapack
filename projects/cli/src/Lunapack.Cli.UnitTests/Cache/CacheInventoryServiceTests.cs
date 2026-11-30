@@ -1,3 +1,4 @@
+using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using Lunapack.Cli.Cache;
 
@@ -138,6 +139,44 @@ public sealed class CacheInventoryServiceTests
         await Assert.That(location.Exists).IsFalse();
         await Assert.That(location.Entries).IsEmpty();
         await Assert.That(fileSystem.Directory.Exists(root)).IsFalse();
+    }
+
+    [Test]
+    public async Task Inspect_WhenMetadataTemporaryFileExists_UsesFinalFileLease()
+    {
+        var fileSystem = new FileSystem();
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            "lunapack-metadata-inventory-tests",
+            Guid.NewGuid().ToString("N")
+        );
+        Directory.CreateDirectory(root);
+        var finalPath = Path.Combine(
+            root,
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.json"
+        );
+        var temporaryPath = $"{finalPath}.{Guid.NewGuid():N}.tmp";
+        var location = new CacheLocation(CacheLocationKind.ProjectGitMetadata, root);
+        using var lease = CacheEntryLease.Acquire(fileSystem, location, finalPath);
+        try
+        {
+            await File.WriteAllTextAsync(temporaryPath, "{}");
+            var service = new CacheInventoryService(fileSystem);
+
+            var entry = service.InspectLocations([location]).Locations.Single().Entries.Single();
+
+            await Assert.That(entry.Path).IsEqualTo(temporaryPath);
+            await Assert.That(entry.CoordinatedPath).IsEqualTo(finalPath);
+            await Assert.That(entry.IsActive).IsTrue();
+        }
+        finally
+        {
+            lease.Dispose();
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
     }
 
     private static CacheEntry CreateEntry(

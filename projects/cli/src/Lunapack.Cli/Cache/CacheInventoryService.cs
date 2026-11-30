@@ -1,4 +1,5 @@
 using System.IO.Abstractions;
+using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
 
 namespace Lunapack.Cli.Cache;
@@ -57,7 +58,53 @@ internal sealed class CacheInventoryService
             .Where(entry => !entry.IsActive)
             .Where(entry => minimumAgeDays is not { } days || entry.Age.TotalDays >= days)
             .ToList();
-        return new(selected, activeCount);
+        return new(selected, activeCount, minimumAgeDays);
+    }
+
+    public ManifestOperationResult<CacheEntry> RefreshEntry(CacheEntry preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        try
+        {
+            var validatedEntry = CachePathGuard.ValidateEntry(
+                _fileSystem,
+                preview.Location.Root,
+                preview.Path
+            );
+            if (validatedEntry.Value is not { } entryPath)
+            {
+                return ManifestOperationResult<CacheEntry>.Failure(
+                    validatedEntry.Error ?? "The cache entry is invalid."
+                );
+            }
+
+            var observedAtUtc = _timeProvider.GetUtcNow();
+            var (sizeBytes, lastWriteTimeUtc) = MeasureContents(entryPath);
+            var age =
+                lastWriteTimeUtc > observedAtUtc ? TimeSpan.Zero : observedAtUtc - lastWriteTimeUtc;
+            return ManifestOperationResult<CacheEntry>.Success(
+                preview with
+                {
+                    SizeBytes = sizeBytes,
+                    LastWriteTimeUtc = lastWriteTimeUtc,
+                    Age = age,
+                    IsActive = false,
+                }
+            );
+        }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+                        or OverflowException
+            )
+        {
+            return ManifestOperationResult<CacheEntry>.Failure(
+                $"Unable to re-inspect cache entry '{preview.Path}': {exception.Message}"
+            );
+        }
     }
 
     private CacheLocationInventory InspectLocation(
@@ -156,12 +203,17 @@ internal sealed class CacheInventoryService
             ),
             CacheLocationKind.ProjectGitMetadata => EnumerateProjectMetadataEntries(
                 location.Root,
-                ref unmanagedCount
+                ref unmanagedCount,
+                errors
             ),
             CacheLocationKind.GitDiscovery
             or CacheLocationKind.Operations
             or CacheLocationKind.Links
-            or CacheLocationKind.Oci => EnumerateGuidDirectories(location.Root, ref unmanagedCount),
+            or CacheLocationKind.Oci => EnumerateGuidDirectories(
+                location.Root,
+                ref unmanagedCount,
+                errors
+            ),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(location),
                 location.Kind,
@@ -197,6 +249,32 @@ internal sealed class CacheInventoryService
                 continue;
             }
 
+            AddGitCommitEntries(sourcePath, entries, ref unmanagedCount, errors);
+        }
+
+        foreach (
+            var file in _fileSystem.Directory.EnumerateFiles(
+                root,
+                "*",
+                SearchOption.TopDirectoryOnly
+            )
+        )
+        {
+            unmanagedCount++;
+        }
+
+        return entries;
+    }
+
+    private void AddGitCommitEntries(
+        string sourcePath,
+        List<string> entries,
+        ref int unmanagedCount,
+        List<string> errors
+    )
+    {
+        try
+        {
             foreach (
                 var commitPath in _fileSystem.Directory.EnumerateDirectories(
                     sourcePath,
@@ -219,22 +297,17 @@ internal sealed class CacheInventoryService
                 }
             }
         }
-
-        foreach (
-            var file in _fileSystem.Directory.EnumerateFiles(
-                root,
-                "*",
-                SearchOption.TopDirectoryOnly
-            )
-        )
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            unmanagedCount++;
+            errors.Add($"Unable to enumerate Git cache source '{sourcePath}': {exception.Message}");
         }
-
-        return entries;
     }
 
-    private List<string> EnumerateProjectMetadataEntries(string root, ref int unmanagedCount)
+    private List<string> EnumerateProjectMetadataEntries(
+        string root,
+        ref int unmanagedCount,
+        List<string> errors
+    )
     {
         var entries = new List<string>();
         foreach (
@@ -245,24 +318,36 @@ internal sealed class CacheInventoryService
             )
         )
         {
-            var attributes = _fileSystem.File.GetAttributes(path);
-            var recognized =
-                !attributes.HasFlag(FileAttributes.Directory)
-                && IsProjectMetadataFile(_fileSystem.Path.GetFileName(path));
-            if (recognized)
+            try
             {
-                entries.Add(path);
+                var attributes = _fileSystem.File.GetAttributes(path);
+                var recognized =
+                    !attributes.HasFlag(FileAttributes.Directory)
+                    && IsProjectMetadataFile(_fileSystem.Path.GetFileName(path));
+                if (recognized)
+                {
+                    entries.Add(path);
+                }
+                else
+                {
+                    unmanagedCount++;
+                }
             }
-            else
+            catch (Exception exception)
+                when (exception is IOException or UnauthorizedAccessException)
             {
-                unmanagedCount++;
+                errors.Add($"Unable to inspect cache candidate '{path}': {exception.Message}");
             }
         }
 
         return entries;
     }
 
-    private List<string> EnumerateGuidDirectories(string root, ref int unmanagedCount)
+    private List<string> EnumerateGuidDirectories(
+        string root,
+        ref int unmanagedCount,
+        List<string> errors
+    )
     {
         var entries = new List<string>();
         foreach (
@@ -273,19 +358,27 @@ internal sealed class CacheInventoryService
             )
         )
         {
-            var attributes = _fileSystem.File.GetAttributes(path);
-            var name = _fileSystem.Path.GetFileName(path);
-            if (
-                attributes.HasFlag(FileAttributes.Directory)
-                && name.Length == 32
-                && IsLowerHex(name, 32)
-            )
+            try
             {
-                entries.Add(path);
+                var attributes = _fileSystem.File.GetAttributes(path);
+                var name = _fileSystem.Path.GetFileName(path);
+                if (
+                    attributes.HasFlag(FileAttributes.Directory)
+                    && name.Length == 32
+                    && IsLowerHex(name, 32)
+                )
+                {
+                    entries.Add(path);
+                }
+                else
+                {
+                    unmanagedCount++;
+                }
             }
-            else
+            catch (Exception exception)
+                when (exception is IOException or UnauthorizedAccessException)
             {
-                unmanagedCount++;
+                errors.Add($"Unable to inspect cache candidate '{path}': {exception.Message}");
             }
         }
 
@@ -304,7 +397,8 @@ internal sealed class CacheInventoryService
             throw new IOException(validatedEntry.Error ?? "The cache entry is invalid.");
         }
 
-        var probe = CacheEntryLease.Probe(_fileSystem, location, entryPath);
+        var coordinatedPath = GetLeasePath(location, entryPath);
+        var probe = CacheEntryLease.Probe(_fileSystem, location, coordinatedPath);
         if (probe.Status is CacheEntryLeaseStatus.Failed)
         {
             throw new IOException(probe.Error ?? "Unable to determine cache entry activity.");
@@ -319,7 +413,8 @@ internal sealed class CacheInventoryService
             sizeBytes,
             lastWriteTimeUtc,
             age,
-            probe.Status is CacheEntryLeaseStatus.Active
+            probe.Status is CacheEntryLeaseStatus.Active,
+            coordinatedPath
         );
     }
 
@@ -415,16 +510,42 @@ internal sealed class CacheInventoryService
         }
 
         const string temporarySeparator = ".json.";
+        const string temporaryExtension = ".tmp";
         if (
-            fileName.Length != 64 + temporarySeparator.Length + 32
+            fileName.Length != 64 + temporarySeparator.Length + 32 + temporaryExtension.Length
             || !fileName.AsSpan(64).StartsWith(temporarySeparator, StringComparison.Ordinal)
+            || !fileName.EndsWith(temporaryExtension, StringComparison.Ordinal)
         )
         {
             return false;
         }
 
         return IsLowerHex(fileName.AsSpan(0, 64))
-            && IsLowerHex(fileName.AsSpan(fileName.Length - 32));
+            && IsLowerHex(fileName.AsSpan(64 + temporarySeparator.Length, 32));
+    }
+
+    private string GetLeasePath(CacheLocation location, string entryPath)
+    {
+        if (
+            location.Kind is not CacheLocationKind.ProjectGitMetadata
+            || _fileSystem.Path.GetExtension(entryPath).Equals(".json", StringComparison.Ordinal)
+        )
+        {
+            return entryPath;
+        }
+
+        const int finalMetadataNameLength = 64 + 5;
+        var fileName = _fileSystem.Path.GetFileName(entryPath);
+        var directory = _fileSystem.Path.GetDirectoryName(entryPath);
+        if (string.IsNullOrEmpty(directory) || fileName.Length <= finalMetadataNameLength)
+        {
+            return entryPath;
+        }
+
+        return _fileSystem.Path.Combine(
+            directory,
+            fileName.AsSpan(0, finalMetadataNameLength).ToString()
+        );
     }
 
     private static bool IsLowerHex(string value, int expectedLength) =>

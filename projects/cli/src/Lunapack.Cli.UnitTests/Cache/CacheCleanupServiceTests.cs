@@ -18,7 +18,7 @@ public sealed class CacheCleanupServiceTests : IDisposable
         var entryPath = fileSystem.Path.Combine(root, "0123456789abcdef0123456789abcdef");
         fileSystem.Directory.CreateDirectory(entryPath);
         var location = new CacheLocation(CacheLocationKind.Operations, root);
-        var entry = CreateEntry(location, entryPath);
+        var entry = InspectEntry(fileSystem, location, entryPath);
         using var producerLease = CacheEntryLease.Acquire(fileSystem, location, entryPath);
         var service = CreateService(fileSystem);
 
@@ -29,8 +29,9 @@ public sealed class CacheCleanupServiceTests : IDisposable
         await Assert.That(fileSystem.Directory.Exists(entryPath)).IsTrue();
 
         producerLease.Dispose();
-        var removed = service.Remove(new([entry], 0));
-        await Assert.That(removed.RemovedEntries).IsEquivalentTo([entry]);
+        var refreshedEntry = InspectEntry(fileSystem, location, entryPath);
+        var removed = service.Remove(new([refreshedEntry], 0));
+        await Assert.That(removed.RemovedEntries).IsEquivalentTo([refreshedEntry]);
         await Assert.That(fileSystem.Directory.Exists(entryPath)).IsFalse();
     }
 
@@ -44,10 +45,14 @@ public sealed class CacheCleanupServiceTests : IDisposable
         fileSystem.Directory.CreateDirectory(firstPath);
         fileSystem.Directory.CreateDirectory(secondPath);
         var location = new CacheLocation(CacheLocationKind.Operations, root);
-        var first = CreateEntry(location, firstPath);
-        var second = CreateEntry(location, secondPath);
+        var first = InspectEntry(fileSystem, location, firstPath);
+        var second = InspectEntry(fileSystem, location, secondPath);
         var remover = new FailingRemover(fileSystem, firstPath);
-        var service = new CacheCleanupService(fileSystem, remover);
+        var service = new CacheCleanupService(
+            fileSystem,
+            new CacheInventoryService(fileSystem),
+            remover
+        );
 
         var result = service.Remove(new([first, second], 0));
 
@@ -70,7 +75,7 @@ public sealed class CacheCleanupServiceTests : IDisposable
         );
         fileSystem.AddFile(unrelatedPath, "keep");
         var location = new CacheLocation(CacheLocationKind.Operations, root);
-        var entry = CreateEntry(location, entryPath);
+        var entry = InspectEntry(fileSystem, location, entryPath);
         var service = CreateService(fileSystem);
 
         var result = service.Remove(new([entry], 0));
@@ -94,10 +99,43 @@ public sealed class CacheCleanupServiceTests : IDisposable
         var location = new CacheLocation(CacheLocationKind.Operations, root);
         var service = CreateService(fileSystem);
 
-        var result = service.Remove(new([CreateEntry(location, entryPath)], 0));
+        var entry = InspectEntry(fileSystem, location, entryPath);
+        var result = service.Remove(new([entry], 0));
 
         await Assert.That(result.IsSuccess).IsTrue();
         await Assert.That(Directory.Exists(entryPath)).IsFalse();
+    }
+
+    [Test]
+    public async Task Remove_WhenEntryChangedAfterPreview_SkipsDeletion()
+    {
+        var fileSystem = new MockFileSystem();
+        var root = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "cache");
+        var entryPath = fileSystem.Path.Combine(root, "0123456789abcdef0123456789abcdef");
+        var filePath = fileSystem.Path.Combine(entryPath, "content.bin");
+        fileSystem.AddFile(filePath, new MockFileData([1]));
+        var location = new CacheLocation(CacheLocationKind.Operations, root);
+        var inventoryService = new CacheInventoryService(fileSystem);
+        var inventory = inventoryService.InspectLocations([location]);
+        var preview = inventory.Locations.Single().Entries.Single();
+        fileSystem.AddFile(filePath, new MockFileData([1, 2]));
+        fileSystem.File.SetLastWriteTimeUtc(
+            filePath,
+            preview.LastWriteTimeUtc.AddSeconds(1).UtcDateTime
+        );
+        fileSystem.Directory.SetLastWriteTimeUtc(
+            entryPath,
+            preview.LastWriteTimeUtc.AddSeconds(1).UtcDateTime
+        );
+        var remover = new FailingRemover(fileSystem, "never");
+        var service = new CacheCleanupService(fileSystem, inventoryService, remover);
+
+        var result = service.Remove(new([preview], 0));
+
+        await Assert.That(result.ChangedEntries).IsEquivalentTo([preview]);
+        await Assert.That(result.RemovedEntries).IsEmpty();
+        await Assert.That(remover.Attempts).IsEmpty();
+        await Assert.That(fileSystem.File.Exists(filePath)).IsTrue();
     }
 
     public void Dispose()
@@ -112,17 +150,21 @@ public sealed class CacheCleanupServiceTests : IDisposable
     }
 
     private static CacheCleanupService CreateService(IFileSystem fileSystem) =>
-        new(fileSystem, new CacheEntryRemover(fileSystem, new OperationSnapshotSecurity()));
-
-    private static CacheEntry CreateEntry(CacheLocation location, string path) =>
         new(
-            location,
-            path,
-            SizeBytes: 1,
-            LastWriteTimeUtc: DateTimeOffset.UtcNow,
-            Age: TimeSpan.Zero,
-            IsActive: false
+            fileSystem,
+            new CacheInventoryService(fileSystem),
+            new CacheEntryRemover(fileSystem, new OperationSnapshotSecurity())
         );
+
+    private static CacheEntry InspectEntry(
+        IFileSystem fileSystem,
+        CacheLocation location,
+        string path
+    ) =>
+        new CacheInventoryService(fileSystem)
+            .InspectLocations([location])
+            .Locations.Single()
+            .Entries.Single(entry => string.Equals(entry.Path, path, StringComparison.Ordinal));
 
     private string CreateRealRoot()
     {
