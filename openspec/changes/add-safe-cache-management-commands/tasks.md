@@ -59,7 +59,7 @@
 
 ## 4. Integrated validation
 
-- [ ] 4.1 Run
+- [x] 4.1 Run
       `openspec validate add-safe-cache-management-commands --type change
       --strict --no-interactive --json`, then verify proposal, spec, design,
       tasks, and linked issue #87 remain consistent with the final command
