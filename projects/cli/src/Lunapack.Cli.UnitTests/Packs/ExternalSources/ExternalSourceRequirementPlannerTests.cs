@@ -4,6 +4,7 @@ using Lunapack.Cli.Packs;
 using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources.Git;
 using Lunapack.Cli.UnitTests.TestSupport;
@@ -13,6 +14,79 @@ namespace Lunapack.Cli.UnitTests.Packs.ExternalSources;
 public sealed class ExternalSourceRequirementPlannerTests
 {
     private const string ProjectDirectory = "/project";
+
+    [Test]
+    public async Task PlanAsync_WhenExternalSourcePolicyBlocks_RejectsBeforeGitResolution()
+    {
+        var runner = new StubGitProcessRunner();
+        var configuration = new ProjectConfiguration
+        {
+            Policy = new ProjectPolicy
+            {
+                Version = 1,
+                Enforcement = ProjectPolicy.EnforcementModes.Block,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny =
+                    [
+                        new ProjectPolicy.SourceSelector
+                        {
+                            Type = "git",
+                            Url = "git@github.com:example/standards.git",
+                        },
+                    ],
+                },
+            },
+        };
+
+        var result = await CreatePlanner(runner)
+            .PlanAsync(
+                ProjectDirectory,
+                new ResolvedPackGraph([CreatePack("root", "upstream")]),
+                configuration,
+                EmptyParameters()
+            );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("Project policy blocked [source-denied]");
+        await Assert.That(runner.Invocations).IsEmpty();
+    }
+
+    [Test]
+    public async Task PlanAsync_WhenGitPinWaiverUsesLocation_CoversPreAndPostResolutionPolicy()
+    {
+        var runner = new StubGitProcessRunner();
+        var configuration = new ProjectConfiguration
+        {
+            Policy = new ProjectPolicy
+            {
+                Version = 1,
+                Enforcement = ProjectPolicy.EnforcementModes.Block,
+                Git = new ProjectPolicy.GitRules { RequireCommitPin = true },
+                Waivers =
+                [
+                    new ProjectPolicy.Waiver
+                    {
+                        Rule = ProjectPolicy.RuleCodes.GitCommitPinRequired,
+                        Subject = "git:github.com/example/standards#/",
+                        Reason = "Migrate the external source",
+                        ExpiresOn = "2099-01-01",
+                    },
+                ],
+            },
+        };
+
+        var result = await CreatePlanner(runner)
+            .PlanAsync(
+                ProjectDirectory,
+                new ResolvedPackGraph([CreatePack("root", "upstream")]),
+                configuration,
+                EmptyParameters()
+            );
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(runner.Invocations).HasSingleItem();
+    }
 
     [Test]
     public async Task PlanAsync_WhenTransitiveRequirementsEquivalent_GroupsAndUsesRootAlias()
@@ -188,9 +262,11 @@ public sealed class ExternalSourceRequirementPlannerTests
         await Assert.That(result.Value?.Proposed.Single().IdentifierConflict).IsNotNull();
     }
 
-    private static ExternalSourceRequirementPlanner CreatePlanner() =>
+    private static ExternalSourceRequirementPlanner CreatePlanner(
+        StubGitProcessRunner? processRunner = null
+    ) =>
         new(
-            new GitRefResolver(new StubGitProcessRunner()),
+            new GitRefResolver(processRunner ?? new StubGitProcessRunner()),
             TestGitTransportPolicy.Create(new MockFileSystem())
         );
 

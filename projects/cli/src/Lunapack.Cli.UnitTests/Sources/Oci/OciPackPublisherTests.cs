@@ -364,7 +364,12 @@ public sealed class OciPackPublisherTests
             operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
         );
         var lifecycle = CreatePackLifecycleService(fileSystem, catalog, stateStore, console);
-        var selectionService = new PackUpdateSelectionService(catalog, stateStore, lifecycle);
+        var selectionService = new PackUpdateSelectionService(
+            catalog,
+            stateStore,
+            lifecycle,
+            TestConsole.Create()
+        );
 
         var availability = await selectionService.GetAvailableAsync(_projectDirectory);
 

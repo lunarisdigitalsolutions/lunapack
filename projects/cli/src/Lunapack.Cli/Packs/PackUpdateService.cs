@@ -1,7 +1,9 @@
 ﻿using System.IO.Abstractions;
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Trust;
@@ -13,10 +15,14 @@ internal sealed class PackUpdateService(
     PackCatalog packCatalog,
     PackLifecycleService packLifecycleService,
     ProjectStateStore projectStateStore,
+    CliConsole console,
     ISourceSwitchConfirmer? configuredSourceSwitchConfirmer = null,
-    ConfiguredSourceIgnoreService? configuredSourceIgnoreService = null
+    ConfiguredSourceIgnoreService? configuredSourceIgnoreService = null,
+    ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
+    private readonly ProjectPolicyEvaluator _policyEvaluator =
+        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
     private readonly ISourceSwitchConfirmer _sourceSwitchConfirmer =
         configuredSourceSwitchConfirmer ?? new DenySourceSwitchConfirmer();
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
@@ -92,6 +98,18 @@ internal sealed class PackUpdateService(
         if (state.Configuration.Sources.Count == 0)
         {
             return UpdateResult.Failure("No sources are configured.");
+        }
+
+        var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
+        if (policy.Value is not { } policyEvaluation)
+        {
+            return UpdateResult.Failure(policy.Error ?? "Unable to evaluate project policy.");
+        }
+
+        var enforced = ProjectPolicyReporter.Enforce(console, policyEvaluation);
+        if (!enforced.IsSuccess)
+        {
+            return UpdateResult.Failure(enforced.Error ?? "Project policy blocked the update.");
         }
 
         var catalog = await BrowseUpdateCatalogAsync(

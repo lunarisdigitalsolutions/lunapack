@@ -4,6 +4,7 @@ using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Git;
@@ -12,9 +13,13 @@ namespace Lunapack.Cli.Packs.ExternalSources;
 
 internal sealed class ExternalSourceRequirementPlanner(
     GitRefResolver gitRefResolver,
-    GitTransportPolicy transportPolicy
+    GitTransportPolicy transportPolicy,
+    ProjectPolicyEvaluator? policyEvaluator = null
 )
 {
+    private readonly ProjectPolicyEvaluator _policyEvaluator =
+        policyEvaluator ?? new ProjectPolicyEvaluator();
+
     public async Task<ManifestOperationResult<ExternalSourceRequirementPlan>> PlanAsync(
         string projectDirectory,
         ResolvedPackGraph graph,
@@ -233,6 +238,12 @@ internal sealed class ExternalSourceRequirementPlanner(
             );
         }
 
+        var policy = EvaluatePolicy(configuration, pack, alias, declaration);
+        if (!policy.IsSuccess)
+        {
+            return policy;
+        }
+
         var authorization = await transportPolicy.AuthorizeAsync(
             projectDirectory,
             declaration.Url,
@@ -275,6 +286,40 @@ internal sealed class ExternalSourceRequirementPlanner(
 
         AddRequirement(pack, alias, declaration, fingerprint, selectedCount, groups);
         return ManifestOperationResult<bool>.Success(true);
+    }
+
+    private ManifestOperationResult<bool> EvaluatePolicy(
+        ProjectConfiguration configuration,
+        DiscoveredPack pack,
+        string alias,
+        PackManifest.PackSource declaration
+    )
+    {
+        var declaredSource = new ProjectConfiguration.GitSource
+        {
+            Name = alias,
+            Url = declaration.Url,
+            Ref = declaration.Ref,
+            Path = declaration.Path,
+        };
+        var policy = _policyEvaluator.EvaluateSource(
+            configuration,
+            declaredSource,
+            $"external source {alias} for pack {pack.Manifest.Id}@{pack.Manifest.Version}",
+            declaration.Ref
+        );
+        if (policy.Value is not { } policyEvaluation)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                policy.Error ?? $"Unable to evaluate external source '{alias}' policy."
+            );
+        }
+
+        return policyEvaluation.HasBlockingFindings
+            ? ManifestOperationResult<bool>.Failure(
+                ProjectPolicyFormatter.FormatFailure(policyEvaluation)
+            )
+            : ManifestOperationResult<bool>.Success(true);
     }
 
     private static ProjectConfiguration.GitSource? FindIgnoredConfiguredSource(

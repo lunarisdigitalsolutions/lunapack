@@ -114,6 +114,24 @@ Resolution builds one exact graph from requested roots and composite
 references. It rejects unavailable packs, cycles, and conflicting versions
 before lifecycle planning. A resolved graph has one version per pack ID.
 
+`lunapack.yml` can contain an independently versioned project policy. Version
+1 lives above `trust` and reduces authority rather than granting it. Runtime
+state validation checks the policy version, typed selectors, modes, waiver
+subjects, and calendar expiration. `ProjectPolicyEvaluator` derives location
+identities through `SourceIdentityNormalizer`; display names never participate
+in a match. Findings are deduplicated by rule and canonical subject and differ
+only in severity when enforcement changes from report to block.
+
+Lifecycle entry points evaluate configured source and selected script-mode
+policy before catalog resolution, source approval, trust authorization, or
+mutation. Update availability performs the same pre-access check. External
+Git requirements are checked before transport authorization and ref
+resolution. Luna Links check their bound source and effective Git ref before
+the source provider lists or materializes content. A blocking policy result
+cannot be overridden by `--scripts run`, source or pack trust, or interactive
+confirmation. Missing external sources are checked again after graph-level
+planning so proposed additions cannot bypass policy before consent.
+
 Link resolution remains outside pack catalogs and dependency graphs. It binds
 an exact configured local or Git source name, evaluates selectors, and snapshots selected
 regular-file bytes before planning. Local snapshots prevent live source changes
@@ -168,6 +186,10 @@ script mode or trust evaluation. Any denial dominates and records every origin
 in project, local-user, global-user order. Authorization returns denied-hook
 diagnostics without resolving commands. The lifecycle service emits all denial
 warnings before dispatching retained instructions or mutating managed files.
+Project-policy enforcement is a separate, earlier boundary: blocking findings
+stop the plan, while report-only findings continue into the existing trust and
+script-denial path. Active exact waivers remove only their matching rule and
+subject from the blocking set.
 
 ## Transactions And Safety
 
@@ -199,6 +221,13 @@ optional trust grant collections. Omitted denial and explicit `false` mean no
 restriction; acknowledgements remain positive-only. Project and pack
 initialization use AOT-registered required-property projections, while later
 normal store writes retain canonical full-model serialization.
+
+Strict audit builds project-policy inputs from current configuration and lock
+provenance, including pack, link, and external-source records. It performs no
+source access. Report-only and waived findings remain diagnostics; active
+blocking findings join managed-file drift under strict exit code `2`. Invalid
+policy remains an operation error with exit code `1`. `--fail-fast` applies
+only to managed-target scanning after the complete policy evaluation.
 
 Pre-mutation hooks run inside the transaction before managed-file changes;
 post-mutation hooks run before paired state persistence. Hook failure or guided

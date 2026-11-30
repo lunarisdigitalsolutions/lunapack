@@ -546,7 +546,8 @@ internal sealed class UpdatePackCommandHandler(
     {
         var availableUpdates = await updateSelectionService.GetAvailableAsync(
             projectDirectory,
-            allowHiddenCharacters: updateOptions.AllowHiddenCharacters
+            allowHiddenCharacters: updateOptions.AllowHiddenCharacters,
+            scriptMode: scriptMode
         );
         if (availableUpdates.Value is not { } availability)
         {

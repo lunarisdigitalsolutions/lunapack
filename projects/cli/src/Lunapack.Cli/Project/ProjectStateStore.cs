@@ -5,6 +5,7 @@ using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Packs.Manifest;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Trust;
 using YamlDotNet.Serialization;
@@ -658,14 +659,11 @@ internal sealed class ProjectStateStore(
                 return ManifestOperationResult<LoadedDocument<TDocument>>.Failure(read.Error!);
             }
 
-            var unknownResourceLimit =
-                typeof(TDocument) == typeof(ProjectConfiguration)
-                    ? ResourceLimitYamlValidator.ValidateProject(contents.Text)
-                    : null;
-            if (unknownResourceLimit is not null)
+            var invalidYamlShape = ValidateYamlShape<TDocument>(contents.Text);
+            if (invalidYamlShape is not null)
             {
                 return ManifestOperationResult<LoadedDocument<TDocument>>.Failure(
-                    $"Invalid {fileName} in '{projectDirectory}': {unknownResourceLimit}"
+                    $"Invalid {fileName} in '{projectDirectory}': {invalidYamlShape}"
                 );
             }
 
@@ -679,10 +677,18 @@ internal sealed class ProjectStateStore(
             }
 
             var document = _deserializer.Deserialize<TDocument>(contents.Text);
-            if (document is null || !await IsValidAsync(document, validate))
+            if (document is null)
             {
                 return ManifestOperationResult<LoadedDocument<TDocument>>.Failure(
                     $"Invalid {fileName} in '{projectDirectory}'."
+                );
+            }
+
+            var issues = await ValidateAsync(document, validate);
+            if (issues.Count > 0)
+            {
+                return ManifestOperationResult<LoadedDocument<TDocument>>.Failure(
+                    $"Invalid {fileName} in '{projectDirectory}': {string.Join("; ", issues)}"
                 );
             }
 
@@ -702,6 +708,12 @@ internal sealed class ProjectStateStore(
             );
         }
     }
+
+    private static string? ValidateYamlShape<TDocument>(string contents) =>
+        typeof(TDocument) == typeof(ProjectConfiguration)
+            ? ResourceLimitYamlValidator.ValidateProject(contents)
+                ?? ProjectPolicyYamlValidator.Validate(contents)
+            : null;
 
     private async Task<
         ManifestOperationResult<UserResourceLimitPreferences>
@@ -856,9 +868,76 @@ internal sealed class ProjectStateStore(
                 StringComparer.Ordinal
             ),
             Packs = [.. configuration.Packs.Select(NormalizeRequestedPack)],
+            Policy = NormalizePolicy(configuration.Policy),
             Remap = NormalizeRemapping(configuration.Remap),
             Sources = [.. configuration.Sources.Select(NormalizeSource)],
         };
+
+    private static ProjectPolicy? NormalizePolicy(ProjectPolicy? policy) =>
+        policy is null
+            ? null
+            : policy with
+            {
+                Sources = policy.Sources is null
+                    ? null
+                    : policy.Sources with
+                    {
+                        Allow = NormalizePolicySelectors(policy.Sources.Allow),
+                        Deny = NormalizePolicySelectors(policy.Sources.Deny),
+                    },
+                Waivers = policy.Waivers is null
+                    ? null
+                    : [.. policy.Waivers.Select(waiver => waiver with { })],
+            };
+
+    private static List<ProjectPolicy.SourceSelector>? NormalizePolicySelectors(
+        IReadOnlyList<ProjectPolicy.SourceSelector>? selectors
+    ) =>
+        selectors is null
+            ? null
+            : [.. selectors.Select(selector => NormalizePolicySelector(selector))];
+
+    private static ProjectPolicy.SourceSelector NormalizePolicySelector(
+        ProjectPolicy.SourceSelector selector
+    )
+    {
+        if (string.Equals(selector.Type, SourceFingerprint.LocalType, StringComparison.Ordinal))
+        {
+            var path = SourceIdentityNormalizer.NormalizeLocalSourcePath(selector.Path);
+            return path.Value is { } normalizedPath
+                ? selector with
+                {
+                    Path = normalizedPath,
+                }
+                : selector with
+                {
+                    Path = ProjectPath.NormalizeOptional(selector.Path),
+                };
+        }
+
+        if (string.Equals(selector.Type, SourceFingerprint.OciType, StringComparison.Ordinal))
+        {
+            if (selector.Url is { } url)
+            {
+                var location = SourceIdentityNormalizer.NormalizeOciLocation(url, selector.Path);
+                if (location.Value is { } normalized)
+                {
+                    return selector with { Path = normalized.Path, Url = normalized.Url };
+                }
+            }
+
+            var path = SourceIdentityNormalizer.NormalizeOciRepositoryPath(selector.Path);
+            if (path.Value is { } normalizedPath)
+            {
+                return selector with { Path = normalizedPath };
+            }
+        }
+
+        return selector with
+        {
+            Path = ProjectPath.NormalizeOptional(selector.Path),
+        };
+    }
 
     private static ProjectLockFile NormalizeLockFile(ProjectLockFile lockFile) =>
         lockFile with

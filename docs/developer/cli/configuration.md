@@ -13,7 +13,7 @@ add and canonically serialize properties required by their changes.
 
 - `lunapack.yml`: Owned by the project team. It contains project-relative local
   sources, Git and OCI registry sources, requested root packs, project-owned
-  links, and optional string and Boolean variables.
+  links, optional project policy, and optional string and Boolean variables.
 - `lunapack-lock.yml`: Owned by LunaPack. It records exact resolved packs and
   links, provenance, dependency edges, effective targets, and content SHA-256
   digests.
@@ -87,6 +87,39 @@ project-local user policy use
 `<profile>/.lunapack/lifecycle-hook-policy.yml`, leaving `config.yml` unchanged.
 See [Lifecycle hooks and script trust](trust-and-scripts.md#lifecycle-script-policy)
 for the policy fields, defaults, and precedence.
+
+## Project policy
+
+`policy` is an optional, independently versioned governance object in
+`lunapack.yml`. Version `1` can restrict source identities, require exact Git
+commit refs, and constrain lifecycle script modes. The project document remains
+at `schemaVersion: 1`; omitting `policy` preserves existing behavior.
+
+```yaml
+policy:
+  version: 1
+  enforcement: report
+  sources:
+    deny:
+      - type: local
+  git:
+    requireCommitPin: true
+  scripts:
+    allowedModes:
+      - prompt
+      - skip
+```
+
+`enforcement` defaults to `report`. Reported findings do not change an otherwise
+successful plan; `block` prevents affected planning before source consent,
+script trust, hook execution, or project mutation. A project-policy block is
+not a trust grant and cannot be overridden by source or pack trust or
+`--scripts run`.
+
+Policy selectors use normalized source locations, not source names. They apply
+to `local`, `git`, and `oci` sources. See
+[Configuration reference](configuration-reference.md#project-policy) for the
+complete schema, waiver fields, and strict-audit behavior.
 
 ## CLI preferences
 

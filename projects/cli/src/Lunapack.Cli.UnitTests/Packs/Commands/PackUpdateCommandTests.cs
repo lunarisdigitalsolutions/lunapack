@@ -1,5 +1,6 @@
 using Lunapack.Cli.Packs;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
 
@@ -73,6 +74,43 @@ public sealed class PackUpdateCommandTests
                     .Version
             )
             .IsEqualTo("2.0.0");
+    }
+
+    [Test]
+    public async Task Update_PromptWithBlockedScriptMode_FailsBeforeAvailabilityPrompt()
+    {
+        var packUpdatePrompter = new TestPackUpdatePrompter([true]);
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(packUpdatePrompter, ansiConsole);
+        var sourcePath = CreateVersionedPackSource(workspace.Path, "dotnet", "1.0.0", "2.0.0");
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await workspace.Application.RunAsync(["install", "dotnet@1.0.0"], workspace.Path);
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+        var saved = await workspace.StateStore.SaveAsync(
+            workspace.Path,
+            state with
+            {
+                Configuration = state.Configuration with
+                {
+                    Policy = new ProjectPolicy
+                    {
+                        Version = 1,
+                        Enforcement = ProjectPolicy.EnforcementModes.Block,
+                        Scripts = new ProjectPolicy.ScriptRules { AllowedModes = ["prompt"] },
+                    },
+                },
+            }
+        );
+        await Assert.That(saved.IsSuccess).IsTrue();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["update", "--prompt", "--scripts", "run"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1).Because(ansiConsole.Output);
+        await Assert.That(packUpdatePrompter.PromptedIds).IsEmpty();
+        await Assert.That(ansiConsole.Output).Contains("script-mode-not-allowed");
     }
 
     [Test]
