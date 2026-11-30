@@ -7,7 +7,7 @@
       temporary roots; update existing producers to use it, and verify focused
       unit tests for Windows, Linux, and macOS resolution, missing roots, and
       Windows-style workspace input.
-- [ ] 1.2 Implement bounded per-location lease buckets and typed acquire,
+- [x] 1.2 Implement bounded per-location lease buckets and typed acquire,
       inactive, and active results; verify focused tests for stable hashing,
       cross-handle exclusion, release after disposal, and reuse after the
       owning process is gone.

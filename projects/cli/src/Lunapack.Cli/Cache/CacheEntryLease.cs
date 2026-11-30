@@ -1,0 +1,163 @@
+using System.IO.Abstractions;
+using System.Security.Cryptography;
+using System.Text;
+using Lunapack.Cli.Application.Paths;
+
+namespace Lunapack.Cli.Cache;
+
+internal sealed class CacheEntryLease : IDisposable
+{
+    internal const string CoordinationDirectoryName = ".lunapack-leases";
+    private const int RetryDelayMilliseconds = 10;
+    private readonly Stream _stream;
+    private bool _disposed;
+
+    private CacheEntryLease(Stream stream)
+    {
+        _stream = stream;
+    }
+
+    public static CacheEntryLease Acquire(
+        IFileSystem fileSystem,
+        CacheLocation location,
+        string entryPath,
+        CancellationToken cancellationToken = default
+    )
+    {
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var attempt = TryAcquire(fileSystem, location, entryPath, createIfMissing: true);
+            if (attempt.Status is CacheEntryLeaseStatus.Acquired && attempt.Lease is { } lease)
+            {
+                return lease;
+            }
+
+            if (attempt.Status is CacheEntryLeaseStatus.Active)
+            {
+                Thread.Sleep(RetryDelayMilliseconds);
+                continue;
+            }
+
+            throw new IOException(attempt.Error ?? "Unable to acquire a cache entry lease.");
+        }
+    }
+
+    public static CacheEntryLeaseAttempt TryAcquire(
+        IFileSystem fileSystem,
+        CacheLocation location,
+        string entryPath,
+        bool createIfMissing
+    )
+    {
+        string bucketPath;
+        try
+        {
+            bucketPath = GetBucketPath(fileSystem, location, entryPath);
+            if (createIfMissing)
+            {
+                var coordinationDirectory = fileSystem.Path.GetDirectoryName(bucketPath);
+                if (string.IsNullOrEmpty(coordinationDirectory))
+                {
+                    return Failed("The cache lease directory could not be identified.");
+                }
+
+                fileSystem.Directory.CreateDirectory(coordinationDirectory);
+            }
+            else if (!fileSystem.File.Exists(bucketPath))
+            {
+                return new(CacheEntryLeaseStatus.Inactive);
+            }
+
+            var stream = fileSystem.File.Open(
+                bucketPath,
+                createIfMissing ? FileMode.OpenOrCreate : FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None
+            );
+            return new(CacheEntryLeaseStatus.Acquired, new CacheEntryLease(stream), Error: null);
+        }
+        catch (IOException exception) when (IsSharingViolation(exception))
+        {
+            return new(CacheEntryLeaseStatus.Active);
+        }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+            )
+        {
+            return Failed($"Unable to acquire a cache entry lease: {exception.Message}");
+        }
+    }
+
+    public static CacheEntryLeaseAttempt Probe(
+        IFileSystem fileSystem,
+        CacheLocation location,
+        string entryPath
+    )
+    {
+        using var attempt = TryAcquire(fileSystem, location, entryPath, createIfMissing: false);
+        return attempt.Status is CacheEntryLeaseStatus.Acquired
+            ? new(CacheEntryLeaseStatus.Inactive)
+            : new(attempt.Status, Error: attempt.Error);
+    }
+
+    internal static string GetBucketPath(
+        IFileSystem fileSystem,
+        CacheLocation location,
+        string entryPath
+    )
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        ArgumentNullException.ThrowIfNull(location);
+        ArgumentException.ThrowIfNullOrWhiteSpace(location.Root);
+        ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
+
+        var root = fileSystem.Path.GetFullPath(location.Root);
+        var entry = fileSystem.Path.GetFullPath(entryPath);
+        var relative = fileSystem.Path.GetRelativePath(root, entry);
+        var normalized = ProjectPath.Normalize(relative);
+        if (
+            string.Equals(normalized, ".", StringComparison.Ordinal)
+            || fileSystem.Path.IsPathRooted(relative)
+            || string.Equals(normalized, "..", StringComparison.Ordinal)
+            || normalized.StartsWith("../", StringComparison.Ordinal)
+        )
+        {
+            throw new IOException(
+                $"Cache entry '{ProjectPath.Normalize(entry)}' is outside its cache root."
+            );
+        }
+
+        var comparable =
+            fileSystem.Path.DirectorySeparatorChar == '\\' || OperatingSystem.IsMacOS()
+                ? normalized.ToUpperInvariant()
+                : normalized;
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(comparable));
+        var bucket = Convert.ToHexString(digest, 0, 2)[..3].ToLowerInvariant();
+        return fileSystem.Path.Combine(root, CoordinationDirectoryName, bucket);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _stream.Dispose();
+    }
+
+    private static bool IsSharingViolation(IOException exception)
+    {
+        var error = exception.HResult & 0xffff;
+        return error is 11 or 32 or 33;
+    }
+
+    private static CacheEntryLeaseAttempt Failed(string message) =>
+        new(CacheEntryLeaseStatus.Failed, Error: message);
+}
