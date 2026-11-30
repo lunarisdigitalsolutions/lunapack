@@ -116,22 +116,20 @@ internal sealed class CacheEntryLease : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(location.Root);
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
 
-        var root = fileSystem.Path.GetFullPath(location.Root);
-        var entry = fileSystem.Path.GetFullPath(entryPath);
-        var relative = fileSystem.Path.GetRelativePath(root, entry);
-        var normalized = ProjectPath.Normalize(relative);
-        if (
-            string.Equals(normalized, ".", StringComparison.Ordinal)
-            || fileSystem.Path.IsPathRooted(relative)
-            || string.Equals(normalized, "..", StringComparison.Ordinal)
-            || normalized.StartsWith("../", StringComparison.Ordinal)
-        )
+        var validatedRoot = CachePathGuard.ValidateRoot(fileSystem, location.Root);
+        if (validatedRoot.Value is not { } root)
         {
-            throw new IOException(
-                $"Cache entry '{ProjectPath.Normalize(entry)}' is outside its cache root."
-            );
+            throw new IOException(validatedRoot.Error);
         }
 
+        var validatedEntry = CachePathGuard.ValidateEntry(fileSystem, location.Root, entryPath);
+        if (validatedEntry.Value is not { } entry)
+        {
+            throw new IOException(validatedEntry.Error);
+        }
+
+        var relative = fileSystem.Path.GetRelativePath(root, entry);
+        var normalized = ProjectPath.Normalize(relative);
         var comparable =
             fileSystem.Path.DirectorySeparatorChar == '\\' || OperatingSystem.IsMacOS()
                 ? normalized.ToUpperInvariant()
@@ -145,7 +143,12 @@ internal sealed class CacheEntryLease : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(location);
-        var root = fileSystem.Path.GetFullPath(location.Root);
+        var validatedRoot = CachePathGuard.ValidateRoot(fileSystem, location.Root);
+        if (validatedRoot.Value is not { } root)
+        {
+            throw new IOException(validatedRoot.Error);
+        }
+
         var parent = fileSystem.Path.GetDirectoryName(root);
         if (string.IsNullOrEmpty(parent))
         {

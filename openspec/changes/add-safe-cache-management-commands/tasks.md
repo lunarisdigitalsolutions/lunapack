@@ -25,7 +25,7 @@
       injected `TimeProvider`; verify unit tests for nested byte accounting,
       newest timestamp selection, absent locations, future timestamps, the
       inclusive `--days` boundary, `0` days, and negative-day rejection.
-- [ ] 2.2 Implement catalog-shape classification and path/alias containment;
+- [x] 2.2 Implement catalog-shape classification and path/alias containment;
       verify focused security tests reject traversal, rooted paths, symlinks,
       junctions, reparse points, lease-directory entries, and unknown children
       without following or deleting outside targets.

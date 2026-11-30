@@ -53,7 +53,20 @@ internal sealed class CacheInventoryService(
         DateTimeOffset observedAtUtc
     )
     {
-        if (_fileSystem.File.Exists(location.Root))
+        var validatedRoot = CachePathGuard.ValidateRoot(_fileSystem, location.Root);
+        if (validatedRoot.Value is not { } root)
+        {
+            return new(
+                location,
+                Exists: true,
+                [],
+                0,
+                0,
+                [validatedRoot.Error ?? "The cache location is invalid."]
+            );
+        }
+
+        if (_fileSystem.File.Exists(root))
         {
             return new(
                 location,
@@ -65,7 +78,7 @@ internal sealed class CacheInventoryService(
             );
         }
 
-        if (!_fileSystem.Directory.Exists(location.Root))
+        if (!_fileSystem.Directory.Exists(root))
         {
             return new(location, Exists: false, [], 0, 0, []);
         }
@@ -75,11 +88,12 @@ internal sealed class CacheInventoryService(
         var unmanagedCount = 0;
         try
         {
-            foreach (var path in EnumerateCandidates(location, ref unmanagedCount))
+            var validatedLocation = location with { Root = root };
+            foreach (var path in EnumerateCandidates(validatedLocation, ref unmanagedCount, errors))
             {
                 try
                 {
-                    var measured = MeasureEntry(location, path, observedAtUtc);
+                    var measured = MeasureEntry(validatedLocation, path, observedAtUtc);
                     entries.Add(measured);
                 }
                 catch (Exception exception)
@@ -118,13 +132,15 @@ internal sealed class CacheInventoryService(
 
     private IEnumerable<string> EnumerateCandidates(
         CacheLocation location,
-        ref int unmanagedCount
+        ref int unmanagedCount,
+        List<string> errors
     ) =>
         location.Kind switch
         {
             CacheLocationKind.GitLinkContent => EnumerateGitLinkEntries(
                 location.Root,
-                ref unmanagedCount
+                ref unmanagedCount,
+                errors
             ),
             CacheLocationKind.ProjectGitMetadata => EnumerateProjectMetadataEntries(
                 location.Root,
@@ -141,7 +157,11 @@ internal sealed class CacheInventoryService(
             ),
         };
 
-    private IEnumerable<string> EnumerateGitLinkEntries(string root, ref int unmanagedCount)
+    private IEnumerable<string> EnumerateGitLinkEntries(
+        string root,
+        ref int unmanagedCount,
+        List<string> errors
+    )
     {
         var entries = new List<string>();
         foreach (
@@ -155,6 +175,13 @@ internal sealed class CacheInventoryService(
             if (!IsLowerHex(_fileSystem.Path.GetFileName(sourcePath), 64))
             {
                 unmanagedCount++;
+                continue;
+            }
+
+            var validatedSource = CachePathGuard.ValidateEntry(_fileSystem, root, sourcePath);
+            if (validatedSource.Value is null)
+            {
+                errors.Add(validatedSource.Error ?? "The cache source directory is invalid.");
                 continue;
             }
 
@@ -259,20 +286,26 @@ internal sealed class CacheInventoryService(
         DateTimeOffset observedAtUtc
     )
     {
-        var probe = CacheEntryLease.Probe(_fileSystem, location, path);
+        var validatedEntry = CachePathGuard.ValidateEntry(_fileSystem, location.Root, path);
+        if (validatedEntry.Value is not { } entryPath)
+        {
+            throw new IOException(validatedEntry.Error ?? "The cache entry is invalid.");
+        }
+
+        var probe = CacheEntryLease.Probe(_fileSystem, location, entryPath);
         if (probe.Status is CacheEntryLeaseStatus.Failed)
         {
             throw new IOException(probe.Error ?? "Unable to determine cache entry activity.");
         }
 
-        var measured = MeasureContents(path);
+        var measured = MeasureContents(entryPath);
         var age =
             measured.LastWriteTimeUtc > observedAtUtc
                 ? TimeSpan.Zero
                 : observedAtUtc - measured.LastWriteTimeUtc;
         return new(
             location,
-            path,
+            entryPath,
             measured.SizeBytes,
             measured.LastWriteTimeUtc,
             age,
