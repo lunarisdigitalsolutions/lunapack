@@ -111,6 +111,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0105](0105-reject-aliases-in-local-link-trees.md)                          | Reject filesystem aliases throughout local Luna Link source trees.                      |
 | [ADR-0106](0106-render-cli-changelog-from-canonical-source.md)                  | Render the canonical CLI changelog through a transient Docusaurus document.             |
 | [ADR-0107](0107-run-cli-sanity-checks-across-native-matrices.md)                | Run CLI lifecycle sanity checks across every native release and PR matrix RID.          |
+| [ADR-0108](0108-separate-project-policy-from-script-trust.md)                   | Separate portable project governance from grants and script authorization.              |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

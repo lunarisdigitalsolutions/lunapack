@@ -1112,6 +1112,7 @@ internal static partial class ManifestModelValidator
                 || !ProjectPolicy.RuleCodes.All.Contains(waiver.Rule)
                 || string.IsNullOrWhiteSpace(waiver.Subject)
                 || string.IsNullOrWhiteSpace(waiver.Reason)
+                || !ProjectPolicySubject.IsCanonical(waiver.Rule, waiver.Subject)
                 || !DateOnly.TryParseExact(
                     waiver.ExpiresOn,
                     "yyyy-MM-dd",
