@@ -2058,7 +2058,7 @@ internal sealed class PackLifecycleService(
         );
         if (appliedUpdate.Value is not { } rollback)
         {
-            return _console.Fail(appliedUpdate.Error);
+            return _console.FailLines(appliedUpdate.Error);
         }
 
         var isCheckpointPersisted = false;
@@ -2109,7 +2109,7 @@ internal sealed class PackLifecycleService(
     {
         if (operationError is not null)
         {
-            return _console.Fail(
+            return _console.FailLines(
                 PackUpdateRollbackFormatter.Format(operationError, rollbackResult)
             );
         }

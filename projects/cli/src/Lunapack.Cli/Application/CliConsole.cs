@@ -19,6 +19,12 @@ internal sealed class CliConsole(
         return 1;
     }
 
+    public int FailLines(string? message)
+    {
+        ErrorLines(message ?? "Command failed.");
+        return 1;
+    }
+
     public void Verbose(string message) => Write(CliLogLevel.Verbose, message);
 
     public void Debug(string message) => Write(CliLogLevel.Debug, message);
@@ -44,6 +50,8 @@ internal sealed class CliConsole(
     public void WarningLines(string message) => WriteLines(CliLogLevel.Warning, message);
 
     public void Error(string message) => Write(CliLogLevel.Error, message);
+
+    public void ErrorLines(string message) => WriteLines(CliLogLevel.Error, message);
 
     public void Render(IRenderable renderable) => ansiConsole.Write(renderable);
 

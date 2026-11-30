@@ -108,4 +108,21 @@ public sealed class CliConsoleTests
         await Assert.That(ansiConsole.Output).Contains("U000e0001");
         await Assert.That(ansiConsole.Output).DoesNotContain("\U000E0001");
     }
+
+    [Test]
+    public async Task FailLines_WhenMessageContainsMultipleLines_WritesEachAsAnError()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+
+        var exitCode = console.FailLines(
+            $"Original failure{Environment.NewLine}Rollback failed for 'target.txt'."
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(ansiConsole.Output).Contains("error: Original failure");
+        await Assert.That(ansiConsole.Output).Contains("error: Rollback failed for 'target.txt'.");
+        await Assert.That(ansiConsole.Output).DoesNotContain("u000d");
+        await Assert.That(ansiConsole.Output).DoesNotContain("u000a");
+    }
 }
