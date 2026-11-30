@@ -52,14 +52,14 @@ and integration boundary needed to implement it.
 
 Add a `CacheLocationCatalog` that produces descriptors for these locations:
 
-| ID | Root | Recognized entry |
-| --- | --- | --- |
-| Git link content | `LinkSourceCacheRoot.Resolve(...)` | A source fingerprint directory followed by a Git object-ID directory |
-| Project Git metadata | `<workspace>/.lunapack/git-sources` | A lowercase SHA-256-named `.json` file or Luna temporary JSON write |
-| Git discovery | `<temp>/lunapack/git-sources/temporary` | A 32-digit Luna operation GUID directory |
-| Pack and external operations | `<temp>/lunapack/operations` | A 32-digit Luna operation GUID directory |
-| Link operations | `<temp>/lunapack/links` | A 32-digit Luna operation GUID directory |
-| OCI operations | `<temp>/lunapack/oci` | A 32-digit Luna operation GUID directory |
+| ID                           | Root                                    | Recognized entry                                                     |
+| ---------------------------- | --------------------------------------- | -------------------------------------------------------------------- |
+| Git link content             | `LinkSourceCacheRoot.Resolve(...)`      | A source fingerprint directory followed by a Git object-ID directory |
+| Project Git metadata         | `<workspace>/.lunapack/git-sources`     | A lowercase SHA-256-named `.json` file or Luna temporary JSON write  |
+| Git discovery                | `<temp>/lunapack/git-sources/temporary` | A 32-digit Luna operation GUID directory                             |
+| Pack and external operations | `<temp>/lunapack/operations`            | A 32-digit Luna operation GUID directory                             |
+| Link operations              | `<temp>/lunapack/links`                 | A 32-digit Luna operation GUID directory                             |
+| OCI operations               | `<temp>/lunapack/oci`                   | A 32-digit Luna operation GUID directory                             |
 
 Each descriptor owns its root, recognized child shapes, entry kind, and path
 classification. `LinkSourceCacheRoot` remains authoritative for the

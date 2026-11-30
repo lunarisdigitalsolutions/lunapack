@@ -66,7 +66,7 @@ SHALL select every inactive recognized entry.
 #### Scenario: Prune at the age boundary
 
 - **WHEN** a recognized entry is exactly `N` days old and the user runs `luna
-  cache prune --days N`
+cache prune --days N`
 - **THEN** Luna selects that entry for cleanup
 
 #### Scenario: Reject a negative age

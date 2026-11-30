@@ -61,17 +61,17 @@
 
 - [x] 4.1 Run
       `openspec validate add-safe-cache-management-commands --type change
-      --strict --no-interactive --json`, then verify proposal, spec, design,
+    --strict --no-interactive --json`, then verify proposal, spec, design,
       tasks, and linked issue #87 remain consistent with the final command
       contract.
-- [ ] 4.2 Run `npm run lint` and
+- [x] 4.2 Run `npm run lint` and
       `npm run --prefix projects/website build`; verify Markdown, links,
       website navigation, changelog rendering, and formatting checks pass.
 - [ ] 4.3 Run
       `dotnet build projects/cli/src/Lunapack.slnx --configuration Release`
       and
       `dotnet test --solution projects/cli/src/Lunapack.slnx --configuration
-      Release --no-build`; verify all CLI, unit, integration, and security
+    Release --no-build`; verify all CLI, unit, integration, and security
       suites pass.
 - [ ] 4.4 Review the final diff for cache-root escape, alias, lease-release,
       confirmation, and partial-failure regressions; fix every actionable

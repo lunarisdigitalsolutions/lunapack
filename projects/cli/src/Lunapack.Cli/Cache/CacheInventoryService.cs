@@ -310,16 +310,14 @@ internal sealed class CacheInventoryService
             throw new IOException(probe.Error ?? "Unable to determine cache entry activity.");
         }
 
-        var measured = MeasureContents(entryPath);
+        var (sizeBytes, lastWriteTimeUtc) = MeasureContents(entryPath);
         var age =
-            measured.LastWriteTimeUtc > observedAtUtc
-                ? TimeSpan.Zero
-                : observedAtUtc - measured.LastWriteTimeUtc;
+            lastWriteTimeUtc > observedAtUtc ? TimeSpan.Zero : observedAtUtc - lastWriteTimeUtc;
         return new(
             location,
             entryPath,
-            measured.SizeBytes,
-            measured.LastWriteTimeUtc,
+            sizeBytes,
+            lastWriteTimeUtc,
             age,
             probe.Status is CacheEntryLeaseStatus.Active
         );
