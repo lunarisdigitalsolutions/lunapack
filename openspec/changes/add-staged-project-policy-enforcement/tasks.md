@@ -67,20 +67,20 @@
 - [x] 4.3 Preserve `--fail-fast` managed-target scanning while reporting the
       complete policy result; verify CLI process tests cover policy findings plus
       missing or modified targets.
-- [ ] 4.4 Update the public audit and strict-audit guidance with offline
+- [x] 4.4 Update the public audit and strict-audit guidance with offline
       evaluation, waivers, exit codes, and the policy-aware CLI requirement;
       verify documented outcomes match process tests.
 
 ## 5. Complete Public and Internal Documentation
 
-- [ ] 5.1 Add project-policy configuration, canonical selector and finding
+- [x] 5.1 Add project-policy configuration, canonical selector and finding
       examples, waiver expiry behavior, report-to-block rollout, and downgrade
       limitations to the developer configuration reference; verify every example
       validates against `lunapack.schema.json`.
-- [ ] 5.2 Update internal runtime and policy documentation with the evaluator
+- [x] 5.2 Update internal runtime and policy documentation with the evaluator
       boundary, planning order, strict-audit evidence, and non-goals; verify
       cross-links to the new ADR and related trust decisions.
-- [ ] 5.3 Add the externally observable CLI policy feature to the Unreleased
+- [x] 5.3 Add the externally observable CLI policy feature to the Unreleased
       section of `projects/cli/CHANGELOG.md`; verify the entry is in the CLI
       changelog only and is retained in both package distributions.
 

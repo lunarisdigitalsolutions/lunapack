@@ -175,6 +175,32 @@ waiver matches one exact canonical subject and rule. It remains active through
 the expiration date in UTC and does not cover another rule, a differently
 spelled subject, or a later date.
 
+Supported rules and subjects are:
+
+| Rule                      | Subject                                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `source-denied`           | `local:<path>`, `git:<normalized-repository>#/<path>`, or `oci:<normalized-origin>#<repository-path>` |
+| `source-not-allowed`      | The same location subject as `source-denied`.                                                         |
+| `git-commit-pin-required` | `git:<normalized-repository>@<configured-ref>#/<path>`. Remote HEAD uses `<remote-head>`.             |
+| `script-mode-not-allowed` | `script-mode:prompt`, `script-mode:run`, or `script-mode:skip`.                                       |
+
+Source identities use the same normalization as LunaPack's configured sources.
+Git subjects omit the URL scheme and mutable source name; the repository root
+is represented by `/`. OCI subjects retain the HTTPS origin and use `/` when
+the repository path is omitted.
+
+Start with `enforcement: report`, run planning and `luna audit --strict`, then
+resolve or waive every active finding before changing to `block`. Strict audit
+uses loaded configuration and lock provenance and performs no network
+resolution. Report-only and active waived findings do not change a clean strict
+audit exit. An unwaived blocking finding returns the strict-audit integrity
+code.
+
+Policy is additive to version-1 `lunapack.yml`. Older LunaPack binaries ignore
+the optional property and therefore cannot enforce it; run a policy-aware CLI
+version in local and automated workflows that rely on blocking policy.
+Organization-wide inheritance is not part of policy version 1.
+
 ## Preferences
 
 Boolean preference values use `true` or `false`.

@@ -7,6 +7,17 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+### Project Policy
+
+- `lunapack.yml` can now define optional version-1 project policy with
+  normalized source allow/deny rules, required Git commit pins, permitted
+  lifecycle script modes, report or blocking enforcement, and exact expiring
+  waivers. Report mode is the compatibility default. Blocking policy runs
+  before source access, source approval, script trust, or project mutation and
+  cannot be overridden by `--scripts run` or persisted trust. `luna audit
+--strict` evaluates current policy against locked provenance without network
+  access; unwaived blocking findings return integrity exit code `2`.
+
 ## Version 1.7.0 - 2026-11-21
 
 ### Resource Limits
