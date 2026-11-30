@@ -2098,6 +2098,15 @@ internal sealed class PackLifecycleService(
             );
         }
 
+        return ReportUpdateCompletion(operationError, rollbackResult, updatePlan);
+    }
+
+    private int ReportUpdateCompletion(
+        string? operationError,
+        PackUpdateRollbackResult rollbackResult,
+        PackUpdatePlan updatePlan
+    )
+    {
         if (operationError is not null)
         {
             return _console.Fail(

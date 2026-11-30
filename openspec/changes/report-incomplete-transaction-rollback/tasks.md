@@ -46,12 +46,12 @@
 
 ## 4. Verify the integrated change
 
-- [ ] 4.1 Run the focused transaction and lifecycle unit tests and verify all
-  rollback scenarios pass with
-  `rtk dotnet test projects/cli/src/Lunapack.slnx --filter "FullyQualifiedName~PackUpdateTransactionTests|FullyQualifiedName~PackLifecycleTests"`.
+- [ ] 4.1 Run the unit test project and verify all rollback scenarios pass with
+  `rtk dotnet test --project projects/cli/src/Lunapack.Cli.UnitTests/Lunapack.Cli.UnitTests.csproj --no-restore`.
 - [ ] 4.2 Build and test the full CLI solution and verify
-  `rtk dotnet build projects/cli/src/Lunapack.slnx` and
-  `rtk dotnet test projects/cli/src/Lunapack.slnx` succeed.
+  `rtk dotnet build projects/cli/src/Lunapack.slnx --configuration Release --no-restore`
+  and `rtk dotnet test --solution projects/cli/src/Lunapack.slnx --configuration Release --no-build --no-restore`
+  succeed.
 - [ ] 4.3 Validate the OpenSpec change in strict mode and verify
   `rtk openspec validate report-incomplete-transaction-rollback --strict`
   succeeds with every required artifact complete.

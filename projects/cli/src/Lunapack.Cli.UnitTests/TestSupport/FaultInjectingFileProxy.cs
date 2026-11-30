@@ -9,10 +9,10 @@ public class FaultInjectingFileProxy : DispatchProxy
 
     public Action<MethodInfo, object?[]>? BeforeInvocation { get; set; }
 
-    protected override object? Invoke(MethodInfo? targetMethod, object?[]? arguments)
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         var method = targetMethod ?? throw new ArgumentNullException(nameof(targetMethod));
-        var invocationArguments = arguments ?? [];
+        var invocationArguments = args ?? [];
         BeforeInvocation?.Invoke(method, invocationArguments);
         var target = Target ?? throw new InvalidOperationException("File proxy target is missing.");
 
