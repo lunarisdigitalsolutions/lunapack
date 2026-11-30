@@ -183,6 +183,17 @@ error output has colored level prefixes. Long-running catalog and lifecycle
 commands show status spinners. Source trust is established by consumer
 configuration and preserved through provenance, not by pack manifests.
 
+Pack install and update restore each recorded created-file, snapshot, and
+created-directory entry independently. Expected filesystem failures do not stop
+later entries; the transaction returns every unresolved project-relative path
+and reason. The lifecycle diagnostic retains the original operation error,
+states that the project may be partially changed when rollback is incomplete,
+and keeps the command non-zero. Complete rollback retains the original failure
+without the partial-change warning. Manifest and project-state restoration
+remain independent, and durable recovery copies remain a separate decision.
+Uninstall, managed-file move, and link rollback paths are outside this
+behavior's current scope.
+
 Version-1 project and user-settings schemas accept optional `deny.scripts` and
 optional trust grant collections. Omitted denial and explicit `false` mean no
 restriction; acknowledgements remain positive-only. Project and pack
