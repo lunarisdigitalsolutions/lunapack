@@ -73,7 +73,7 @@
       `dotnet test --solution projects/cli/src/Lunapack.slnx --configuration
     Release --no-build`; verify all CLI, unit, integration, and security
       suites pass.
-- [ ] 4.4 Review the final diff for cache-root escape, alias, lease-release,
+- [x] 4.4 Review the final diff for cache-root escape, alias, lease-release,
       confirmation, and partial-failure regressions; fix every actionable
       finding and rerun the affected focused tests plus tasks 4.1 through 4.3.
 
