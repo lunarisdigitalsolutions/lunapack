@@ -83,6 +83,18 @@ target actions, then write files and paired project state transactionally. A
 dry run performs the same selection and preflight without changing files or
 state. Updating recomputes the complete selected-root graph as one transaction.
 
+If install or update fails after managed-file mutation begins, Luna attempts
+every recorded rollback entry. When every managed-file restore succeeds, Luna
+keeps the original operation error and exits non-zero without adding an
+incomplete-rollback warning; any separate manifest or project-state restoration
+failure remains visible in the output. If one or more managed-file restore
+entries cannot be completed, Luna also prints
+`Rollback incomplete; the project may be partially changed.` and lists each
+unresolved project-relative path with its filesystem reason. Inspect every
+listed path before retrying because Luna cannot claim that the project returned
+to its pre-operation state. This diagnostic currently applies to pack install
+and update managed-file rollback.
+
 Lifecycle hooks add ordered work around that transaction. Each event can mix
 executable scripts and non-executable instructions in manifest order. For an
 installed node, `preInstall` runs before managed files and `postInstall` runs

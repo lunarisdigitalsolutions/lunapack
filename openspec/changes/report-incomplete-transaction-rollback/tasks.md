@@ -30,17 +30,17 @@
 
 ## 3. Record the lifecycle decision and consumer guidance
 
-- [ ] 3.1 Create the next sequential accepted ADR from `template.md`, add it to
+- [x] 3.1 Create the next sequential accepted ADR from `template.md`, add it to
   `index.md`, and record the best-effort aggregation decision, scope, and
   exclusions; verify ADR numbering, status, and index entry are valid.
-- [ ] 3.2 Update `docs/internal/architecture/runtime.md` to distinguish
+- [x] 3.2 Update `docs/internal/architecture/runtime.md` to distinguish
   complete from incomplete install/update rollback; verify the implemented
   boundary, path/reason reporting, and deferred recovery-copy decision match
   this change.
-- [ ] 3.3 Update public pack lifecycle guidance to tell consumers how to read an
+- [x] 3.3 Update public pack lifecycle guidance to tell consumers how to read an
   incomplete-rollback diagnostic; verify the documented failure text matches
   the CLI behavior and the Docusaurus production build succeeds.
-- [ ] 3.4 Add an externally observable `Unreleased` CLI changelog entry; verify
+- [x] 3.4 Add an externally observable `Unreleased` CLI changelog entry; verify
   it describes continued restore attempts and actionable partial-change
   reporting without implementation terminology.
 
