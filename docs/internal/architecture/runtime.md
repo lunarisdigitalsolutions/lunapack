@@ -225,6 +225,21 @@ OCI downloads and extracted trees follow the same private-operation lifetime and
 are removed after validation or lifecycle work; they are not kept as a registry
 cache.
 
+The cache location catalog owns the path contract for project Git metadata, Git
+link content, and Luna's Git discovery, operation, link, and OCI temporary
+roots. Cache producers resolve those roots through shared authorities rather
+than rebuilding platform or temporary paths. Each producer also holds an
+exclusive operation lease for its entry from the first related access or
+workspace creation until final cleanup and disposal.
+
+Lease buckets are fixed-hash, zero-content files outside recognized cache
+entries. They are partitioned by cache kind and canonical root identity below a
+sibling `.lunapack-leases` directory. The operating system releases file
+sharing after normal disposal or process termination, so a stale workspace can
+be reclaimed without trusting a PID or persisted active marker. The bucket set
+is bounded per root and remains derived coordination state, never project
+configuration, lock evidence, or source material.
+
 ## Workflow Guidance
 
 The application-layer next-step advisor classifies a validated workspace from

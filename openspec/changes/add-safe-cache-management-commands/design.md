@@ -226,7 +226,7 @@ enough to review in text.
 
 ### Record accepted safety policy in maintainers' documentation
 
-Add ADR-0108 after the existing ADR index. The ADR records:
+Add ADR-0109 after the existing ADR index. The ADR records:
 
 - Luna only manages catalogued cache entries;
 - producer/cleanup exclusion uses bounded cross-process leases;

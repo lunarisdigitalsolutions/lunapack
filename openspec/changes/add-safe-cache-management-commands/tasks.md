@@ -15,7 +15,7 @@
       discovery, pack/external-source operation, link snapshot, and OCI temporary
       lifetimes; verify unit tests preserve each existing behavior and
       integration coverage observes active work as leased until disposal.
-- [ ] 1.4 Create ADR-0108 from the MADR template, add it to the ADR index, and
+- [x] 1.4 Create ADR-0109 from the MADR template, add it to the ADR index, and
       update the internal runtime cache-lifetime guidance; verify the decision
       matches the implemented lease and root catalog boundaries.
 
