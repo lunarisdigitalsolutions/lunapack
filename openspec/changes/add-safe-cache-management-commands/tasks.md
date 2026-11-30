@@ -67,7 +67,7 @@
 - [x] 4.2 Run `npm run lint` and
       `npm run --prefix projects/website build`; verify Markdown, links,
       website navigation, changelog rendering, and formatting checks pass.
-- [ ] 4.3 Run
+- [x] 4.3 Run
       `dotnet build projects/cli/src/Lunapack.slnx --configuration Release`
       and
       `dotnet test --solution projects/cli/src/Lunapack.slnx --configuration

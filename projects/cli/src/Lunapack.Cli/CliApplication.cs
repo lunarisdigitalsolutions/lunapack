@@ -74,26 +74,15 @@ internal sealed class CliApplication(
             streams.CommandOutput,
             streams.DiagnosticOutput
         );
-        var doctorExitCode = await TryRunDoctorAsync(
+        var stateIndependentExitCode = await TryRunStateIndependentAsync(
             args,
             projectDirectory,
             console,
             invocationConfiguration
         );
-        if (doctorExitCode is not null)
+        if (stateIndependentExitCode is not null)
         {
-            return doctorExitCode.Value;
-        }
-
-        var cacheExitCode = await TryRunCacheAsync(
-            args,
-            projectDirectory,
-            console,
-            invocationConfiguration
-        );
-        if (cacheExitCode is not null)
-        {
-            return cacheExitCode.Value;
+            return stateIndependentExitCode.Value;
         }
 
         var nextStepRenderer = new NextStepRenderer(console);
@@ -141,6 +130,23 @@ internal sealed class CliApplication(
         DebugUnlessSbom(console, streams, completionMessage);
 
         return commandExitCode;
+    }
+
+    private async Task<int?> TryRunStateIndependentAsync(
+        string[] args,
+        string projectDirectory,
+        CliConsole console,
+        InvocationConfiguration invocationConfiguration
+    )
+    {
+        var doctorExitCode = await TryRunDoctorAsync(
+            args,
+            projectDirectory,
+            console,
+            invocationConfiguration
+        );
+        return doctorExitCode
+            ?? await TryRunCacheAsync(args, projectDirectory, console, invocationConfiguration);
     }
 
     private static InvocationBootstrap CreateInvocationBootstrap(
