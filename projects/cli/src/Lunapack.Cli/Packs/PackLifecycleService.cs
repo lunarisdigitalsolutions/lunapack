@@ -2142,7 +2142,7 @@ internal sealed class PackLifecycleService(
         }
 
         RestoreManifestSnapshot(projectDirectory, manifestSnapshot);
-        return rollback.Restore();
+        return rollback.TryRestore();
     }
 
     private void WritePreservedTargetWarnings(PackUpdatePlan updatePlan)
