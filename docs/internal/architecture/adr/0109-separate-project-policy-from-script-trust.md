@@ -5,7 +5,7 @@ decision-makers:
   - Lunaris Engineering
 ---
 
-# ADR-0108: Separate Project Policy From Script Trust
+# ADR-0109: Separate Project Policy From Script Trust
 
 ## Context and Problem Statement
 

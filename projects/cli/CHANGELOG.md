@@ -18,6 +18,13 @@ Update this section before creating a release tag.
 --strict` evaluates current policy against locked provenance without network
   access; unwaived blocking findings return integrity exit code `2`.
 
+### Fixed
+
+- Pack install and update failures now continue attempting every managed-file
+  rollback entry. Luna keeps the original command error, returns a non-zero exit
+  code, and reports unresolved project paths and reasons with an explicit
+  warning when the project may be partially changed.
+
 ## Version 1.7.0 - 2026-11-21
 
 ### Resource Limits
