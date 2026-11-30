@@ -15,6 +15,7 @@ commands for the current workspace stage.
 | [Initialize](commands/init.md)         | `luna init`                                                      |
 | [Configuration](commands/config.md)    | `luna config`                                                    |
 | [Doctor](commands/doctor.md)           | `luna doctor`                                                    |
+| [Cache](commands/cache.md)             | `luna cache info`, `luna cache clean`, `luna cache prune`        |
 | [Sources](commands/sources.md)         | `luna sources`                                                   |
 | [Trust](commands/trust.md)             | `luna trust`                                                     |
 | [Variables](commands/variables.md)     | `luna variables`                                                 |

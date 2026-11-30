@@ -81,4 +81,6 @@ before installation.
 
 Cache entries are untrusted generated content. Luna verifies source identity,
 commit metadata, blob IDs, and selected bytes before reuse. Project-local pack
-catalog metadata under `.lunapack` remains separate.
+catalog metadata under `.lunapack` remains separate. Use
+[`luna cache`](commands/cache.md) to inspect or clean inactive generated
+entries without selecting a filesystem root manually.

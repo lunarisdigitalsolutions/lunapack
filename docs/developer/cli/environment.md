@@ -98,7 +98,9 @@ temporary directories; OCI content is not kept in a persistent cache. See
 [Understand Git source behavior](../advanced/git-source-behavior.md) for cache
 contents, temporary paths, and default-branch reuse.
 `luna init` adds `/.lunapack/` to the project-root `.gitignore`, preserving
-existing entries.
+existing entries. Use [`luna cache info`](commands/cache.md) to inspect these
+locations and `luna cache clean` or `luna cache prune --days <N>` to remove
+inactive generated entries after confirmation.
 
 ## Lifecycle command lookup
 

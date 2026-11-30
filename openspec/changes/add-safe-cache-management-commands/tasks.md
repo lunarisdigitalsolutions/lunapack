@@ -46,7 +46,7 @@
       skips, and aggregate exit status; verify integration tests cover
       interactive decline/accept, non-interactive refusal/override, active
       races, and partial deletion failure continuation.
-- [ ] 3.3 Add `docs/developer/cli/commands/cache.md`, add the command to
+- [x] 3.3 Add `docs/developer/cli/commands/cache.md`, add the command to
       `docs/developer/cli/commands.md` and
       `projects/website/src/sidebars.js`, and update
       `docs/developer/cli/environment.md` and
