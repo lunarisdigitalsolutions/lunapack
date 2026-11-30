@@ -1,3 +1,4 @@
+using System.IO.Abstractions;
 using System.Security.Cryptography;
 using System.Text;
 using Lunapack.Cli.Application;
@@ -1586,6 +1587,58 @@ public sealed class PackLifecycleTests
     }
 
     [Test]
+    public async Task Install_WhenRollbackCannotRemoveTarget_ReportsStateFailureAndPartialProject()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Width = 500;
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreateMultiTargetPackSource(workspace.Path);
+        await ConfigureSourceAsync(workspace, sourcePath);
+        var firstTargetPath = Path.Combine(workspace.Path, "first.txt");
+        var secondTargetPath = Path.Combine(workspace.Path, "second.txt");
+        var thirdTargetPath = Path.Combine(workspace.Path, "third.txt");
+        var faultingFileSystem = new FaultInjectingFileSystem(workspace.FileSystem);
+        var rollbackFailureInjected = false;
+        faultingFileSystem.BeforeDelete = path =>
+        {
+            if (string.Equals(path, thirdTargetPath, StringComparison.Ordinal))
+            {
+                rollbackFailureInjected = true;
+                throw new IOException("Simulated install rollback failure.");
+            }
+        };
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var outputStart = ansiConsole.Output.Length;
+
+        var exitCode = await CreatePackLifecycleService(
+                workspace,
+                new FailingProjectStateStore(workspace.StateStore),
+                console,
+                faultingFileSystem
+            )
+            .InstallAsync(
+                workspace.Path,
+                new PackInstallationRequest(new PackReference("multi-target", null), null, false)
+            );
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(rollbackFailureInjected).IsTrue();
+        await Assert.That(File.Exists(firstTargetPath)).IsFalse();
+        await Assert.That(File.Exists(secondTargetPath)).IsFalse();
+        await Assert.That(File.Exists(thirdTargetPath)).IsTrue();
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .Contains("Simulated state write failure.");
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .Contains("Rollback incomplete; the project may be partially changed.");
+        await Assert.That(ansiConsole.Output[outputStart..]).Contains("third.txt");
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .Contains("Simulated install rollback failure.");
+    }
+
+    [Test]
     public async Task Uninstall_WhenTargetMissing_RemovesPackState()
     {
         using var workspace = new TestWorkspace();
@@ -2682,7 +2735,9 @@ public sealed class PackLifecycleTests
     [Test]
     public async Task Update_WhenStateSaveFails_RestoresTargetsAndProjectState()
     {
-        using var workspace = new TestWorkspace();
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Width = 500;
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
         var sourcePath = CreateVersionedPackSource(workspace.Path, "version one", "version two");
         await ConfigureSourceAsync(workspace, sourcePath);
         await workspace.Application.RunAsync(
@@ -2698,10 +2753,13 @@ public sealed class PackLifecycleTests
         var lockFilePath = Path.Combine(workspace.Path, ProjectStateStore.LockFileName);
         var initialConfiguration = File.ReadAllText(configurationPath);
         var initialLockFile = File.ReadAllText(lockFilePath);
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var outputStart = ansiConsole.Output.Length;
 
         var exitCode = await CreatePackLifecycleService(
                 workspace,
-                new FailingProjectStateStore(workspace.StateStore)
+                new FailingProjectStateStore(workspace.StateStore),
+                console
             )
             .UpdateAsync(
                 workspace.Path,
@@ -2725,6 +2783,70 @@ public sealed class PackLifecycleTests
             .IsEqualTo("version one");
         await Assert.That(File.ReadAllText(configurationPath)).IsEqualTo(initialConfiguration);
         await Assert.That(File.ReadAllText(lockFilePath)).IsEqualTo(initialLockFile);
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .DoesNotContain("the project may be partially changed");
+    }
+
+    [Test]
+    public async Task Update_WhenRollbackCannotRestoreTarget_ReportsStateFailureAndPartialProject()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Width = 500;
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreateVersionedPackSource(workspace.Path, "version one", "version two");
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await workspace.Application.RunAsync(["install", "dotnet-gitignore@1.0.0"], workspace.Path);
+        var targetPath = Path.Combine(workspace.Path, ".gitignore");
+        var faultingFileSystem = new FaultInjectingFileSystem(workspace.FileSystem);
+        var targetMoves = 0;
+        faultingFileSystem.BeforeMove = (_, destination, _) =>
+        {
+            if (
+                string.Equals(destination, targetPath, StringComparison.Ordinal)
+                && ++targetMoves == 2
+            )
+            {
+                throw new IOException("Simulated update rollback failure.");
+            }
+        };
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var outputStart = ansiConsole.Output.Length;
+
+        var exitCode = await CreatePackLifecycleService(
+                workspace,
+                new FailingProjectStateStore(workspace.StateStore),
+                console,
+                faultingFileSystem
+            )
+            .UpdateAsync(
+                workspace.Path,
+                [
+                    new ProjectConfiguration.RequestedPack
+                    {
+                        Id = "dotnet-gitignore",
+                        Version = "2.0.0",
+                    },
+                ],
+                new PackInstallationRequest(
+                    new PackReference("dotnet-gitignore", "2.0.0"),
+                    null,
+                    false
+                )
+            );
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(File.ReadAllText(targetPath)).IsEqualTo("version two");
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .Contains("Simulated state write failure.");
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .Contains("Rollback incomplete; the project may be partially changed.");
+        await Assert.That(ansiConsole.Output[outputStart..]).Contains(".gitignore");
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .Contains("Simulated update rollback failure.");
     }
 
     [Test]
@@ -2974,27 +3096,23 @@ public sealed class PackLifecycleTests
     private static PackLifecycleService CreatePackLifecycleService(
         TestWorkspace workspace,
         IProjectStateStore? projectStateStore = null,
-        CliConsole? console = null
+        CliConsole? console = null,
+        IFileSystem? configuredFileSystem = null
     )
     {
-        var packCatalog = new PackCatalog(workspace.FileSystem, TestConsole.Create());
+        var fileSystem = configuredFileSystem ?? workspace.FileSystem;
+        var packCatalog = new PackCatalog(fileSystem, TestConsole.Create());
         console ??= TestConsole.Create();
         return new PackLifecycleService(
-            workspace.FileSystem,
+            fileSystem,
             new CompositePackGraphResolver(packCatalog),
-            new PackInstallationPlanner(
-                workspace.FileSystem,
-                new PackTemplateRenderer(workspace.FileSystem)
-            ),
-            new PackUpdatePlanner(workspace.FileSystem),
-            new PackUpdateTransaction(workspace.FileSystem, console),
+            new PackInstallationPlanner(fileSystem, new PackTemplateRenderer(fileSystem)),
+            new PackUpdatePlanner(fileSystem),
+            new PackUpdateTransaction(fileSystem, console),
             projectStateStore ?? workspace.StateStore,
             console,
-            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
-            new LifecycleHookPolicyStore(
-                workspace.FileSystem,
-                workspace.UserSettingsStore.SettingsDirectory
-            )
+            TestGitTransportPolicy.Create(fileSystem, workspace.UserSettingsStore),
+            new LifecycleHookPolicyStore(fileSystem, workspace.UserSettingsStore.SettingsDirectory)
         );
     }
 
@@ -3049,7 +3167,9 @@ public sealed class PackLifecycleTests
         Directory.CreateDirectory(templatesDirectory);
         File.WriteAllText(
             Path.Combine(packDirectory, "pack.yml"),
-            "id: multi-target\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/first.txt\n    target: first.txt\n  - source: templates/second.txt\n    target: second.txt\n  - source: templates/third.txt\n    target: third.txt\n"
+            AddRequiredMetadata(
+                "id: multi-target\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/first.txt\n    target: first.txt\n  - source: templates/second.txt\n    target: second.txt\n  - source: templates/third.txt\n    target: third.txt\n"
+            )
         );
         File.WriteAllText(Path.Combine(templatesDirectory, "first.txt"), "first");
         File.WriteAllText(Path.Combine(templatesDirectory, "second.txt"), "second");

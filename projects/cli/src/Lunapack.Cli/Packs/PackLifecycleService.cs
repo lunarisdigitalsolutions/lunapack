@@ -2063,9 +2063,11 @@ internal sealed class PackLifecycleService(
 
         var isCheckpointPersisted = false;
         var isPersisted = false;
+        string? operationError = null;
+        var rollbackResult = new PackUpdateRollbackResult([]);
         try
         {
-            var (ExitCode, IsCheckpointPersisted, IsPersisted) = await CompleteUpdateAsync(
+            var completion = await CompleteUpdateAsync(
                 state,
                 nextConfiguration,
                 graph,
@@ -2076,21 +2078,17 @@ internal sealed class PackLifecycleService(
                 authorizedHooks,
                 cancellationToken
             );
-            isCheckpointPersisted = IsCheckpointPersisted;
-            isPersisted = IsPersisted;
-            if (ExitCode == 0)
-            {
-                WritePreservedTargetWarnings(updatePlan);
-            }
-            return ExitCode;
+            isCheckpointPersisted = completion.IsCheckpointPersisted;
+            isPersisted = completion.IsPersisted;
+            operationError = completion.Error;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return _console.Fail($"Unable to update pack: {exception.Message}");
+            operationError = $"Unable to update pack: {exception.Message}";
         }
         finally
         {
-            await RestoreFailedUpdateAsync(
+            rollbackResult = await RestoreFailedUpdateAsync(
                 projectDirectory,
                 state,
                 isCheckpointPersisted,
@@ -2099,9 +2097,19 @@ internal sealed class PackLifecycleService(
                 rollback
             );
         }
+
+        if (operationError is not null)
+        {
+            return _console.Fail(
+                PackUpdateRollbackFormatter.Format(operationError, rollbackResult)
+            );
+        }
+
+        WritePreservedTargetWarnings(updatePlan);
+        return 0;
     }
 
-    private async Task RestoreFailedUpdateAsync(
+    private async Task<PackUpdateRollbackResult> RestoreFailedUpdateAsync(
         string projectDirectory,
         ProjectState state,
         bool isCheckpointPersisted,
@@ -2112,7 +2120,7 @@ internal sealed class PackLifecycleService(
     {
         if (isPersisted)
         {
-            return;
+            return new PackUpdateRollbackResult([]);
         }
 
         if (isCheckpointPersisted)
@@ -2128,7 +2136,7 @@ internal sealed class PackLifecycleService(
         }
 
         RestoreManifestSnapshot(projectDirectory, manifestSnapshot);
-        rollback.Restore();
+        return rollback.Restore();
     }
 
     private void WritePreservedTargetWarnings(PackUpdatePlan updatePlan)
@@ -2247,7 +2255,7 @@ internal sealed class PackLifecycleService(
     }
 
     private async Task<(
-        int ExitCode,
+        string? Error,
         bool IsCheckpointPersisted,
         bool IsPersisted
     )> CompleteUpdateAsync(
@@ -2275,7 +2283,7 @@ internal sealed class PackLifecycleService(
             : ManifestOperationResult<ProjectLockFile>.Success(updatedLockFile);
         if (mergedLockFile.Value is not { } nextLockFile)
         {
-            return (_console.Fail(mergedLockFile.Error), false, false);
+            return (mergedLockFile.Error ?? "Unable to merge project lock state.", false, false);
         }
 
         foreach (var (targetPath, contents) in resultingContents)
@@ -2287,7 +2295,7 @@ internal sealed class PackLifecycleService(
         var checkpoint = await projectStateStore.SaveAsync(projectDirectory, nextState);
         if (!checkpoint.IsSuccess)
         {
-            return (_console.Fail(checkpoint.Error), false, false);
+            return (checkpoint.Error ?? "Unable to checkpoint project state.", false, false);
         }
 
         var postExecution = await ExecuteHooksAsync(
@@ -2300,13 +2308,17 @@ internal sealed class PackLifecycleService(
         );
         if (!postExecution.IsSuccess)
         {
-            return (_console.Fail(postExecution.Error), true, false);
+            return (
+                postExecution.Error ?? "Unable to complete post-mutation lifecycle hooks.",
+                true,
+                false
+            );
         }
 
         var savedState = await projectStateStore.SaveAsync(projectDirectory, nextState);
         return savedState.IsSuccess
-            ? (0, true, true)
-            : (_console.Fail(savedState.Error), true, false);
+            ? (null, true, true)
+            : (savedState.Error ?? "Unable to save project state.", true, false);
     }
 
     private async Task<ManifestOperationResult<AuthorizedLifecycleHooks>> AuthorizeHooksAsync(

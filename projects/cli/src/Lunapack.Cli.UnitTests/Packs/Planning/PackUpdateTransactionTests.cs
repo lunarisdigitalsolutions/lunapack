@@ -66,10 +66,11 @@ public sealed class PackUpdateTransactionTests
         await Assert.That(ReadFile(fileSystem, ProjectPath("target.txt"))).IsEqualTo("new content");
         await Assert.That(fileSystem.File.Exists(ProjectPath("target.txt.1"))).IsTrue();
 
-        result.RequireValue().Restore();
+        var rollback = result.RequireValue().Restore();
 
         await Assert.That(ReadFile(fileSystem, ProjectPath("target.txt"))).IsEqualTo("old content");
         await Assert.That(fileSystem.File.Exists(ProjectPath("target.txt.1"))).IsFalse();
+        await Assert.That(rollback.IsComplete).IsTrue();
     }
 
     [Test]
@@ -169,6 +170,176 @@ public sealed class PackUpdateTransactionTests
 
         await Assert.That(result.IsSuccess).IsTrue();
         await Assert.That(fileSystem.File.Exists(ProjectPath("removed.txt"))).IsFalse();
+    }
+
+    [Test]
+    public async Task Restore_WhenSnapshotEntriesFail_ContinuesAndReportsEveryFailure()
+    {
+        var firstPath = ProjectPath("first.txt");
+        var secondPath = ProjectPath("second.txt");
+        var thirdPath = ProjectPath("third.txt");
+        var fileSystem = new MockFileSystem();
+        fileSystem.Directory.CreateDirectory(_projectDirectory);
+        fileSystem.File.WriteAllText(firstPath, "old first");
+        fileSystem.File.WriteAllText(secondPath, "old second");
+        fileSystem.File.WriteAllText(thirdPath, "old third");
+        var faultingFileSystem = new FaultInjectingFileSystem(fileSystem);
+        var transaction = new PackUpdateTransaction(faultingFileSystem, TestConsole.Create());
+        var result = transaction.Apply(
+            _projectDirectory,
+            new PackUpdatePlan([
+                new CopyManagedFileUpdateAction(CreateManagedFile("first.txt", "new first"), null),
+                new CopyManagedFileUpdateAction(
+                    CreateManagedFile("second.txt", "new second"),
+                    null
+                ),
+                new CopyManagedFileUpdateAction(CreateManagedFile("third.txt", "new third"), null),
+            ])
+        );
+        faultingFileSystem.BeforeMove = (_, destination, _) =>
+        {
+            if (
+                string.Equals(destination, firstPath, StringComparison.Ordinal)
+                || string.Equals(destination, secondPath, StringComparison.Ordinal)
+            )
+            {
+                throw new IOException($"Unable to restore {destination}.");
+            }
+        };
+
+        var rollback = result.RequireValue().Restore();
+
+        await Assert.That(rollback.Failures).Count().IsEqualTo(2);
+        await Assert
+            .That(rollback.Failures.Select(failure => failure.ProjectRelativePath))
+            .Contains("first.txt");
+        await Assert
+            .That(rollback.Failures.Select(failure => failure.ProjectRelativePath))
+            .Contains("second.txt");
+        await Assert.That(ReadFile(fileSystem, firstPath)).IsEqualTo("new first");
+        await Assert.That(ReadFile(fileSystem, secondPath)).IsEqualTo("new second");
+        await Assert.That(ReadFile(fileSystem, thirdPath)).IsEqualTo("old third");
+    }
+
+    [Test]
+    public async Task Restore_WhenCreatedFileRemovalFails_ContinuesRemainingRemovals()
+    {
+        var firstPath = ProjectPath("first.txt");
+        var secondPath = ProjectPath("second.txt");
+        var fileSystem = new MockFileSystem();
+        fileSystem.Directory.CreateDirectory(_projectDirectory);
+        var faultingFileSystem = new FaultInjectingFileSystem(fileSystem);
+        var transaction = new PackUpdateTransaction(faultingFileSystem, TestConsole.Create());
+        var result = transaction.Apply(
+            _projectDirectory,
+            new PackUpdatePlan([
+                new CreateManagedFileUpdateAction(CreateManagedFile("first.txt", "new first")),
+                new CreateManagedFileUpdateAction(CreateManagedFile("second.txt", "new second")),
+            ])
+        );
+        faultingFileSystem.BeforeDelete = path =>
+        {
+            if (string.Equals(path, secondPath, StringComparison.Ordinal))
+            {
+                throw new IOException("Simulated created-file cleanup failure.");
+            }
+        };
+
+        var rollback = result.RequireValue().Restore();
+
+        await Assert.That(rollback.Failures).Count().IsEqualTo(1);
+        await Assert.That(rollback.Failures.Single().ProjectRelativePath).IsEqualTo("second.txt");
+        await Assert.That(fileSystem.File.Exists(firstPath)).IsFalse();
+        await Assert.That(fileSystem.File.Exists(secondPath)).IsTrue();
+    }
+
+    [Test]
+    public async Task Restore_WhenCreatedDirectoryRemainsNonEmpty_ReportsIncompleteCleanup()
+    {
+        var fileSystem = CreateFileSystem();
+        fileSystem.Directory.CreateDirectory(_projectDirectory);
+        var targetPath = ProjectPath("created", "target.txt");
+        var retainedPath = ProjectPath("created", "retained.txt");
+        var transaction = new PackUpdateTransaction(fileSystem, TestConsole.Create());
+        var result = transaction.Apply(
+            _projectDirectory,
+            new PackUpdatePlan([
+                new CreateManagedFileUpdateAction(
+                    CreateManagedFile(Path.Combine("created", "target.txt"), "new")
+                ),
+            ])
+        );
+        var appliedRollback = result.RequireValue();
+        fileSystem.File.WriteAllText(retainedPath, "retained");
+
+        var rollback = appliedRollback.Restore();
+
+        await Assert.That(rollback.Failures).Count().IsEqualTo(1);
+        await Assert.That(rollback.Failures.Single().ProjectRelativePath).IsEqualTo("created");
+        await Assert.That(rollback.Failures.Single().Reason).Contains("non-empty");
+        await Assert.That(fileSystem.File.Exists(targetPath)).IsFalse();
+        await Assert.That(ReadFile(fileSystem, retainedPath)).IsEqualTo("retained");
+    }
+
+    [Test]
+    public async Task Apply_WhenRollbackCannotRestoreTarget_ReportsOriginalAndRollbackFailures()
+    {
+        var firstPath = ProjectPath("first.txt");
+        var secondPath = ProjectPath("second.txt");
+        var applyFailurePath = ProjectPath("apply-failure.txt");
+        var fileSystem = new MockFileSystem();
+        fileSystem.Directory.CreateDirectory(_projectDirectory);
+        fileSystem.File.WriteAllText(firstPath, "old first");
+        fileSystem.File.WriteAllText(secondPath, "old second");
+        fileSystem.File.WriteAllText(applyFailurePath, "old apply failure");
+        var faultingFileSystem = new FaultInjectingFileSystem(fileSystem);
+        var firstMoves = 0;
+        var applyFailureMoves = 0;
+        faultingFileSystem.BeforeMove = (_, destination, _) =>
+        {
+            if (
+                string.Equals(destination, firstPath, StringComparison.Ordinal)
+                && ++firstMoves == 2
+            )
+            {
+                throw new IOException("Simulated rollback failure.");
+            }
+
+            if (
+                string.Equals(destination, applyFailurePath, StringComparison.Ordinal)
+                && ++applyFailureMoves == 1
+            )
+            {
+                throw new IOException("Simulated apply failure.");
+            }
+        };
+        var transaction = new PackUpdateTransaction(faultingFileSystem, TestConsole.Create());
+
+        var result = transaction.Apply(
+            _projectDirectory,
+            new PackUpdatePlan([
+                new CopyManagedFileUpdateAction(CreateManagedFile("first.txt", "new first"), null),
+                new CopyManagedFileUpdateAction(
+                    CreateManagedFile("second.txt", "new second"),
+                    null
+                ),
+                new CopyManagedFileUpdateAction(
+                    CreateManagedFile("apply-failure.txt", "new apply failure"),
+                    null
+                ),
+            ])
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("Simulated apply failure");
+        await Assert
+            .That(result.Error)
+            .Contains("Rollback incomplete; the project may be partially changed.");
+        await Assert.That(result.Error).Contains("first.txt");
+        await Assert.That(result.Error).Contains("Simulated rollback failure");
+        await Assert.That(ReadFile(fileSystem, firstPath)).IsEqualTo("new first");
+        await Assert.That(ReadFile(fileSystem, secondPath)).IsEqualTo("old second");
+        await Assert.That(ReadFile(fileSystem, applyFailurePath)).IsEqualTo("old apply failure");
     }
 
     [Test]

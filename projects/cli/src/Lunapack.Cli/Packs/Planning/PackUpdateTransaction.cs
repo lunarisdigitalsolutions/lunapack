@@ -36,9 +36,12 @@ internal sealed class PackUpdateTransaction(IFileSystem fileSystem, CliConsole c
                         or InvalidOperationException
             )
         {
-            rollback.Restore();
+            var rollbackResult = rollback.Restore();
             return ManifestOperationResult<Rollback>.Failure(
-                $"Unable to apply pack update: {exception.Message}"
+                PackUpdateRollbackFormatter.Format(
+                    $"Unable to apply pack update: {exception.Message}",
+                    rollbackResult
+                )
             );
         }
     }
@@ -192,61 +195,112 @@ internal sealed class PackUpdateTransaction(IFileSystem fileSystem, CliConsole c
         string projectDirectory
     )
     {
-        private readonly List<string> _createdDirectories = [];
-        private readonly List<string> _createdFiles = [];
+        private readonly List<(string Path, string ProjectRelativePath)> _createdDirectories = [];
+        private readonly List<(string Path, string ProjectRelativePath)> _createdFiles = [];
         private readonly HashSet<string> _createdFilePaths = new(
             ProjectPath.ProjectRelativePathComparer(fileSystem)
         );
-        private readonly Dictionary<string, byte[]> _snapshots = new(
-            ProjectPath.ProjectRelativePathComparer(fileSystem)
-        );
+        private readonly Dictionary<
+            string,
+            (string ProjectRelativePath, byte[] Contents)
+        > _snapshots = new(ProjectPath.ProjectRelativePathComparer(fileSystem));
 
         public string ProjectDirectory { get; } = projectDirectory;
 
-        public void Restore()
+        public PackUpdateRollbackResult Restore()
         {
-            foreach (var createdFile in _createdFiles.AsEnumerable().Reverse())
-            {
-                if (fileSystem.File.Exists(createdFile))
-                {
-                    ProjectMutationPathSecurity.EnsureNoAliases(
-                        fileSystem,
-                        ProjectDirectory,
-                        createdFile
-                    );
-                    fileSystem.File.Delete(createdFile);
-                    console.Verbose($"Removed file created during rollback '{createdFile}'.");
-                }
-            }
+            var failures = new List<PackUpdateRollbackFailure>();
+            RestoreCreatedFiles(failures);
+            RestoreSnapshots(failures);
+            RestoreCreatedDirectories(failures);
+            return new PackUpdateRollbackResult([.. failures]);
+        }
 
-            foreach (var (path, contents) in _snapshots)
+        private void RestoreCreatedFiles(List<PackUpdateRollbackFailure> failures)
+        {
+            foreach (
+                var (createdFile, projectRelativePath) in _createdFiles.AsEnumerable().Reverse()
+            )
             {
-                ProjectMutationPathSecurity.ReplaceFile(
-                    fileSystem,
-                    ProjectDirectory,
-                    path,
-                    contents
+                TryRestore(
+                    projectRelativePath,
+                    failures,
+                    () =>
+                    {
+                        if (fileSystem.File.Exists(createdFile))
+                        {
+                            ProjectMutationPathSecurity.EnsureNoAliases(
+                                fileSystem,
+                                ProjectDirectory,
+                                createdFile
+                            );
+                            fileSystem.File.Delete(createdFile);
+                            console.Verbose(
+                                $"Removed file created during rollback '{createdFile}'."
+                            );
+                        }
+                    }
                 );
-                console.Verbose($"Restored managed file '{path}' from rollback snapshot.");
             }
+        }
 
-            foreach (var createdDirectory in _createdDirectories.AsEnumerable().Reverse())
+        private void RestoreSnapshots(List<PackUpdateRollbackFailure> failures)
+        {
+            foreach (var (path, (projectRelativePath, contents)) in _snapshots)
             {
-                var createdDirectoryIsEmpty =
-                    fileSystem.Directory.Exists(createdDirectory)
-                    && !fileSystem.Directory.EnumerateFileSystemEntries(createdDirectory).Any();
-                if (createdDirectoryIsEmpty)
-                {
-                    ProjectMutationPathSecurity.EnsureNoAliases(
-                        fileSystem,
-                        ProjectDirectory,
-                        createdDirectory
-                    );
-                    fileSystem.Directory.Delete(createdDirectory);
-                    console.Verbose(
-                        $"Removed directory created during rollback '{createdDirectory}'."
-                    );
-                }
+                TryRestore(
+                    projectRelativePath,
+                    failures,
+                    () =>
+                    {
+                        ProjectMutationPathSecurity.ReplaceFile(
+                            fileSystem,
+                            ProjectDirectory,
+                            path,
+                            contents
+                        );
+                        console.Verbose($"Restored managed file '{path}' from rollback snapshot.");
+                    }
+                );
+            }
+        }
+
+        private void RestoreCreatedDirectories(List<PackUpdateRollbackFailure> failures)
+        {
+            foreach (
+                var (createdDirectory, projectRelativePath) in _createdDirectories
+                    .AsEnumerable()
+                    .Reverse()
+            )
+            {
+                TryRestore(
+                    projectRelativePath,
+                    failures,
+                    () =>
+                    {
+                        ProjectMutationPathSecurity.EnsureNoAliases(
+                            fileSystem,
+                            ProjectDirectory,
+                            createdDirectory
+                        );
+                        if (!fileSystem.Directory.Exists(createdDirectory))
+                        {
+                            return;
+                        }
+
+                        if (fileSystem.Directory.EnumerateFileSystemEntries(createdDirectory).Any())
+                        {
+                            throw new IOException(
+                                "Directory remains non-empty after transaction rollback."
+                            );
+                        }
+
+                        fileSystem.Directory.Delete(createdDirectory);
+                        console.Verbose(
+                            $"Removed directory created during rollback '{createdDirectory}'."
+                        );
+                    }
+                );
             }
         }
 
@@ -259,7 +313,10 @@ internal sealed class PackUpdateTransaction(IFileSystem fileSystem, CliConsole c
 
             if (fileSystem.File.Exists(path))
             {
-                _snapshots.Add(path, fileSystem.File.ReadAllBytes(path));
+                _snapshots.Add(
+                    path,
+                    (GetProjectRelativePath(path), fileSystem.File.ReadAllBytes(path))
+                );
             }
             else
             {
@@ -271,17 +328,53 @@ internal sealed class PackUpdateTransaction(IFileSystem fileSystem, CliConsole c
         {
             if (!_createdFilePaths.Contains(path))
             {
-                _snapshots.TryAdd(path, contents);
+                _snapshots.TryAdd(path, (GetProjectRelativePath(path), contents));
             }
         }
 
-        public void TrackCreatedDirectory(string path) => _createdDirectories.Add(path);
+        public void TrackCreatedDirectory(string path) =>
+            _createdDirectories.Add((path, GetProjectRelativePath(path)));
 
         public void TrackCreatedFile(string path)
         {
             if (_createdFilePaths.Add(path))
             {
-                _createdFiles.Add(path);
+                _createdFiles.Add((path, GetProjectRelativePath(path)));
+            }
+        }
+
+        private string GetProjectRelativePath(string path)
+        {
+            var relativePath = fileSystem.Path.GetRelativePath(ProjectDirectory, path);
+            var normalized = ProjectPath.NormalizeProjectRelativePath(
+                fileSystem,
+                ProjectDirectory,
+                relativePath
+            );
+            if (normalized.Value is { } projectRelativePath)
+            {
+                return projectRelativePath;
+            }
+
+            throw new InvalidOperationException(
+                normalized.Error ?? $"Unable to normalize rollback path '{relativePath}'."
+            );
+        }
+
+        private static void TryRestore(
+            string projectRelativePath,
+            List<PackUpdateRollbackFailure> failures,
+            Action restore
+        )
+        {
+            try
+            {
+                restore();
+            }
+            catch (Exception exception)
+                when (exception is IOException or UnauthorizedAccessException)
+            {
+                failures.Add(new PackUpdateRollbackFailure(projectRelativePath, exception.Message));
             }
         }
     }
