@@ -46,7 +46,8 @@ safe maintenance behavior.
 - A cache-location catalog, bounded inventory model, age calculation, path
   containment checks, operation leases, and per-entry cleanup error
   aggregation in the CLI application layer.
-- Lease participation in project Git metadata writes and reads, Git link cache
+- Lease participation in user-profile and legacy project Git metadata writes
+  and reads, Git link cache
   access, and Luna-owned Git, link, operation, and OCI temporary-workspace
   producers.
 - Unit and CLI integration tests for platform roots, active-entry protection,

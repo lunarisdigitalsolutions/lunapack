@@ -29,8 +29,9 @@ rejected rather than followed.
 
 Luna stores local-user and global-user trust in
 `<profile>/.lunapack/config.yml`. A non-empty `LUNAPACK_USER_PROFILE` replaces
-the current user profile for this location. It does not change the selected
-workspace, source cache, or process environment.
+the current user profile for settings, lifecycle sidecars, and project Git
+metadata. It does not change the selected workspace, Git link content cache, or
+process environment.
 Source-ignore preferences are stored alongside it in
 `<profile>/.lunapack/source-ignores.yml`.
 Lifecycle script policy is stored in
@@ -91,14 +92,16 @@ variable is empty. Windows uses `%LOCALAPPDATA%\LunaPack\cache\sources`; macOS
 uses `~/Library/Caches/LunaPack/sources`. `LUNAPACK_USER_PROFILE` does not move
 these caches.
 
-Ordinary Git pack sources use a separate project-local metadata cache below
-`<workspace>/.lunapack/git-sources`. They do not keep persistent repository
-clones there. Discovery and pack materialization use best-effort-cleaned system
-temporary directories; OCI content is not kept in a persistent cache. See
+Ordinary Git pack sources use a project-scoped metadata cache below
+`<profile>/.lunapack/cache/git-sources/<project-sha256>`, outside the
+repository. They do not keep persistent repository clones there. Discovery and
+pack materialization use best-effort-cleaned system temporary directories; OCI
+content is not kept in a persistent cache. Legacy
+`<workspace>/.lunapack/git-sources` entries are migrated and removed on use. See
 [Understand Git source behavior](../advanced/git-source-behavior.md) for cache
 contents, temporary paths, and default-branch reuse.
-`luna init` adds `/.lunapack/` to the project-root `.gitignore`, preserving
-existing entries. Use [`luna cache info`](commands/cache.md) to inspect these
+`luna init` does not create or modify `.gitignore`. Use
+[`luna cache info`](commands/cache.md) to inspect these
 locations and `luna cache clean` or `luna cache prune --days <N>` to remove
 inactive generated entries after confirmation.
 

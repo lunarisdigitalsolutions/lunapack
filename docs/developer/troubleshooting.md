@@ -31,9 +31,11 @@ user, credential helper or SSH agent, and environment as the Luna process.
 For an unpinned source, Luna remembers the previously resolved default branch.
 If a host changes its default while the old branch remains, configure an
 explicit `ref` or remove that source's JSON entry below
-`.lunapack/git-sources` to force new remote-HEAD discovery. A terminated process
-can leave workspaces below the system temporary `lunapack` directory; remove a
-stale workspace only after confirming no Luna process uses it. See
+the selected project's cache location shown by `luna cache info` to force new
+remote-HEAD discovery. A terminated process can leave workspaces below the
+system temporary `lunapack` directory; `luna cache info` identifies active
+entries and `luna cache prune --days <N>` safely removes inactive stale work.
+See
 [Understand Git source behavior](advanced/git-source-behavior.md).
 
 ## Adding or removing a source fails

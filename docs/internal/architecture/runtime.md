@@ -4,8 +4,9 @@
 
 Local sources are project-relative directories. Git sources use a URL and may
 select a branch or commit and a repository-relative path. Git discovery resolves
-one commit before use, caches validated metadata under `.lunapack`, and records
-the commit in lock state. OCI sources use a normalized HTTPS registry origin
+one commit before use, caches validated metadata in the canonical user-profile
+project namespace, and records the commit in lock state. OCI sources use a
+normalized HTTPS registry origin
 and optional repository prefix. A direct, AOT-safe .NET HTTP adapter implements
 the required OCI Distribution operations; domain models validate a single
 ZIP-layer LunaPack artifact and record registry, repository, tag, manifest
@@ -215,8 +216,9 @@ external managed files also record source-relative and effective target paths.
 
 ## Cache And Operation Lifetime
 
-Catalog Git sources retain validated metadata under the project `.lunapack`
-cache. Pack-defined external content instead uses an access-restricted temporary
+Catalog Git sources retain validated metadata in a project-scoped user-profile
+cache below `.lunapack/cache/git-sources`. Pack-defined external content instead
+uses an access-restricted temporary
 workspace per lifecycle or validation operation. One operation reuses a sparse
 checkout only when fingerprint and resolved commit both match. Disposal and
 every handled failure prepare that workspace for deletion and remove it; no
@@ -225,8 +227,9 @@ OCI downloads and extracted trees follow the same private-operation lifetime and
 are removed after validation or lifecycle work; they are not kept as a registry
 cache.
 
-The cache location catalog owns the path contract for project Git metadata, Git
-link content, and Luna's Git discovery, operation, link, and OCI temporary
+The cache location catalog owns the path contract for user-scoped project Git
+metadata, legacy project metadata, Git link content, and Luna's Git discovery,
+operation, link, and OCI temporary
 roots. Cache producers resolve those roots through shared authorities rather
 than rebuilding platform or temporary paths. Each producer also holds an
 exclusive operation lease for its entry from the first related access or
@@ -239,6 +242,11 @@ sharing after normal disposal or process termination, so a stale workspace can
 be reclaimed without trusting a PID or persisted active marker. The bucket set
 is bounded per root and remains derived coordination state, never project
 configuration, lock evidence, or source material.
+
+On first source cache use, Luna migrates matching legacy
+`<workspace>/.lunapack/git-sources` entries to the user-profile namespace and
+removes the legacy files. New project initialization does not create or modify
+`.gitignore`.
 
 ## Workflow Guidance
 

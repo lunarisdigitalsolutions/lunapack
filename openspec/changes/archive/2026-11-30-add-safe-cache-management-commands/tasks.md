@@ -15,9 +15,14 @@
       discovery, pack/external-source operation, link snapshot, and OCI temporary
       lifetimes; verify unit tests preserve each existing behavior and
       integration coverage observes active work as leased until disposal.
-- [x] 1.4 Create ADR-0109 from the MADR template, add it to the ADR index, and
+- [x] 1.4 Create ADR-0109 from the MADR template, record its later supersession
+      by ADR-0110, add it to the ADR index, and
       update the internal runtime cache-lifetime guidance; verify the decision
       matches the implemented lease and root catalog boundaries.
+- [x] 1.5 Move project Git catalog metadata to a project-hashed user-profile
+      cache, migrate valid legacy repository entries, stop adding the obsolete
+      cache rule to `.gitignore`, and verify new work produces no project cache
+      directory.
 
 ## 2. Safe inventory and cleanup engine
 
@@ -61,7 +66,7 @@
 
 - [x] 4.1 Run
       `openspec validate add-safe-cache-management-commands --type change
-    --strict --no-interactive --json`, then verify proposal, spec, design,
+--strict --no-interactive --json`, then verify proposal, spec, design,
       tasks, and linked issue #87 remain consistent with the final command
       contract.
 - [x] 4.2 Run `npm run lint` and
@@ -71,7 +76,7 @@
       `dotnet build projects/cli/src/Lunapack.slnx --configuration Release`
       and
       `dotnet test --solution projects/cli/src/Lunapack.slnx --configuration
-    Release --no-build`; verify all CLI, unit, integration, and security
+Release --no-build`; verify all CLI, unit, integration, and security
       suites pass.
 - [x] 4.4 Review the final diff for cache-root escape, alias, lease-release,
       confirmation, and partial-failure regressions; fix every actionable

@@ -19,9 +19,9 @@ luna init [options]
 ## Behavior
 
 `luna init` creates `lunapack.yml` and `lunapack-lock.yml` when project state
-does not already exist. Existing project state remains unchanged. Initialization
-adds `/.lunapack/` to a project-root `.gitignore` while preserving existing
-entries.
+does not already exist. Existing project state remains unchanged. Generated
+Git metadata lives in the user profile, so initialization does not create or
+modify `.gitignore`.
 
 The command does not install packs or add sources. The next common step is
 `luna sources add local|git|oci`.

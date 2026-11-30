@@ -14,18 +14,22 @@ retain the exact resolved commit and source identity.
 Luna stores catalog metadata below:
 
 ```text
-<workspace>/.lunapack/git-sources/<source-fingerprint-sha256>.json
+<profile>/.lunapack/cache/git-sources/<project-sha256>/<source-fingerprint-sha256>.json
 ```
 
 Each JSON entry contains source identity, resolved commit, remembered default
 branch, discovered pack manifests, pack IDs, versions, and repository paths. It
-does not contain a repository clone, selected pack files, or credentials. This
-project-local metadata cache differs from the user-level content cache used by
-Luna Links.
+does not contain a repository clone, selected pack files, or credentials. The
+project hash derives from the canonical absolute project path, so different
+workspaces do not share entries. This project-scoped metadata cache differs
+from the user-level content cache used by Luna Links. No repository file or
+`.gitignore` entry is required.
 
 Deleting a Git-source metadata entry forces Luna to rebuild it on the next
-source query. Do not commit or share `.lunapack`; treat it as untrusted generated
-cache content.
+source query. Treat the user-profile cache as untrusted generated content.
+When Luna encounters the former
+`<workspace>/.lunapack/git-sources/<source-hash>.json`, it migrates that entry
+to the user-profile cache and removes the legacy file.
 
 ## Resolve refs and discover manifests
 

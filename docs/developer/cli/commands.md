@@ -154,8 +154,8 @@ luna doctor --network --workspace ../another-project
 ## Project And Sources
 
 - `luna init`: Creates version-1 `lunapack.yml` and `lunapack-lock.yml` with
-  only their schema-required properties, and adds `/.lunapack/` to the
-  project-root `.gitignore` without replacing existing content.
+  only their schema-required properties, without creating or modifying
+  `.gitignore`.
 - `luna config set <key> <value>`, `luna config list`, and
   `luna config remove <key>`: Manage Boolean CLI preferences and typed resource
   limits. Each operation accepts `--project` (`--local` alias),

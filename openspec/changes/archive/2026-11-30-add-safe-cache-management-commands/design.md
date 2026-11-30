@@ -4,8 +4,9 @@
 
 Luna currently has three cache lifetimes:
 
-- Project Git catalog metadata is written below
-  `<workspace>/.lunapack/git-sources`.
+- Project Git catalog metadata is written below the canonical user profile's
+  `.lunapack/cache/git-sources` hierarchy, with a hash namespace for each
+  project.
 - Git link content is stored under the platform-specific
   `LinkSourceCacheRoot`.
 - Git discovery, pack/external-source operations, link snapshots, and OCI
@@ -52,14 +53,15 @@ and integration boundary needed to implement it.
 
 Add a `CacheLocationCatalog` that produces descriptors for these locations:
 
-| ID                           | Root                                    | Recognized entry                                                     |
-| ---------------------------- | --------------------------------------- | -------------------------------------------------------------------- |
-| Git link content             | `LinkSourceCacheRoot.Resolve(...)`      | A source fingerprint directory followed by a Git object-ID directory |
-| Project Git metadata         | `<workspace>/.lunapack/git-sources`     | A lowercase SHA-256-named `.json` file or Luna temporary JSON write  |
-| Git discovery                | `<temp>/lunapack/git-sources/temporary` | A 32-digit Luna operation GUID directory                             |
-| Pack and external operations | `<temp>/lunapack/operations`            | A 32-digit Luna operation GUID directory                             |
-| Link operations              | `<temp>/lunapack/links`                 | A 32-digit Luna operation GUID directory                             |
-| OCI operations               | `<temp>/lunapack/oci`                   | A 32-digit Luna operation GUID directory                             |
+| ID                           | Root                                                   | Recognized entry                                                     |
+| ---------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------- |
+| Git link content             | `LinkSourceCacheRoot.Resolve(...)`                     | A source fingerprint directory followed by a Git object-ID directory |
+| Project Git metadata         | `<profile>/.lunapack/cache/git-sources/<project-hash>` | A lowercase SHA-256-named `.json` file or Luna temporary JSON write  |
+| Legacy project Git metadata  | `<workspace>/.lunapack/git-sources`                    | A recognized legacy entry eligible for migration or cleanup          |
+| Git discovery                | `<temp>/lunapack/git-sources/temporary`                | A 32-digit Luna operation GUID directory                             |
+| Pack and external operations | `<temp>/lunapack/operations`                           | A 32-digit Luna operation GUID directory                             |
+| Link operations              | `<temp>/lunapack/links`                                | A 32-digit Luna operation GUID directory                             |
+| OCI operations               | `<temp>/lunapack/oci`                                  | A 32-digit Luna operation GUID directory                             |
 
 Each descriptor owns its root, recognized child shapes, entry kind, and path
 classification. `LinkSourceCacheRoot` remains authoritative for the
@@ -104,7 +106,7 @@ results retain later locations even after one failure.
 
 `TimeProvider` supplies one UTC timestamp for the complete command invocation,
 so age boundaries are deterministic in tests and do not drift while inventory
-runs. A project-local cache file and a multi-file commit directory use the
+runs. A user-scoped project cache file and a multi-file commit directory use the
 same age rule despite their different storage shapes.
 
 Using directory creation time was rejected because it does not represent later
@@ -226,7 +228,8 @@ enough to review in text.
 
 ### Record accepted safety policy in maintainers' documentation
 
-Add ADR-0109 after the existing ADR index. The ADR records:
+ADR-0109 records the lease and catalog policy. ADR-0110 supersedes its storage
+location portion and records the user-profile migration policy:
 
 - Luna only manages catalogued cache entries;
 - producer/cleanup exclusion uses bounded cross-process leases;

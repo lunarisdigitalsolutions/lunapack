@@ -17,7 +17,7 @@ luna cache prune --days <N> [--yes] [--workspace <directory>]
 | ------------------------------- | ------------------------ | -------------------------------------------------------------------- |
 | `--days <N>`                    | `prune`                  | Select inactive entries at least `N` days old. Must be non-negative. |
 | `--yes`                         | `clean`, `prune`         | Confirm deletion without an interactive prompt.                      |
-| `--workspace <directory>`, `-w` | `info`, `clean`, `prune` | Select the project used to locate `.lunapack/git-sources`.           |
+| `--workspace <directory>`, `-w` | `info`, `clean`, `prune` | Select the project used to derive the user cache namespace.          |
 | `--log-level <level>`, `-ll`    | All                      | Set output verbosity.                                                |
 
 `--days 0` selects every inactive recognized entry. Omitting `--days` is valid
@@ -36,16 +36,17 @@ configured source.
 
 ## Managed locations
 
-| Content                             | Location                                                          |
-| ----------------------------------- | ----------------------------------------------------------------- |
-| Git link content, Windows           | `%LOCALAPPDATA%\LunaPack\cache\sources`                           |
-| Git link content, Linux             | `$XDG_CACHE_HOME/lunapack/sources` or `~/.cache/lunapack/sources` |
-| Git link content, macOS             | `~/Library/Caches/LunaPack/sources`                               |
-| Project Git catalog metadata        | `<workspace>/.lunapack/git-sources`                               |
-| Git discovery workspaces            | `<system-temp>/lunapack/git-sources/temporary`                    |
-| Pack and external-source workspaces | `<system-temp>/lunapack/operations`                               |
-| Link workspaces                     | `<system-temp>/lunapack/links`                                    |
-| OCI workspaces                      | `<system-temp>/lunapack/oci`                                      |
+| Content                              | Location                                                          |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| Git link content, Windows            | `%LOCALAPPDATA%\LunaPack\cache\sources`                           |
+| Git link content, Linux              | `$XDG_CACHE_HOME/lunapack/sources` or `~/.cache/lunapack/sources` |
+| Git link content, macOS              | `~/Library/Caches/LunaPack/sources`                               |
+| Current project Git catalog metadata | `<profile>/.lunapack/cache/git-sources/<project-sha256>`          |
+| Legacy project Git catalog metadata  | `<workspace>/.lunapack/git-sources`                               |
+| Git discovery workspaces             | `<system-temp>/lunapack/git-sources/temporary`                    |
+| Pack and external-source workspaces  | `<system-temp>/lunapack/operations`                               |
+| Link workspaces                      | `<system-temp>/lunapack/links`                                    |
+| OCI workspaces                       | `<system-temp>/lunapack/oci`                                      |
 
 Only recognized entry names below those roots are managed. The roots and
 unrecognized children remain untouched. Luna never accepts a custom deletion
