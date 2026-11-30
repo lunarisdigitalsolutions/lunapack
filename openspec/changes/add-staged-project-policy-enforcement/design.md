@@ -34,8 +34,7 @@ version; it cannot constrain an older executable.
 
 - Organization, enterprise, or inherited policy.
 - Signature, identity-provider, pack-publisher, or registry-attestation rules.
-- Wildcards, regular expressions, or repository-host grouping in policy version
-  1.
+- Wildcards, regular expressions, or repository-host grouping in policy version 1.
 - A CLI policy editor, policy synchronization service, or policy lock file.
 - Sandboxing scripts or replacing source/pack trust.
 - Altering `pack.yml`; packs cannot grant themselves policy authority.

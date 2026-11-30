@@ -86,13 +86,13 @@
 
 ## 6. Verify the Complete Change
 
-- [ ] 6.1 Run `rtk openspec validate add-staged-project-policy-enforcement
+- [x] 6.1 Run `rtk openspec validate add-staged-project-policy-enforcement
 --strict`; verify every artifact and delta is valid with no warnings.
-- [ ] 6.2 Run `rtk dotnet build projects\cli\src\Lunapack.slnx`; verify the
+- [x] 6.2 Run `rtk dotnet build projects\cli\src\Lunapack.slnx`; verify the
       production and test projects compile.
-- [ ] 6.3 Run `rtk dotnet test projects\cli\src\Lunapack.slnx`; verify policy
+- [x] 6.3 Run `rtk dotnet test projects\cli\src\Lunapack.slnx`; verify policy
       unit, security, schema, integration, and process scenarios all pass.
-- [ ] 6.4 Run the repository's Markdown/link validation for the changed docs
+- [x] 6.4 Run the repository's Markdown/link validation for the changed docs
       and schema examples; verify no broken references or invalid examples remain.
 
 ## Workflow follow-up
