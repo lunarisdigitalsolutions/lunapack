@@ -3,6 +3,7 @@ using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Sources.Git;
 
@@ -28,12 +29,7 @@ internal sealed class ExternalSourceMaterializer(
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
-        var workspace = fileSystem.Path.Combine(
-            Path.GetTempPath(),
-            "lunapack",
-            "operations",
-            Guid.NewGuid().ToString("N")
-        );
+        var workspace = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
         try
         {
             fileSystem.Directory.CreateDirectory(workspace);

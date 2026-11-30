@@ -1,0 +1,57 @@
+using System.IO.Abstractions;
+using Lunapack.Cli.Links;
+using Lunapack.Cli.Sources.Git;
+
+namespace Lunapack.Cli.Cache;
+
+internal static class CacheLocationCatalog
+{
+    public static IReadOnlyList<CacheLocation> Resolve(
+        IFileSystem fileSystem,
+        string projectDirectory
+    ) =>
+        Resolve(
+            fileSystem,
+            projectDirectory,
+            LinkSourceCacheRoot.Resolve(fileSystem),
+            fileSystem.Path.GetTempPath()
+        );
+
+    public static IReadOnlyList<CacheLocation> Resolve(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        string gitLinkCacheRoot,
+        string temporaryRoot
+    )
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gitLinkCacheRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(temporaryRoot);
+
+        return
+        [
+            new(CacheLocationKind.GitLinkContent, gitLinkCacheRoot),
+            new(
+                CacheLocationKind.ProjectGitMetadata,
+                GitSourceCache.GetCacheDirectory(fileSystem, projectDirectory)
+            ),
+            new(
+                CacheLocationKind.GitDiscovery,
+                LunapackTemporaryPaths.GetGitDiscoveryRoot(fileSystem, temporaryRoot)
+            ),
+            new(
+                CacheLocationKind.Operations,
+                LunapackTemporaryPaths.GetOperationsRoot(fileSystem, temporaryRoot)
+            ),
+            new(
+                CacheLocationKind.Links,
+                LunapackTemporaryPaths.GetLinksRoot(fileSystem, temporaryRoot)
+            ),
+            new(
+                CacheLocationKind.Oci,
+                LunapackTemporaryPaths.GetOciRoot(fileSystem, temporaryRoot)
+            ),
+        ];
+    }
+}

@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Sources.Git;
 
 namespace Lunapack.Cli.Links;
@@ -21,12 +22,7 @@ internal sealed class LinkOperationWorkspace : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
 
-        var directory = fileSystem.Path.Combine(
-            fileSystem.Path.GetTempPath(),
-            "lunapack",
-            "links",
-            Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture)
-        );
+        var directory = LunapackTemporaryPaths.CreateLinksWorkspace(fileSystem);
         fileSystem.Directory.CreateDirectory(directory);
         return new LinkOperationWorkspace(fileSystem, directory);
     }

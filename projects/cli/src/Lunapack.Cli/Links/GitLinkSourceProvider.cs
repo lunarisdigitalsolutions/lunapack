@@ -1,8 +1,8 @@
-using System.Globalization;
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Git;
@@ -597,10 +597,5 @@ internal sealed class GitLinkSourceProvider(
         TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds);
 
     private string CreateRepositoryDirectory() =>
-        fileSystem.Path.Combine(
-            fileSystem.Path.GetTempPath(),
-            "lunapack",
-            "links",
-            Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture)
-        );
+        LunapackTemporaryPaths.CreateLinksWorkspace(fileSystem);
 }

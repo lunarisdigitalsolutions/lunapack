@@ -105,7 +105,7 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
             }
         }
 
-        var cacheDirectory = GetCacheDirectory(projectDirectory);
+        var cacheDirectory = GetCacheDirectory(fileSystem, projectDirectory);
         var cachePath = GetCachePath(projectDirectory, accountedEntry.Source);
         var temporaryPath = $"{cachePath}.{Guid.NewGuid():N}.tmp";
         try
@@ -160,7 +160,7 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
         return JsonNode.DeepEquals(leftNode, rightNode);
     }
 
-    private string GetCacheDirectory(string projectDirectory) =>
+    internal static string GetCacheDirectory(IFileSystem fileSystem, string projectDirectory) =>
         fileSystem.Path.Combine(projectDirectory, ".lunapack", "git-sources");
 
     private bool IsValidEntry(
@@ -254,7 +254,7 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
 
     private string GetCachePath(string projectDirectory, GitSourceCacheIdentity identity) =>
         fileSystem.Path.Combine(
-            GetCacheDirectory(projectDirectory),
+            GetCacheDirectory(fileSystem, projectDirectory),
             $"{GetFileName(identity)}.json"
         );
 

@@ -3,6 +3,7 @@ using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Project;
@@ -190,13 +191,7 @@ internal sealed class GitPackDiscovery(
         CancellationToken cancellationToken
     )
     {
-        var workspace = fileSystem.Path.Combine(
-            Path.GetTempPath(),
-            "lunapack",
-            "git-sources",
-            "temporary",
-            Guid.NewGuid().ToString("N")
-        );
+        var workspace = LunapackTemporaryPaths.CreateGitDiscoveryWorkspace(fileSystem);
         var timeout = TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds);
         try
         {

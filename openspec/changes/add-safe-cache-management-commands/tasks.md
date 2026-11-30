@@ -2,7 +2,7 @@
 
 ## 1. Cache ownership and active lease foundation
 
-- [ ] 1.1 Add one cache-location catalog and shared temporary-path authority for
+- [x] 1.1 Add one cache-location catalog and shared temporary-path authority for
       the Git link cache, project Git metadata, and the four documented
       temporary roots; update existing producers to use it, and verify focused
       unit tests for Windows, Linux, and macOS resolution, missing roots, and

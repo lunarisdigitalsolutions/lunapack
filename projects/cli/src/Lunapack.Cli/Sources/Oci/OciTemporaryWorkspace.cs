@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Packs.Planning;
 
 namespace Lunapack.Cli.Sources.Oci;
@@ -27,12 +28,7 @@ internal sealed class OciTemporaryWorkspace : IDisposable
         IOperationSnapshotSecurity? security = null
     )
     {
-        var workspace = fileSystem.Path.Combine(
-            fileSystem.Path.GetTempPath(),
-            "lunapack",
-            "oci",
-            Guid.NewGuid().ToString("N")
-        );
+        var workspace = LunapackTemporaryPaths.CreateOciWorkspace(fileSystem);
         var snapshotSecurity = security ?? new OperationSnapshotSecurity();
         try
         {

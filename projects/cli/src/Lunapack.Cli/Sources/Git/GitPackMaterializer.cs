@@ -5,6 +5,7 @@ using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
@@ -39,12 +40,7 @@ internal sealed class GitPackMaterializer(
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
-        var workspace = fileSystem.Path.Combine(
-            Path.GetTempPath(),
-            "lunapack",
-            "operations",
-            Guid.NewGuid().ToString("N")
-        );
+        var workspace = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
         try
         {
             PrepareWorkspace(workspace);
