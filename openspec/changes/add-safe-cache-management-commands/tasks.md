@@ -36,12 +36,12 @@
 
 ## 3. CLI commands and consumer guidance
 
-- [ ] 3.1 Register `luna cache info`, bypass normal preference resolution, and
+- [x] 3.1 Register `luna cache info`, bypass normal preference resolution, and
       render locations, entries, size, age, active/eligible state, and
       diagnostics without mutation; verify CLI tests run with missing or
       unreadable project/user state and contact neither sources nor
       credential stores.
-- [ ] 3.2 Register `luna cache clean` and `luna cache prune --days N` with
+- [x] 3.2 Register `luna cache clean` and `luna cache prune --days N` with
       preview, default-No confirmation, `--yes`, no-candidate behavior, active
       skips, and aggregate exit status; verify integration tests cover
       interactive decline/accept, non-interactive refusal/override, active

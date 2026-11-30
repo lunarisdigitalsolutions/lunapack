@@ -3,16 +3,28 @@ using Lunapack.Cli.Application.Preferences;
 
 namespace Lunapack.Cli.Cache;
 
-internal sealed class CacheInventoryService(
-    IFileSystem fileSystem,
-    TimeProvider? timeProvider = null
-)
+internal sealed class CacheInventoryService
 {
-    private readonly IFileSystem _fileSystem = fileSystem;
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly IFileSystem _fileSystem;
+    private readonly Func<string, IReadOnlyList<CacheLocation>> _locationResolver;
+    private readonly TimeProvider _timeProvider;
+
+    public CacheInventoryService(
+        IFileSystem fileSystem,
+        TimeProvider? timeProvider = null,
+        Func<string, IReadOnlyList<CacheLocation>>? locationResolver = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        _fileSystem = fileSystem;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _locationResolver =
+            locationResolver
+            ?? (projectDirectory => CacheLocationCatalog.Resolve(_fileSystem, projectDirectory));
+    }
 
     public CacheInventory Inspect(string projectDirectory) =>
-        InspectLocations(CacheLocationCatalog.Resolve(_fileSystem, projectDirectory));
+        InspectLocations(_locationResolver(projectDirectory));
 
     public CacheInventory InspectLocations(IReadOnlyList<CacheLocation> locations)
     {
