@@ -493,27 +493,38 @@ internal sealed class CliApplication(
             CreateCacheCommandHandler(console).CreateCommand(projectDirectory, workspaceOption)
         );
 
-    private CacheCommandHandler CreateCacheCommandHandler(CliConsole console) =>
-        cacheCommandHandler
-        ?? new(
-            CreateCacheInventoryService(),
-            CreateCacheCleanupService(),
+    private CacheCommandHandler CreateCacheCommandHandler(CliConsole console)
+    {
+        if (cacheCommandHandler is not null)
+        {
+            return cacheCommandHandler;
+        }
+
+        var inventoryService = CreateCacheInventoryService();
+        return new(
+            inventoryService,
+            CreateCacheCleanupService(inventoryService),
             new WorkspaceDirectoryResolver(fileSystem),
             console
         );
+    }
 
-    private CacheInventoryService CreateCacheInventoryService() =>
-        new(fileSystem, TimeProvider.System);
-
-    private CacheCleanupService CreateCacheCleanupService()
+    private CacheInventoryService CreateCacheInventoryService()
     {
-        var inventoryService = CreateCacheInventoryService();
+        var settingsStore = userSettingsStore ?? new UserSettingsStore(fileSystem);
         return new(
+            fileSystem,
+            TimeProvider.System,
+            gitSourceCache: new GitSourceCache(fileSystem, settingsStore)
+        );
+    }
+
+    private CacheCleanupService CreateCacheCleanupService(CacheInventoryService inventoryService) =>
+        new(
             fileSystem,
             inventoryService,
             new CacheEntryRemover(fileSystem, new OperationSnapshotSecurity())
         );
-    }
 
     private IDoctorService CreateDoctorService(CliConsole console)
     {

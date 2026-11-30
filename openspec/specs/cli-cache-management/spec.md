@@ -10,9 +10,10 @@ active work, authoritative state, or files outside documented Luna locations.
 ### Requirement: Inventory documented Luna cache locations without mutation
 
 `luna cache info` SHALL inspect the user Git link cache, the selected
-workspace's project Git metadata cache, and Luna-owned Git discovery,
-operation, link, and OCI temporary roots. It SHALL report each location even
-when it is absent and SHALL NOT create, update, or delete filesystem content.
+project's user-profile Git metadata cache, any recognized legacy project
+metadata cache, and Luna-owned Git discovery, operation, link, and OCI temporary
+roots. It SHALL report each location even when it is absent and SHALL NOT
+create, update, or delete filesystem content.
 
 #### Scenario: Report every known location
 
@@ -199,8 +200,8 @@ configured source.
 
 - **WHEN** selected-workspace project configuration or user preferences are
   unreadable
-- **THEN** `luna cache info` still reports the selected workspace's derived
-  cache location and global and temporary locations
+- **THEN** `luna cache info` still reports the selected project's derived user-profile
+  cache location, legacy project location, and global and temporary locations
 
 #### Scenario: Clean without network access
 

@@ -1,5 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Cache;
+using Lunapack.Cli.Sources.Git;
+using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Cache;
 
@@ -18,19 +20,38 @@ public sealed class CacheProcessTests
         Directory.CreateDirectory(projectCacheRoot);
         File.WriteAllText(projectEntry, "{}");
         File.SetLastWriteTimeUtc(projectEntry, DateTime.UtcNow.AddDays(-8));
+        var fileSystem = new FileSystem();
+        var settings = new UserSettingsStore(
+            fileSystem,
+            Path.Combine(workspace.Path, ".lunapack-test-profile")
+        );
+        var userCache = new GitSourceCache(fileSystem, settings);
+        var userCacheRoot = userCache.GetCacheDirectory(workspace.Path);
+        var userEntry = Path.Combine(
+            userCacheRoot,
+            "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789.json"
+        );
+        Directory.CreateDirectory(userCacheRoot);
+        File.WriteAllText(userEntry, "{}");
+        File.SetLastWriteTimeUtc(userEntry, DateTime.UtcNow.AddDays(-8));
 
         var info = await CliProcess.InvokeAsync(workspace.Path, "cache", "info");
         var refused = await CliProcess.InvokeAsync(workspace.Path, "cache", "prune", "--days", "5");
 
-        await Assert.That(info.StandardOutput).Contains("Project Git metadata");
+        await Assert.That(info.StandardOutput).Contains("User Git metadata cache");
+        await Assert.That(info.StandardOutput).Contains("Legacy project Git metadata");
         await Assert
             .That(info.StandardOutput.Replace("\r", string.Empty).Replace("\n", string.Empty))
             .Contains(projectEntry);
+        await Assert
+            .That(info.StandardOutput.Replace("\r", string.Empty).Replace("\n", string.Empty))
+            .Contains(userEntry);
         await Assert.That(refused.ExitCode).IsEqualTo(1);
         await Assert
             .That(refused.StandardOutput + refused.StandardError)
             .Contains("requires confirmation");
         await Assert.That(File.Exists(projectEntry)).IsTrue();
+        await Assert.That(File.Exists(userEntry)).IsTrue();
     }
 
     [Test]

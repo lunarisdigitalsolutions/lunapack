@@ -12,6 +12,9 @@ pack-package, documentation, CI, build, test, and release-process changes.
   workspaces. Cleanup is confirmed by default, supports `--yes` for
   non-interactive use, skips active entries and aliases, continues after
   individual removal failures, and returns non-zero if required work fails.
+  Project Git catalog metadata is stored in a project-hashed user-profile
+  cache, legacy repository-local entries migrate on use, and `luna init` no
+  longer creates or modifies `.gitignore` for generated state.
 
 Update this section before creating a release tag.
 

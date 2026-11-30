@@ -72,14 +72,17 @@ public sealed class ProjectInitializationCommandHandlerTests
         await Assert
             .That(lockFile.ReplaceLineEndings("\n"))
             .IsEqualTo("packs: []\nschemaVersion: 1\n");
-        var gitIgnore = workspace.FileSystem.File.ReadAllText(
-            workspace.FileSystem.Path.Combine(workspace.Path, ".gitignore")
-        );
-        await Assert.That(gitIgnore.ReplaceLineEndings("\n")).IsEqualTo("/.lunapack/\n");
+        await Assert
+            .That(
+                workspace.FileSystem.File.Exists(
+                    workspace.FileSystem.Path.Combine(workspace.Path, ".gitignore")
+                )
+            )
+            .IsFalse();
     }
 
     [Test]
-    public async Task Initialize_WhenGitIgnoreExists_PreservesEntriesAndAddsProjectStateRule()
+    public async Task Initialize_WhenGitIgnoreExists_PreservesEntriesUnchanged()
     {
         using var workspace = new TestWorkspace();
         const string existing = "# user rules\n/build/";
@@ -99,13 +102,11 @@ public sealed class ProjectInitializationCommandHandlerTests
         var gitIgnore = workspace.FileSystem.File.ReadAllText(gitIgnorePath);
 
         await Assert.That(exitCode).IsEqualTo(0);
-        await Assert
-            .That(gitIgnore.ReplaceLineEndings("\n"))
-            .IsEqualTo($"{existing}\n/.lunapack/\n");
+        await Assert.That(gitIgnore.ReplaceLineEndings("\n")).IsEqualTo(existing);
     }
 
     [Test]
-    public async Task Initialize_WhenGitIgnoreAlreadyExcludesProjectState_DoesNotDuplicateRule()
+    public async Task Initialize_WhenGitIgnoreAlreadyExcludesLegacyCache_PreservesIt()
     {
         using var workspace = new TestWorkspace();
         const string existing = "/.lunapack/\n/build/\n";

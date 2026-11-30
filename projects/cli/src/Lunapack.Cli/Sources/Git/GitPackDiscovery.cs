@@ -61,7 +61,22 @@ internal sealed class GitPackDiscovery(
             );
         }
 
-        using var cacheLease = AcquireCacheLease(projectDirectory, source, cancellationToken);
+        var cacheSession = GitSourceCacheSession.Open(
+            fileSystem,
+            cache,
+            projectDirectory,
+            source,
+            effectiveResourceLimits,
+            cancellationToken
+        );
+        if (cacheSession.Value is not { } session)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                cacheSession.Error ?? "Unable to prepare the Git source cache."
+            );
+        }
+        using var cacheSessionScope = session;
+
         var authorization = await transportPolicy.AuthorizeAsync(
             projectDirectory,
             source.Url,
@@ -102,28 +117,47 @@ internal sealed class GitPackDiscovery(
             );
         }
 
+        return PersistDiscoveredCatalog(
+            projectDirectory,
+            source,
+            sourceOrder,
+            resolvedSource,
+            packs,
+            effectiveResourceLimits
+        );
+    }
+
+    private ManifestOperationResult<IReadOnlyList<CatalogPack>> PersistDiscoveredCatalog(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        int sourceOrder,
+        GitSourceResolution resolution,
+        List<GitCachedPack> packs,
+        ResourceLimits resourceLimits
+    )
+    {
         var newEntry = new GitSourceCacheEntry
         {
             Source = GitSourceCacheIdentity.Create(source),
-            ResolvedCommit = resolvedSource.ResolvedCommit,
-            DefaultBranch = resolvedSource.DefaultBranch,
+            ResolvedCommit = resolution.ResolvedCommit,
+            DefaultBranch = resolution.DefaultBranch,
             Packs = packs,
         };
-        var currentEntry = cache.Load(projectDirectory, source, effectiveResourceLimits);
+        var currentEntry = cache.Load(projectDirectory, source, resourceLimits);
         if (
             currentEntry.Value is { } cachedEntry
             && GitSourceCache.AreEquivalent(cachedEntry, newEntry)
         )
         {
             return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(
-                CreateCatalog(source, sourceOrder, resolvedSource.ResolvedCommit, packs)
+                CreateCatalog(source, sourceOrder, resolution.ResolvedCommit, packs)
             );
         }
 
-        var saved = cache.Save(projectDirectory, newEntry, effectiveResourceLimits);
+        var saved = cache.Save(projectDirectory, newEntry, resourceLimits);
         return saved.IsSuccess
             ? ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(
-                CreateCatalog(source, sourceOrder, resolvedSource.ResolvedCommit, packs)
+                CreateCatalog(source, sourceOrder, resolution.ResolvedCommit, packs)
             )
             : ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
                 saved.Error ?? "Unable to persist Git source cache."
@@ -176,7 +210,21 @@ internal sealed class GitPackDiscovery(
         ResourceLimits? resourceLimits = null
     )
     {
-        using var cacheLease = AcquireCacheLease(projectDirectory, source);
+        var cacheSession = GitSourceCacheSession.Open(
+            fileSystem,
+            cache,
+            projectDirectory,
+            source,
+            resourceLimits
+        );
+        if (cacheSession.Value is not { } session)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                cacheSession.Error ?? "Unable to prepare the Git source cache."
+            );
+        }
+        using var cacheSessionScope = session;
+
         var loadedCache = cache.Load(projectDirectory, source, resourceLimits);
         return loadedCache.Value is { } entry
             ? ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(
@@ -266,21 +314,6 @@ internal sealed class GitPackDiscovery(
             workspace?.Dispose();
         }
     }
-
-    private CacheEntryLease AcquireCacheLease(
-        string projectDirectory,
-        ProjectConfiguration.GitSource source,
-        CancellationToken cancellationToken = default
-    ) =>
-        CacheEntryLease.Acquire(
-            fileSystem,
-            new(
-                CacheLocationKind.ProjectGitMetadata,
-                GitSourceCache.GetCacheDirectory(fileSystem, projectDirectory)
-            ),
-            cache.GetCachePath(projectDirectory, source),
-            cancellationToken
-        );
 
     private async Task<ManifestOperationResult<List<GitCachedPack>>?> PrepareWorkspaceAsync(
         ProjectConfiguration.GitSource source,

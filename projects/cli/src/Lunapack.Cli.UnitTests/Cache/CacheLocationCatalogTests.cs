@@ -3,6 +3,7 @@ using System.IO.Abstractions.TestingHelpers;
 using Lunapack.Cli.Cache;
 using Lunapack.Cli.Links;
 using Lunapack.Cli.Sources.Git;
+using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.UnitTests.Cache;
 
@@ -31,21 +32,44 @@ public sealed class CacheLocationCatalogTests
             userProfile,
             null
         );
+        var projectGitCacheRoot = fileSystem.Path.Combine(
+            userProfile,
+            ".lunapack",
+            "cache",
+            "git-sources",
+            new string('a', 64)
+        );
+        var legacyProjectGitCacheRoot = GitSourceCache.GetLegacyCacheDirectory(
+            fileSystem,
+            projectDirectory
+        );
 
         var locations = CacheLocationCatalog.Resolve(
             fileSystem,
             projectDirectory,
             gitLinkCacheRoot,
-            temporaryRoot
+            temporaryRoot,
+            projectGitCacheRoot,
+            legacyProjectGitCacheRoot
         );
 
-        await Assert.That(locations.Count).IsEqualTo(6);
+        await Assert.That(locations.Count).IsEqualTo(7);
         await Assert
             .That(GetRoot(locations, CacheLocationKind.GitLinkContent))
             .IsEqualTo(gitLinkCacheRoot);
         await Assert
             .That(GetRoot(locations, CacheLocationKind.ProjectGitMetadata))
-            .IsEqualTo(GitSourceCache.GetCacheDirectory(fileSystem, projectDirectory));
+            .IsEqualTo(projectGitCacheRoot);
+        await Assert
+            .That(GetRoot(locations, CacheLocationKind.LegacyProjectGitMetadata))
+            .IsEqualTo(legacyProjectGitCacheRoot);
+        await Assert
+            .That(
+                locations
+                    .Single(location => location.Kind == CacheLocationKind.LegacyProjectGitMetadata)
+                    .CoordinationRoot
+            )
+            .IsEqualTo(projectGitCacheRoot);
         await Assert
             .That(GetRoot(locations, CacheLocationKind.GitDiscovery))
             .IsEqualTo(
@@ -76,9 +100,34 @@ public sealed class CacheLocationCatalogTests
             fileSystem,
             projectDirectory,
             @"C:\cache\sources",
-            temporaryRoot
+            temporaryRoot,
+            @"C:\profile\.lunapack\cache\git-sources\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            GitSourceCache.GetLegacyCacheDirectory(fileSystem, projectDirectory)
         );
 
+        await Assert
+            .That(locations.All(location => !fileSystem.Directory.Exists(location.Root)))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task Resolve_WithGitCache_UsesUserNamespaceAndLegacyProjectRoot()
+    {
+        var fileSystem = new MockFileSystem();
+        var projectDirectory = @"C:\work\lunapack";
+        fileSystem.Directory.CreateDirectory(projectDirectory);
+        var settings = new UserSettingsStore(fileSystem, @"C:\profile");
+        var gitCache = new GitSourceCache(fileSystem, settings);
+
+        var locations = CacheLocationCatalog.Resolve(fileSystem, projectDirectory, gitCache);
+
+        var current = GetRoot(locations, CacheLocationKind.ProjectGitMetadata);
+        await Assert
+            .That(current.StartsWith(settings.SettingsDirectory, StringComparison.Ordinal))
+            .IsTrue();
+        await Assert
+            .That(GetRoot(locations, CacheLocationKind.LegacyProjectGitMetadata))
+            .IsEqualTo(GitSourceCache.GetLegacyCacheDirectory(fileSystem, projectDirectory));
         await Assert
             .That(locations.All(location => !fileSystem.Directory.Exists(location.Root)))
             .IsTrue();

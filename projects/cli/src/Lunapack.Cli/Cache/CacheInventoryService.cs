@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Sources.Git;
 
 namespace Lunapack.Cli.Cache;
 
@@ -13,7 +14,8 @@ internal sealed class CacheInventoryService
     public CacheInventoryService(
         IFileSystem fileSystem,
         TimeProvider? timeProvider = null,
-        Func<string, IReadOnlyList<CacheLocation>>? locationResolver = null
+        Func<string, IReadOnlyList<CacheLocation>>? locationResolver = null,
+        GitSourceCache? gitSourceCache = null
     )
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
@@ -21,7 +23,14 @@ internal sealed class CacheInventoryService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _locationResolver =
             locationResolver
-            ?? (projectDirectory => CacheLocationCatalog.Resolve(_fileSystem, projectDirectory));
+            ?? (
+                projectDirectory =>
+                    CacheLocationCatalog.Resolve(
+                        _fileSystem,
+                        projectDirectory,
+                        gitSourceCache ?? new GitSourceCache(_fileSystem)
+                    )
+            );
     }
 
     public CacheInventory Inspect(string projectDirectory) =>
@@ -201,11 +210,8 @@ internal sealed class CacheInventoryService
                 ref unmanagedCount,
                 errors
             ),
-            CacheLocationKind.ProjectGitMetadata => EnumerateProjectMetadataEntries(
-                location.Root,
-                ref unmanagedCount,
-                errors
-            ),
+            CacheLocationKind.ProjectGitMetadata or CacheLocationKind.LegacyProjectGitMetadata =>
+                EnumerateProjectMetadataEntries(location.Root, ref unmanagedCount, errors),
             CacheLocationKind.GitDiscovery
             or CacheLocationKind.Operations
             or CacheLocationKind.Links
@@ -527,7 +533,9 @@ internal sealed class CacheInventoryService
     private string GetLeasePath(CacheLocation location, string entryPath)
     {
         if (
-            location.Kind is not CacheLocationKind.ProjectGitMetadata
+            location.Kind
+                is not CacheLocationKind.ProjectGitMetadata
+                    and not CacheLocationKind.LegacyProjectGitMetadata
             || _fileSystem.Path.GetExtension(entryPath).Equals(".json", StringComparison.Ordinal)
         )
         {

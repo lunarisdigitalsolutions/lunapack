@@ -29,32 +29,46 @@ internal static class CacheLocationCatalog
     public static IReadOnlyList<CacheLocation> Resolve(
         IFileSystem fileSystem,
         string projectDirectory
+    ) => Resolve(fileSystem, projectDirectory, new GitSourceCache(fileSystem));
+
+    public static IReadOnlyList<CacheLocation> Resolve(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        GitSourceCache gitSourceCache
     ) =>
         Resolve(
             fileSystem,
             projectDirectory,
             LinkSourceCacheRoot.Resolve(fileSystem),
-            fileSystem.Path.GetTempPath()
+            fileSystem.Path.GetTempPath(),
+            gitSourceCache.GetCacheDirectory(projectDirectory),
+            gitSourceCache.GetLegacyCacheDirectory(projectDirectory)
         );
 
     public static IReadOnlyList<CacheLocation> Resolve(
         IFileSystem fileSystem,
         string projectDirectory,
         string gitLinkCacheRoot,
-        string temporaryRoot
+        string temporaryRoot,
+        string projectGitCacheRoot,
+        string legacyProjectGitCacheRoot
     )
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(gitLinkCacheRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(temporaryRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectGitCacheRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(legacyProjectGitCacheRoot);
 
         return
         [
             new(CacheLocationKind.GitLinkContent, gitLinkCacheRoot),
+            new(CacheLocationKind.ProjectGitMetadata, projectGitCacheRoot),
             new(
-                CacheLocationKind.ProjectGitMetadata,
-                GitSourceCache.GetCacheDirectory(fileSystem, projectDirectory)
+                CacheLocationKind.LegacyProjectGitMetadata,
+                legacyProjectGitCacheRoot,
+                projectGitCacheRoot
             ),
             new(
                 CacheLocationKind.GitDiscovery,

@@ -153,8 +153,10 @@ internal sealed class CacheEntryLease : IDisposable
             throw new IOException(validatedRoot.Error);
         }
 
-        var parent = fileSystem.Path.GetDirectoryName(root);
-        if (string.IsNullOrEmpty(parent))
+        var coordinationRoot = location.CoordinationRoot is null
+            ? fileSystem.Path.GetDirectoryName(root)
+            : fileSystem.Path.GetFullPath(location.CoordinationRoot);
+        if (string.IsNullOrEmpty(coordinationRoot))
         {
             throw new IOException("The cache location parent could not be identified.");
         }
@@ -167,7 +169,7 @@ internal sealed class CacheEntryLease : IDisposable
             .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(comparableRoot)), 0, 8)
             .ToLowerInvariant();
         return fileSystem.Path.Combine(
-            parent,
+            coordinationRoot,
             CoordinationDirectoryName,
             location.Kind.ToString(),
             rootIdentity

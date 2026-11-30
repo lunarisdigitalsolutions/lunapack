@@ -104,7 +104,8 @@ internal sealed class CacheCommandOutput(CliConsole console)
         kind switch
         {
             CacheLocationKind.GitLinkContent => "Git link content",
-            CacheLocationKind.ProjectGitMetadata => "Project Git metadata",
+            CacheLocationKind.ProjectGitMetadata => "User Git metadata cache",
+            CacheLocationKind.LegacyProjectGitMetadata => "Legacy project Git metadata",
             CacheLocationKind.GitDiscovery => "Git discovery temporary workspaces",
             CacheLocationKind.Operations => "Operation temporary workspaces",
             CacheLocationKind.Links => "Link temporary workspaces",

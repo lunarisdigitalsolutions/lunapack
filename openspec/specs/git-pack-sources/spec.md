@@ -50,7 +50,12 @@ LunaPack SHALL recursively discover `pack.yml` files at the resolved commit, lim
 
 ### Requirement: Cache resolved Git-source catalog metadata
 
-LunaPack SHALL persist Git-source catalog metadata under the project `.lunapack` directory, including the source identity, resolved commit, default branch when one was determined, and discovered pack identities, versions, and repository-relative paths. On a later catalog operation, LunaPack SHALL compare the current resolved commit with cached metadata and reuse the cached catalog when they match.
+LunaPack SHALL persist Git-source catalog metadata below
+`<profile>/.lunapack/cache/git-sources/<canonical-project-hash>`, including
+source identity, resolved commit, optional default branch, and discovered pack
+identities and paths. The project hash SHALL derive from the canonical
+absolute project directory. A later operation SHALL reuse matching commit
+metadata and refresh changed commits.
 
 #### Scenario: Reuse unchanged Git catalog metadata
 
@@ -61,6 +66,13 @@ LunaPack SHALL persist Git-source catalog metadata under the project `.lunapack`
 
 - **WHEN** a Git source resolves to a commit different from its cached commit
 - **THEN** LunaPack refreshes the discovered pack metadata and replaces the cache entry
+
+#### Scenario: Migrate repository-local cache metadata
+
+- **WHEN** a selected project still contains a legacy
+  `.lunapack/git-sources/<source-hash>.json` entry
+- **THEN** Luna migrates that entry to the canonical user-profile cache namespace
+  and removes the legacy cache file before catalog use
 
 ### Requirement: Use an installed Git client safely
 

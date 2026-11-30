@@ -66,7 +66,7 @@ internal sealed class PackCatalog : IDisposable
             fileSystem,
             effectiveProcessRunner,
             new GitRefResolver(effectiveProcessRunner),
-            new GitSourceCache(fileSystem),
+            new GitSourceCache(fileSystem, effectiveUserSettingsStore),
             console,
             effectiveTransportPolicy
         );
