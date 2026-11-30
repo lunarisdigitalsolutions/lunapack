@@ -160,7 +160,7 @@ policy:
       - skip
   waivers:
     - rule: git-commit-pin-required
-      subject: git:github.com/example/packs@refs/heads/main#/
+      subject: git:github.com/example/packs#/
       reason: Migrate the configured branch to a commit during the next release
       expiresOn: 2027-01-31
 ```
@@ -181,7 +181,7 @@ Supported rules and subjects are:
 | ------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `source-denied`           | `local:<path>`, `git:<normalized-repository>#/<path>`, or `oci:<normalized-origin>#<repository-path>` |
 | `source-not-allowed`      | The same location subject as `source-denied`.                                                         |
-| `git-commit-pin-required` | `git:<normalized-repository>@<configured-ref>#/<path>`. Remote HEAD uses `<remote-head>`.             |
+| `git-commit-pin-required` | The Git location subject used by `source-denied`.                                                     |
 | `script-mode-not-allowed` | `script-mode:prompt`, `script-mode:run`, or `script-mode:skip`.                                       |
 
 Source identities use the same normalization as LunaPack's configured sources.

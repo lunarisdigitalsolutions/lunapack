@@ -35,7 +35,7 @@ public sealed class ProjectStateStoreTests
                     + "    allowedModes: [prompt, skip]\n"
                     + "  waivers:\n"
                     + "    - rule: git-commit-pin-required\n"
-                    + "      subject: 'git:github.com/example/packs@refs/heads/main#/standards/shared'\n"
+                    + "      subject: 'git:github.com/example/packs#/standards/shared'\n"
                     + "      reason: Migrate to commits\n"
                     + "      expiresOn: 2027-01-31\n"
             )
@@ -104,6 +104,32 @@ public sealed class ProjectStateStoreTests
     }
 
     [Test]
+    [Arguments("policy:\n")]
+    [Arguments("policy: null\n")]
+    [Arguments("policy:\n  sources:\n    deny:\n")]
+    [Arguments("policy:\n  version: 1\n  scripts:\n")]
+    [Arguments("policy:\n  version: 1\n  scripts:\n    allowedModes:\n")]
+    public async Task Load_WhenPolicyShapeContainsExplicitNull_ReturnsFailure(string policy)
+    {
+        var fileSystem = CreateFileSystem();
+        const string projectDirectory = @"C:\project";
+        fileSystem.AddDirectory(projectDirectory);
+        fileSystem.AddFile(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.ConfigurationFileName),
+            new MockFileData($"schemaVersion: 1\nsources: []\npacks: []\n{policy}")
+        );
+        fileSystem.AddFile(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.LockFileName),
+            new MockFileData("schemaVersion: 1\npacks: []\n")
+        );
+
+        var loaded = await new ProjectStateStore(fileSystem).LoadAsync(projectDirectory);
+
+        await Assert.That(loaded.IsSuccess).IsFalse();
+        await Assert.That(loaded.Error).Contains("policy");
+    }
+
+    [Test]
     public async Task Validate_WhenPolicyValuesInvalid_ReturnsFocusedIssues()
     {
         var policies = new[]
@@ -127,6 +153,21 @@ public sealed class ProjectStateStoreTests
                         ExpiresOn = "invalid",
                     },
                 ],
+            },
+            new ProjectPolicy
+            {
+                Version = 1,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny =
+                    [
+                        new ProjectPolicy.SourceSelector
+                        {
+                            Type = "oci",
+                            Path = "engineering//packs",
+                        },
+                    ],
+                },
             },
         };
 

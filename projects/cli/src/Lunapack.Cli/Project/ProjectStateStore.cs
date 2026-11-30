@@ -659,14 +659,11 @@ internal sealed class ProjectStateStore(
                 return ManifestOperationResult<LoadedDocument<TDocument>>.Failure(read.Error!);
             }
 
-            var unknownResourceLimit =
-                typeof(TDocument) == typeof(ProjectConfiguration)
-                    ? ResourceLimitYamlValidator.ValidateProject(contents.Text)
-                    : null;
-            if (unknownResourceLimit is not null)
+            var invalidYamlShape = ValidateYamlShape<TDocument>(contents.Text);
+            if (invalidYamlShape is not null)
             {
                 return ManifestOperationResult<LoadedDocument<TDocument>>.Failure(
-                    $"Invalid {fileName} in '{projectDirectory}': {unknownResourceLimit}"
+                    $"Invalid {fileName} in '{projectDirectory}': {invalidYamlShape}"
                 );
             }
 
@@ -711,6 +708,12 @@ internal sealed class ProjectStateStore(
             );
         }
     }
+
+    private static string? ValidateYamlShape<TDocument>(string contents) =>
+        typeof(TDocument) == typeof(ProjectConfiguration)
+            ? ResourceLimitYamlValidator.ValidateProject(contents)
+                ?? ProjectPolicyYamlValidator.Validate(contents)
+            : null;
 
     private async Task<
         ManifestOperationResult<UserResourceLimitPreferences>
@@ -898,18 +901,35 @@ internal sealed class ProjectStateStore(
         ProjectPolicy.SourceSelector selector
     )
     {
-        if (
-            string.Equals(selector.Type, SourceFingerprint.OciType, StringComparison.Ordinal)
-            && selector.Url is not null
-        )
+        if (string.Equals(selector.Type, SourceFingerprint.LocalType, StringComparison.Ordinal))
         {
-            var location = SourceIdentityNormalizer.NormalizeOciLocation(
-                selector.Url,
-                selector.Path
-            );
-            if (location.Value is { } normalized)
+            var path = SourceIdentityNormalizer.NormalizeLocalSourcePath(selector.Path);
+            return path.Value is { } normalizedPath
+                ? selector with
+                {
+                    Path = normalizedPath,
+                }
+                : selector with
+                {
+                    Path = ProjectPath.NormalizeOptional(selector.Path),
+                };
+        }
+
+        if (string.Equals(selector.Type, SourceFingerprint.OciType, StringComparison.Ordinal))
+        {
+            if (selector.Url is { } url)
             {
-                return selector with { Path = normalized.Path, Url = normalized.Url };
+                var location = SourceIdentityNormalizer.NormalizeOciLocation(url, selector.Path);
+                if (location.Value is { } normalized)
+                {
+                    return selector with { Path = normalized.Path, Url = normalized.Url };
+                }
+            }
+
+            var path = SourceIdentityNormalizer.NormalizeOciRepositoryPath(selector.Path);
+            if (path.Value is { } normalizedPath)
+            {
+                return selector with { Path = normalizedPath };
             }
         }
 

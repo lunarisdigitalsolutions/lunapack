@@ -71,7 +71,7 @@ policy:
       - skip
   waivers:
     - rule: git-commit-pin-required
-      subject: git:https://github.com/acme/engineering-packs@refs/heads/main#/
+      subject: git:github.com/acme/engineering-packs#/
       reason: Migration to commit-pinned sources
       expiresOn: 2026-12-31
 ```
@@ -119,7 +119,7 @@ The result contains one record per rule-and-subject pair:
 
 ```text
 rule:    project-policy.git-commit-pin-required
-subject: git:https://github.com/acme/engineering-packs@refs/heads/main#/
+subject: git:github.com/acme/engineering-packs#/
 state:   active | waived
 origin:  pack-source | link-source | external-source | script-mode
 message: ...
@@ -130,8 +130,9 @@ and audit orchestration, not by model matching. This keeps report and block
 behavior identical except for the operation outcome.
 
 The `PolicySourceIdentity` location subject excludes mutable refs for
-source-allow/deny findings. Git pin findings include the effective configured
-ref in the subject. Script-mode findings use `script-mode:<prompt|run|skip>`.
+source-allow/deny and Git pin findings. The rule code identifies the pin check,
+so one waiver remains valid when a symbolic ref is canonicalized after source
+resolution. Script-mode findings use `script-mode:<prompt|run|skip>`.
 Active waivers match only this complete rule-and-subject key. Stable ordering
 is rule code, canonical subject, then origin.
 

@@ -53,6 +53,42 @@ public sealed class ExternalSourceRequirementPlannerTests
     }
 
     [Test]
+    public async Task PlanAsync_WhenGitPinWaiverUsesLocation_CoversPreAndPostResolutionPolicy()
+    {
+        var runner = new StubGitProcessRunner();
+        var configuration = new ProjectConfiguration
+        {
+            Policy = new ProjectPolicy
+            {
+                Version = 1,
+                Enforcement = ProjectPolicy.EnforcementModes.Block,
+                Git = new ProjectPolicy.GitRules { RequireCommitPin = true },
+                Waivers =
+                [
+                    new ProjectPolicy.Waiver
+                    {
+                        Rule = ProjectPolicy.RuleCodes.GitCommitPinRequired,
+                        Subject = "git:github.com/example/standards#/",
+                        Reason = "Migrate the external source",
+                        ExpiresOn = "2099-01-01",
+                    },
+                ],
+            },
+        };
+
+        var result = await CreatePlanner(runner)
+            .PlanAsync(
+                ProjectDirectory,
+                new ResolvedPackGraph([CreatePack("root", "upstream")]),
+                configuration,
+                EmptyParameters()
+            );
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(runner.Invocations).HasSingleItem();
+    }
+
+    [Test]
     public async Task PlanAsync_WhenTransitiveRequirementsEquivalent_GroupsAndUsesRootAlias()
     {
         var graph = new ResolvedPackGraph(

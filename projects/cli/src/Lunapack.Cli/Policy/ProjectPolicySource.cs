@@ -21,8 +21,7 @@ internal sealed record ProjectPolicySource(
             _ => $"{Type}:{Location}#{PathOrRoot}",
         };
 
-    public string PinSubject =>
-        $"git:{Location}@{(string.IsNullOrEmpty(Ref) ? "<remote-head>" : Ref)}#{PathOrRoot}";
+    public string PinSubject => LocationSubject;
 
     private string PathOrRoot => string.IsNullOrEmpty(Path) ? "/" : Path;
 

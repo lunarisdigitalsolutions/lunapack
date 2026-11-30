@@ -1046,19 +1046,17 @@ internal static partial class ManifestModelValidator
         List<string> issues
     )
     {
-        var hasInvalidPath =
-            selector.Path is not null
-            && (
-                string.IsNullOrWhiteSpace(selector.Path)
-                || !selector
-                    .Path.Split(
-                        '/',
-                        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
-                    )
-                    .All(component =>
-                        SourceIdentityNormalizer.ValidateOciRepositoryComponent(component).IsSuccess
-                    )
-            );
+        var hasInvalidPath = false;
+        if (selector.Path is { } selectorPath)
+        {
+            var slashPath = ProjectPath.Normalize(selectorPath);
+            var normalizedPath = SourceIdentityNormalizer.NormalizeOciRepositoryPath(selectorPath);
+            hasInvalidPath =
+                !normalizedPath.IsSuccess
+                || normalizedPath.Value is null
+                || !string.Equals(normalizedPath.Value, slashPath, StringComparison.Ordinal);
+        }
+
         var hasInvalidUrl =
             selector.Url is not null
             && !SourceIdentityNormalizer

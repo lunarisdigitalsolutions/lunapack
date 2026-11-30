@@ -32,6 +32,13 @@ public sealed class ProjectPolicyEvaluatorTests
                         Reason = "Missing path delimiter",
                         ExpiresOn = "2027-01-31",
                     },
+                    new ProjectPolicy.Waiver
+                    {
+                        Rule = ProjectPolicy.RuleCodes.SourceDenied,
+                        Subject = "git:https://github.com/example/packs#/",
+                        Reason = "URL spelling is not canonical",
+                        ExpiresOn = "2027-01-31",
+                    },
                 ],
             },
         };
@@ -88,6 +95,32 @@ public sealed class ProjectPolicyEvaluatorTests
             .Findings.Single();
 
         await Assert.That(finding.Rule).IsEqualTo(ProjectPolicy.RuleCodes.SourceDenied);
+        await Assert.That(finding.Subject).IsEqualTo("local:packs/shared");
+    }
+
+    [Test]
+    public async Task Scenario_LocalSourceDotSegments_CollapseBeforeMatching()
+    {
+        var configuration = CreateConfiguration(
+            new ProjectPolicy
+            {
+                Version = 1,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny =
+                    [
+                        new ProjectPolicy.SourceSelector { Type = "local", Path = "packs/shared" },
+                    ],
+                },
+            },
+            new ProjectConfiguration.LocalSource { Name = "local", Path = "packs/./shared" }
+        );
+
+        var finding = new ProjectPolicyEvaluator()
+            .EvaluateConfiguration(configuration)
+            .RequireValue()
+            .Findings.Single();
+
         await Assert.That(finding.Subject).IsEqualTo("local:packs/shared");
     }
 
@@ -434,9 +467,63 @@ public sealed class ProjectPolicyEvaluatorTests
             .RequireValue();
 
         await Assert.That(source.LocationSubject).IsEqualTo("git:github.com/example/packs#/assets");
-        await Assert
-            .That(evaluation.Findings.Single().Subject)
-            .IsEqualTo("git:github.com/example/packs@refs/heads/main#/assets");
+        await Assert.That(evaluation.Findings.Single().Subject).IsEqualTo(source.LocationSubject);
+    }
+
+    [Test]
+    public async Task Scenario_GitPinWaiver_RemainsStableAfterRefCanonicalization()
+    {
+        var policy = new ProjectPolicy
+        {
+            Version = 1,
+            Enforcement = ProjectPolicy.EnforcementModes.Block,
+            Git = new ProjectPolicy.GitRules { RequireCommitPin = true },
+            Waivers =
+            [
+                new ProjectPolicy.Waiver
+                {
+                    Rule = ProjectPolicy.RuleCodes.GitCommitPinRequired,
+                    Subject = "git:github.com/example/packs#/",
+                    Reason = "Temporary branch migration",
+                    ExpiresOn = "2099-01-01",
+                },
+            ],
+        };
+        var declared = ProjectPolicySource
+            .Create(
+                new ProjectConfiguration.GitSource
+                {
+                    Name = "declared",
+                    Url = "https://github.com/example/packs.git",
+                    Ref = "main",
+                },
+                "declared external source"
+            )
+            .RequireValue();
+        var canonical = ProjectPolicySource
+            .Create(
+                new ProjectConfiguration.GitSource
+                {
+                    Name = "canonical",
+                    Url = "git@github.com:example/packs.git",
+                    Ref = "refs/heads/main",
+                },
+                "canonical external source"
+            )
+            .RequireValue();
+
+        var declaredFinding = new ProjectPolicyEvaluator()
+            .Evaluate(policy, [declared])
+            .RequireValue()
+            .Findings.Single();
+        var canonicalFinding = new ProjectPolicyEvaluator()
+            .Evaluate(policy, [canonical])
+            .RequireValue()
+            .Findings.Single();
+
+        await Assert.That(declaredFinding.Subject).IsEqualTo(canonicalFinding.Subject);
+        await Assert.That(declaredFinding.IsWaived).IsTrue();
+        await Assert.That(canonicalFinding.IsWaived).IsTrue();
     }
 
     private static ProjectConfiguration CreateConfiguration(
