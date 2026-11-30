@@ -52,7 +52,7 @@
       `docs/developer/cli/environment.md` and
       `docs/developer/cli/links.md`; verify command help and examples match and
       the developer website builds.
-- [ ] 3.4 Replace obsolete manual-cleanup and no-cache-command guidance in
+- [x] 3.4 Replace obsolete manual-cleanup and no-cache-command guidance in
       `docs/developer/advanced/git-source-behavior.md`, add the externally
       observable feature under `projects/cli/CHANGELOG.md` `Unreleased`, and
       verify documentation links plus the website changelog build.

@@ -73,8 +73,11 @@ Pack, hook, and external-content operations use:
 
 Normal completion and handled failures remove these directories on a
 best-effort basis. A terminated process or cleanup failure can leave a stale
-workspace. Luna has no cache-clean command; remove stale directories manually
-only after confirming no Luna process is using them.
+workspace. Run [`luna cache info`](../cli/commands/cache.md) to inspect every
+documented location and its inactive or active entries. Use `luna cache clean`
+or `luna cache prune --days <N>` to remove inactive generated entries after
+confirmation. Active work is skipped, and Luna never selects unrelated children
+or paths outside its documented cache roots.
 
 Fetch depth, partial-clone filtering, sparse-checkout patterns, detached
 checkout, cache naming, and temporary roots are fixed. Source URL, `ref`,

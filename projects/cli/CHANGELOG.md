@@ -5,6 +5,14 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 ## Unreleased
 
+### Added
+
+- `luna cache info`, `luna cache clean`, and `luna cache prune --days <N>` now
+  report and safely remove Luna-owned Git caches and abandoned temporary
+  workspaces. Cleanup is confirmed by default, supports `--yes` for
+  non-interactive use, skips active entries and aliases, continues after
+  individual removal failures, and returns non-zero if required work fails.
+
 Update this section before creating a release tag.
 
 ### Fixed
