@@ -139,7 +139,7 @@ public sealed class CacheEntryLeaseTests : IDisposable
         }
     }
 
-    private CacheLocation CreateLocation(IFileSystem fileSystem, bool createRoot = true)
+    private CacheLocation CreateLocation(FileSystem fileSystem, bool createRoot = true)
     {
         var root = Path.Combine(
             Path.GetTempPath(),

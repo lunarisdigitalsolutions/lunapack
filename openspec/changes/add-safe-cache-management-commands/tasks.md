@@ -29,7 +29,7 @@
       verify focused security tests reject traversal, rooted paths, symlinks,
       junctions, reparse points, lease-directory entries, and unknown children
       without following or deleting outside targets.
-- [ ] 2.3 Implement lease-guarded recursive deletion for recognized entries and
+- [x] 2.3 Implement lease-guarded recursive deletion for recognized entries and
       bounded active/error aggregation; verify unit tests preserve each root,
       handle read-only trees, skip an entry that becomes active after preview,
       delete later entries after one failure, and return every failure.

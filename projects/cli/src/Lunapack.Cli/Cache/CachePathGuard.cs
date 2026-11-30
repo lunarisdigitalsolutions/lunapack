@@ -67,7 +67,9 @@ internal static class CachePathGuard
         var validatedRoot = ValidateRoot(fileSystem, root);
         if (validatedRoot.Value is not { } fullRoot)
         {
-            return ManifestOperationResult<string>.Failure(validatedRoot.Error);
+            return ManifestOperationResult<string>.Failure(
+                validatedRoot.Error ?? "The cache location is invalid."
+            );
         }
 
         try

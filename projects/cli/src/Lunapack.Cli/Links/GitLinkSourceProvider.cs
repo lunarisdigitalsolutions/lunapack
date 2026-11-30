@@ -90,14 +90,32 @@ internal sealed class GitLinkSourceProvider(
             Url = gitSource.Url,
         };
 
-        var limits = resourceLimits ?? ResourceLimits.Default;
+        return await ListAtResolvedCommitAsync(
+            effectiveSource,
+            identity,
+            provenance,
+            resourceLimits ?? ResourceLimits.Default,
+            transportMode,
+            cancellationToken
+        );
+    }
+
+    private async Task<ManifestOperationResult<LinkSourceListing>> ListAtResolvedCommitAsync(
+        ProjectConfiguration.GitSource source,
+        ConfiguredSourceIdentity identity,
+        GitSourceProvenance provenance,
+        ResourceLimits limits,
+        GitTransportMode transportMode,
+        CancellationToken cancellationToken
+    )
+    {
         CacheEntryLease cacheLease;
         try
         {
             cacheLease = CacheEntryLease.Acquire(
                 fileSystem,
                 new(CacheLocationKind.GitLinkContent, cache.CacheRoot),
-                cache.GetCommitDirectory(identity, resolvedRef.ResolvedCommit),
+                cache.GetCommitDirectory(identity, provenance.ResolvedCommit),
                 cancellationToken
             );
         }
@@ -108,10 +126,10 @@ internal sealed class GitLinkSourceProvider(
             );
         }
 
-        var cached = cache.LoadMetadata(identity, resolvedRef.ResolvedCommit, limits);
+        var cached = cache.LoadMetadata(identity, provenance.ResolvedCommit, limits);
         var result = cached is null
             ? await ListFromGitAsync(
-                effectiveSource,
+                source,
                 identity,
                 provenance,
                 limits,
@@ -125,7 +143,7 @@ internal sealed class GitLinkSourceProvider(
                     repository: string.Empty,
                     cached.Tree,
                     transportMode,
-                    effectiveSource.Name,
+                    source.Name,
                     cleanup: null,
                     cacheLease
                 )
@@ -256,70 +274,96 @@ internal sealed class GitLinkSourceProvider(
         var transferred = false;
         try
         {
-            var fetched = await FetchAsync(
+            var result = await CreateGitListingAsync(
+                source,
+                identity,
+                provenance,
+                resourceLimits,
+                transportMode,
                 repository,
-                source.Url,
-                source.Name,
-                provenance.ResolvedCommit,
-                CreateTimeout(source),
-                transportMode,
+                workspace,
                 cancellationToken
             );
-            if (!fetched.IsSuccess)
+            transferred = result.Value is not null;
+            return result;
+        }
+        finally
+        {
+            if (!transferred)
             {
-                return ManifestOperationResult<LinkSourceListing>.Failure(
-                    fetched.Error ?? "Unable to fetch the Git link source."
-                );
+                workspace.Dispose();
             }
+        }
+    }
 
-            var listed = await processRunner.RunBoundedRecordsAsync(
-                ["-C", repository, "ls-tree", "-r", "-z", "FETCH_HEAD"],
-                CreateTimeout(source),
-                resourceLimits.FilesPerGraph,
-                "Git link source tree enumeration",
-                0,
-                64L * 1024 * 1024,
-                1L * 1024 * 1024,
-                transportMode,
-                source.Url,
-                cancellationToken
+    private async Task<ManifestOperationResult<LinkSourceListing>> CreateGitListingAsync(
+        ProjectConfiguration.GitSource source,
+        ConfiguredSourceIdentity identity,
+        GitSourceProvenance provenance,
+        ResourceLimits resourceLimits,
+        GitTransportMode transportMode,
+        string repository,
+        LunapackTemporaryWorkspace workspace,
+        CancellationToken cancellationToken
+    )
+    {
+        var fetched = await FetchAsync(
+            repository,
+            source.Url,
+            source.Name,
+            provenance.ResolvedCommit,
+            CreateTimeout(source),
+            transportMode,
+            cancellationToken
+        );
+        if (!fetched.IsSuccess)
+        {
+            return ManifestOperationResult<LinkSourceListing>.Failure(
+                fetched.Error ?? "Unable to fetch the Git link source."
             );
-            if (listed.Value is not { } output)
-            {
-                return ManifestOperationResult<LinkSourceListing>.Failure(
-                    GitSourceFailureFormatter.Format(
-                        source.Name,
-                        listed.Error,
-                        "Unable to enumerate the Git link source tree."
-                    )
-                );
-            }
-            if (output.StandardOutputTruncated)
-            {
-                return ManifestOperationResult<LinkSourceListing>.Failure(
-                    "Git link tree output was truncated; the source cannot be resolved safely."
-                );
-            }
+        }
 
-            var tree = ParseTree(output.StandardOutput, provenance.Path);
-            var persisted = cache.SaveMetadata(
-                new GitLinkCacheMetadata
-                {
-                    ResolvedCommit = provenance.ResolvedCommit,
-                    Source = identity,
-                    Tree = [.. tree],
-                },
-                resourceLimits
+        var listed = await processRunner.RunBoundedRecordsAsync(
+            ["-C", repository, "ls-tree", "-r", "-z", "FETCH_HEAD"],
+            CreateTimeout(source),
+            resourceLimits.FilesPerGraph,
+            "Git link source tree enumeration",
+            0,
+            64L * 1024 * 1024,
+            1L * 1024 * 1024,
+            transportMode,
+            source.Url,
+            cancellationToken
+        );
+        if (listed.Value is not { } output)
+        {
+            return ManifestOperationResult<LinkSourceListing>.Failure(
+                GitSourceFailureFormatter.Format(
+                    source.Name,
+                    listed.Error,
+                    "Unable to enumerate the Git link source tree."
+                )
             );
-            if (!persisted.IsSuccess)
-            {
-                return ManifestOperationResult<LinkSourceListing>.Failure(
-                    persisted.Error ?? "Unable to persist Git link cache metadata."
-                );
-            }
+        }
+        if (output.StandardOutputTruncated)
+        {
+            return ManifestOperationResult<LinkSourceListing>.Failure(
+                "Git link tree output was truncated; the source cannot be resolved safely."
+            );
+        }
 
-            transferred = true;
-            return ManifestOperationResult<LinkSourceListing>.Success(
+        var tree = ParseTree(output.StandardOutput, provenance.Path);
+        var persisted = cache.SaveMetadata(
+            new GitLinkCacheMetadata
+            {
+                ResolvedCommit = provenance.ResolvedCommit,
+                Source = identity,
+                Tree = [.. tree],
+            },
+            resourceLimits
+        );
+        return persisted.IsSuccess
+            ? ManifestOperationResult<LinkSourceListing>.Success(
                 CreateListing(
                     identity,
                     provenance,
@@ -329,15 +373,10 @@ internal sealed class GitLinkSourceProvider(
                     source.Name,
                     workspace.Dispose
                 )
+            )
+            : ManifestOperationResult<LinkSourceListing>.Failure(
+                persisted.Error ?? "Unable to persist Git link cache metadata."
             );
-        }
-        finally
-        {
-            if (!transferred)
-            {
-                workspace.Dispose();
-            }
-        }
     }
 
     private async Task<ManifestOperationResult<bool>> FetchAsync(

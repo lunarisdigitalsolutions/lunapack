@@ -115,7 +115,7 @@ public sealed class CacheLocationCatalogTests
         locations.Single(location => location.Kind == kind).Root;
 
     private static async Task AssertWorkspaceParent(
-        IFileSystem fileSystem,
+        MockFileSystem fileSystem,
         string workspace,
         string expectedRoot
     )

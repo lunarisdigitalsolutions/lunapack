@@ -61,15 +61,7 @@ internal sealed class GitPackDiscovery(
             );
         }
 
-        using var cacheLease = CacheEntryLease.Acquire(
-            fileSystem,
-            new(
-                CacheLocationKind.ProjectGitMetadata,
-                GitSourceCache.GetCacheDirectory(fileSystem, projectDirectory)
-            ),
-            cache.GetCachePath(projectDirectory, source),
-            cancellationToken
-        );
+        using var cacheLease = AcquireCacheLease(projectDirectory, source, cancellationToken);
         var authorization = await transportPolicy.AuthorizeAsync(
             projectDirectory,
             source.Url,
@@ -184,14 +176,7 @@ internal sealed class GitPackDiscovery(
         ResourceLimits? resourceLimits = null
     )
     {
-        using var cacheLease = CacheEntryLease.Acquire(
-            fileSystem,
-            new(
-                CacheLocationKind.ProjectGitMetadata,
-                GitSourceCache.GetCacheDirectory(fileSystem, projectDirectory)
-            ),
-            cache.GetCachePath(projectDirectory, source)
-        );
+        using var cacheLease = AcquireCacheLease(projectDirectory, source);
         var loadedCache = cache.Load(projectDirectory, source, resourceLimits);
         return loadedCache.Value is { } entry
             ? ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(
@@ -281,6 +266,21 @@ internal sealed class GitPackDiscovery(
             workspace?.Dispose();
         }
     }
+
+    private CacheEntryLease AcquireCacheLease(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        CancellationToken cancellationToken = default
+    ) =>
+        CacheEntryLease.Acquire(
+            fileSystem,
+            new(
+                CacheLocationKind.ProjectGitMetadata,
+                GitSourceCache.GetCacheDirectory(fileSystem, projectDirectory)
+            ),
+            cache.GetCachePath(projectDirectory, source),
+            cancellationToken
+        );
 
     private async Task<ManifestOperationResult<List<GitCachedPack>>?> PrepareWorkspaceAsync(
         ProjectConfiguration.GitSource source,

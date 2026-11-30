@@ -130,7 +130,7 @@ internal sealed class CacheInventoryService(
         );
     }
 
-    private IEnumerable<string> EnumerateCandidates(
+    private List<string> EnumerateCandidates(
         CacheLocation location,
         ref int unmanagedCount,
         List<string> errors
@@ -157,7 +157,7 @@ internal sealed class CacheInventoryService(
             ),
         };
 
-    private IEnumerable<string> EnumerateGitLinkEntries(
+    private List<string> EnumerateGitLinkEntries(
         string root,
         ref int unmanagedCount,
         List<string> errors
@@ -222,7 +222,7 @@ internal sealed class CacheInventoryService(
         return entries;
     }
 
-    private IEnumerable<string> EnumerateProjectMetadataEntries(string root, ref int unmanagedCount)
+    private List<string> EnumerateProjectMetadataEntries(string root, ref int unmanagedCount)
     {
         var entries = new List<string>();
         foreach (
@@ -250,7 +250,7 @@ internal sealed class CacheInventoryService(
         return entries;
     }
 
-    private IEnumerable<string> EnumerateGuidDirectories(string root, ref int unmanagedCount)
+    private List<string> EnumerateGuidDirectories(string root, ref int unmanagedCount)
     {
         var entries = new List<string>();
         foreach (

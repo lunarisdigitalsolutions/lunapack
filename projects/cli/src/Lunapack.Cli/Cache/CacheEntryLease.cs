@@ -113,7 +113,11 @@ internal sealed class CacheEntryLease : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(location);
-        ArgumentException.ThrowIfNullOrWhiteSpace(location.Root);
+        if (string.IsNullOrWhiteSpace(location.Root))
+        {
+            throw new ArgumentException("The cache location root is required.", nameof(location));
+        }
+
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
 
         var validatedRoot = CachePathGuard.ValidateRoot(fileSystem, location.Root);
