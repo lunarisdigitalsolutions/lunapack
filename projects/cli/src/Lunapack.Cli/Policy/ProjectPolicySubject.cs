@@ -29,21 +29,18 @@ internal static class ProjectPolicySubject
             return subject.Length > "local:".Length;
         }
 
-        if (
-            !subject.StartsWith("git:", StringComparison.Ordinal)
-            && !subject.StartsWith("oci:", StringComparison.Ordinal)
-        )
+        var isGit = subject.StartsWith("git:", StringComparison.Ordinal);
+        var isOci = subject.StartsWith("oci:", StringComparison.Ordinal);
+        if (!isGit && !isOci)
         {
             return false;
         }
 
         var separator = subject.IndexOf('#', StringComparison.Ordinal);
-        var prefixLength = subject.StartsWith("git:", StringComparison.Ordinal)
-            ? "git:".Length
-            : "oci:".Length;
+        var prefixLength = isGit ? "git:".Length : "oci:".Length;
         return separator > prefixLength
             && subject.Length > separator + 1
-            && subject[separator + 1] == '/'
+            && (!isGit || subject[separator + 1] == '/')
             && subject.IndexOf('#', separator + 1) < 0;
     }
 
@@ -56,9 +53,13 @@ internal static class ProjectPolicySubject
         }
 
         var pathSeparator = subject.IndexOf('#', prefix.Length);
+        if (pathSeparator <= prefix.Length)
+        {
+            return false;
+        }
+
         var referenceSeparator = subject.LastIndexOf('@', pathSeparator);
-        return pathSeparator > prefix.Length
-            && referenceSeparator > prefix.Length
+        return referenceSeparator > prefix.Length
             && referenceSeparator < pathSeparator - 1
             && subject.Length > pathSeparator + 1
             && subject[pathSeparator + 1] == '/'

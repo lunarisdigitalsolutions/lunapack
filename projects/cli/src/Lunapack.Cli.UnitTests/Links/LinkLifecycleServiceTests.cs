@@ -4,6 +4,7 @@ using Lunapack.Cli.Application;
 using Lunapack.Cli.Links;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
@@ -15,6 +16,33 @@ public sealed class LinkLifecycleServiceTests
     private static readonly string _projectDirectory = OperatingSystem.IsWindows()
         ? @"C:\project"
         : "/project";
+
+    [Test]
+    public async Task InstallAsync_WhenBlockingPolicyDeniesSource_PreservesWorkspaceAndState()
+    {
+        var fileSystem = CreateFileSystem();
+        var console = new SpectreTestConsole();
+        var service = CreateService(fileSystem, console);
+        var configuration = CreateConfiguration();
+        configuration.Policy = new ProjectPolicy
+        {
+            Version = 1,
+            Enforcement = ProjectPolicy.EnforcementModes.Block,
+            Sources = new ProjectPolicy.SourceRules
+            {
+                Deny = [new ProjectPolicy.SourceSelector { Type = "local", Path = "upstream" }],
+            },
+        };
+        await WriteConfigurationAsync(fileSystem, configuration);
+
+        var exitCode = await service.InstallAsync(_projectDirectory, "agents");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(Unwrap(console)).Contains("Project policy blocked [source-denied]");
+        await Assert.That(fileSystem.File.Exists(TargetPath("CSharpExpert.agent.md"))).IsFalse();
+        var lockFile = await LoadLockFileAsync(fileSystem);
+        await Assert.That(lockFile.Links).IsEmpty();
+    }
 
     [Test]
     public async Task InstallAsync_WhenLinkIsConfigured_WritesTargetsAndLockState()

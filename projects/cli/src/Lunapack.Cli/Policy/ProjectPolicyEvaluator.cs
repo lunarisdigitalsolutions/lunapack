@@ -316,8 +316,10 @@ internal sealed class ProjectPolicyEvaluator(TimeProvider? timeProvider = null)
         {
             "local" => ManifestOperationResult<NormalizedPolicySelector>.Success(
                 new(
-                    null,
-                    selector.Path is null ? null : ProjectPath.Normalize(selector.Path).TrimEnd('/')
+                    selector.Path is null
+                        ? null
+                        : ProjectPath.Normalize(selector.Path).TrimEnd('/'),
+                    null
                 )
             ),
             "git" => NormalizeGitSelector(selector),

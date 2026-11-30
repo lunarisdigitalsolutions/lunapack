@@ -15,6 +15,10 @@ Key options include `--dry-run`, `--destination`, `--adopt-existing`,
 
 Install resolves and applies each requested pack. `--dry-run` performs planning
 without file or state changes. Script modes are `prompt`, `run`, and `skip`.
+Project policy is evaluated before source approval, script authorization, hook
+execution, or mutation. With `policy.enforcement: report`, findings warn and
+planning continues. With `block`, planning stops unless the exact finding has
+an active waiver.
 
 ## `luna update`
 
@@ -37,7 +41,10 @@ luna uninstall <pack-reference>... [options]
 
 Uninstall removes unchanged managed files owned only by the selected packs.
 Locally modified files are preserved. Lifecycle hooks come from the exact
-installed release, not a newer source release.
+installed release, not a newer source release. Project policy is evaluated
+before accessing an installed source for hook planning or resolving the
+selected script mode. Choose a permitted `--scripts skip` mode when the project
+policy allows cleanup without scripts.
 
 ## `luna outdated`
 
@@ -54,5 +61,5 @@ luna outdated [options]
 
 Dry runs do not write files or project state and do not execute lifecycle
 scripts. Required parameters, hidden Unicode findings, external source approval,
-resource limits, conflicts, and trust policies can stop planning before
+resource limits, conflicts, project policy, and trust policies can stop planning before
 mutation.

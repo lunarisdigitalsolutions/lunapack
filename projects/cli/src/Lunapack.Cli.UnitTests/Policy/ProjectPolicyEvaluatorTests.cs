@@ -25,6 +25,13 @@ public sealed class ProjectPolicyEvaluatorTests
                         Reason = "Migration",
                         ExpiresOn = "2027-01-31",
                     },
+                    new ProjectPolicy.Waiver
+                    {
+                        Rule = ProjectPolicy.RuleCodes.GitCommitPinRequired,
+                        Subject = "git:github.com/example/packs@main",
+                        Reason = "Missing path delimiter",
+                        ExpiresOn = "2027-01-31",
+                    },
                 ],
             },
         };
@@ -55,6 +62,33 @@ public sealed class ProjectPolicyEvaluatorTests
 
         await Assert.That(evaluation.Findings).IsEmpty();
         await Assert.That(evaluation.HasBlockingFindings).IsFalse();
+    }
+
+    [Test]
+    public async Task Scenario_LocalSelectorPath_MatchesCanonicalLocation()
+    {
+        var configuration = CreateConfiguration(
+            new ProjectPolicy
+            {
+                Version = 1,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny =
+                    [
+                        new ProjectPolicy.SourceSelector { Type = "local", Path = @"packs\shared" },
+                    ],
+                },
+            },
+            new ProjectConfiguration.LocalSource { Name = "renamed", Path = "packs/shared" }
+        );
+
+        var finding = new ProjectPolicyEvaluator()
+            .EvaluateConfiguration(configuration)
+            .RequireValue()
+            .Findings.Single();
+
+        await Assert.That(finding.Rule).IsEqualTo(ProjectPolicy.RuleCodes.SourceDenied);
+        await Assert.That(finding.Subject).IsEqualTo("local:packs/shared");
     }
 
     [Test]
@@ -105,6 +139,44 @@ public sealed class ProjectPolicyEvaluatorTests
             .That(evaluation.Findings.Single().Rule)
             .IsEqualTo(ProjectPolicy.RuleCodes.SourceDenied);
         await Assert.That(evaluation.HasBlockingFindings).IsTrue();
+    }
+
+    [Test]
+    public async Task Scenario_EquivalentOciRegistryIdentity_MatchesSelector()
+    {
+        var configuration = CreateConfiguration(
+            new ProjectPolicy
+            {
+                Version = 1,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny =
+                    [
+                        new ProjectPolicy.SourceSelector
+                        {
+                            Type = "oci",
+                            Url = "https://registry.example.test/engineering/packs",
+                        },
+                    ],
+                },
+            },
+            new ProjectConfiguration.OciSource
+            {
+                Name = "renamed-registry",
+                Url = "HTTPS://Registry.Example.TEST:443",
+                Path = "engineering/packs",
+            }
+        );
+
+        var finding = new ProjectPolicyEvaluator()
+            .EvaluateConfiguration(configuration)
+            .RequireValue()
+            .Findings.Single();
+
+        await Assert.That(finding.Rule).IsEqualTo(ProjectPolicy.RuleCodes.SourceDenied);
+        await Assert
+            .That(finding.Subject)
+            .IsEqualTo("oci:https://registry.example.test#engineering/packs");
     }
 
     [Test]

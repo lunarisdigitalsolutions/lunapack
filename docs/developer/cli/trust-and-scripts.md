@@ -22,6 +22,29 @@ Markdown but never launch a process and do not use trust. See the
 Persisted script denial overrides all three modes and every source or pack
 grant. It is evaluated before command resolution or confirmation.
 
+Project governance can impose a separate restriction through
+`policy.scripts.allowedModes`. Luna evaluates it before any persisted trust,
+`--scripts` override, interactive confirmation, or command resolution:
+
+```yaml
+policy:
+  version: 1
+  enforcement: block
+  scripts:
+    allowedModes:
+      - prompt
+      - skip
+```
+
+A blocking project-policy finding stops the lifecycle plan. `--scripts run` and
+matching source or pack trust cannot override it. Report enforcement records
+the finding and continues through the normal trust path. A waiver suppresses
+only its exact rule and canonical subject through the listed UTC date.
+
+This top-level policy is different from `trust.scripts`, which controls inherited
+environment warnings and hook timeouts, and from `trust.deny.scripts`, which
+suppresses script execution while allowing lifecycle file work to continue.
+
 Before requesting consent, LunaPack displays the pack ID, resolved command and
 arguments, and optional script description, regardless of the minimum log level.
 

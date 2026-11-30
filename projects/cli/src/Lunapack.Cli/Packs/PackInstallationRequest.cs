@@ -40,6 +40,8 @@ internal sealed record PackInstallationRequest(
 
     public bool AllowHiddenCharacters { get; init; }
 
+    public bool PolicyPreflighted { get; init; }
+
     public static ManifestOperationResult<PackInstallationRequest> Create(
         IFileSystem fileSystem,
         string projectDirectory,

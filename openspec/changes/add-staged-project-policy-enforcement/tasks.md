@@ -29,7 +29,7 @@
 - [x] 2.3 Implement exact UTC-expiring waivers, duplicate rule/subject
       validation, and one-finding-per-subject aggregation; verify boundary,
       expired, mismatched, and rule-specific waiver cases.
-- [ ] 2.4 Add security-focused tests proving policy blocks cannot be bypassed by
+- [x] 2.4 Add security-focused tests proving policy blocks cannot be bypassed by
       `--scripts run`, persisted source or pack trust, or interactive
       authorization; verify the policy boundary fails before trust evaluation.
 - [x] 2.5 Create the next sequential accepted ADR and add it to
@@ -39,32 +39,32 @@
 
 ## 3. Enforce Policy During Planning
 
-- [ ] 3.1 Wire source policy ahead of configured source access for install,
+- [x] 3.1 Wire source policy ahead of configured source access for install,
       update, and link planning; verify a blocking rule prevents Git, OCI, or
       local source consumption and a report-only rule continues.
-- [ ] 3.2 Evaluate final resolved pack, link, and external-source requirements
+- [x] 3.2 Evaluate final resolved pack, link, and external-source requirements
       before source-addition approval; verify transitive and proposed external
       sources cannot bypass policy and diagnostics are deduplicated.
-- [ ] 3.3 Evaluate lifecycle script mode before `LifecycleHookAuthorizer` for
+- [x] 3.3 Evaluate lifecycle script mode before `LifecycleHookAuthorizer` for
       install, update, and uninstall; verify allowed modes retain existing
       behavior while blocking findings prevent command resolution and
       confirmation.
-- [ ] 3.4 Include active, waived, and report-only findings in normal and dry-run
+- [x] 3.4 Include active, waived, and report-only findings in normal and dry-run
       lifecycle output; verify dry runs remain mutation-free and blocking plans
       leave files and both state documents unchanged.
-- [ ] 3.5 Update `docs/developer/cli/trust-and-scripts.md` and lifecycle command
+- [x] 3.5 Update `docs/developer/cli/trust-and-scripts.md` and lifecycle command
       guidance to explain policy-versus-trust precedence, permitted modes,
       staging, and blocked cleanup paths; verify documented commands and examples.
 
 ## 4. Enforce Policy in Strict Audit
 
-- [ ] 4.1 Build audit policy inputs from existing configured and lock
+- [x] 4.1 Build audit policy inputs from existing configured and lock
       provenance, including pack sources, link sources, and external-source
       fingerprints; verify no audit network access is attempted.
-- [ ] 4.2 Render deterministic active and waived policy findings in strict audit;
+- [x] 4.2 Render deterministic active and waived policy findings in strict audit;
       verify blocking findings return code `2`, report-only and fully waived
       findings preserve code `0`, and invalid policy returns code `1`.
-- [ ] 4.3 Preserve `--fail-fast` managed-target scanning while reporting the
+- [x] 4.3 Preserve `--fail-fast` managed-target scanning while reporting the
       complete policy result; verify CLI process tests cover policy findings plus
       missing or modified targets.
 - [ ] 4.4 Update the public audit and strict-audit guidance with offline

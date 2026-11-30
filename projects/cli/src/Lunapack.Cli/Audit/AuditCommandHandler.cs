@@ -3,6 +3,7 @@ using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Links;
 using Lunapack.Cli.Packs.ContentScreening;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Spectre.Console;
 
@@ -14,9 +15,13 @@ internal sealed class AuditCommandHandler(
     LinkLifecycleService linkLifecycleService,
     WorkspaceDirectoryResolver workspaceDirectoryResolver,
     WorkflowPrerequisiteGuard prerequisiteGuard,
-    CliConsole console
+    CliConsole console,
+    ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
+    private readonly ProjectPolicyEvaluator _policyEvaluator =
+        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
+
     public Command CreateCommand(string projectDirectory, Option<string?> workspaceOption)
     {
         var command = new Command("audit", "Report resolved pack and link state.");
@@ -195,6 +200,13 @@ internal sealed class AuditCommandHandler(
             return console.Fail(state.Error);
         }
 
+        var policy = _policyEvaluator.EvaluateState(projectState);
+        if (policy.Value is not { } policyEvaluation)
+        {
+            return console.Fail(policy.Error ?? "Unable to evaluate project policy.");
+        }
+
+        ProjectPolicyReporter.Report(console, policyEvaluation);
         var inspected = auditService.InspectManagedFiles(
             projectDirectory,
             projectState.LockFile,
@@ -206,14 +218,16 @@ internal sealed class AuditCommandHandler(
         }
 
         RenderIntegrity(reports);
-        var violationCount = reports.Count(report => report.IsViolation);
+        var managedViolationCount = reports.Count(report => report.IsViolation);
+        var policyViolationCount = policyEvaluation.Findings.Count(finding => finding.IsBlocking);
+        var violationCount = managedViolationCount + policyViolationCount;
         if (violationCount == 0)
         {
             return 0;
         }
 
         console.Error(
-            $"Managed file integrity audit found {violationCount} violation{(violationCount == 1 ? string.Empty : "s")}."
+            $"Strict audit found {violationCount} violation{(violationCount == 1 ? string.Empty : "s")}."
         );
         return 2;
     }
