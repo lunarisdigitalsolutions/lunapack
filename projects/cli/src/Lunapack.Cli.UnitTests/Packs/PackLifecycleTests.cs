@@ -435,6 +435,60 @@ public sealed class PackLifecycleTests
     }
 
     [Test]
+    public async Task Install_WhenPostHookAndRollbackFail_ReportsBothFailures()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Width = 500;
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreatePackSource(
+            workspace.Path,
+            $"id: dotnet-gitignore\nversion: 1.0.0\nhooks:\n  postInstall:\n    - type: script\n      command: {ShellExecutable}\n      arguments:\n        - {ShellArgument}\n        - {FailureCommand}\nmanagedFiles:\n  - source: templates/dotnet.gitignore\n    target: .gitignore\n"
+        );
+        await ConfigureSourceAsync(workspace, sourcePath);
+        var targetPath = Path.Combine(workspace.Path, ".gitignore");
+        var faultingFileSystem = new FaultInjectingFileSystem(workspace.FileSystem);
+        faultingFileSystem.BeforeDelete = path =>
+        {
+            if (string.Equals(path, targetPath, StringComparison.Ordinal))
+            {
+                throw new IOException("Simulated post-hook rollback failure.");
+            }
+        };
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var outputStart = ansiConsole.Output.Length;
+
+        var exitCode = await CreatePackLifecycleService(
+                workspace,
+                console: console,
+                configuredFileSystem: faultingFileSystem
+            )
+            .InstallAsync(
+                workspace.Path,
+                new PackInstallationRequest(
+                    new PackReference("dotnet-gitignore", null),
+                    null,
+                    false
+                )
+                {
+                    ScriptMode = ScriptExecutionMode.Run,
+                }
+            );
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(File.Exists(targetPath)).IsTrue();
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .Contains("Lifecycle hook 'postInstall' for pack 'dotnet-gitignore'");
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .Contains("Rollback incomplete; the project may be partially changed.");
+        await Assert.That(ansiConsole.Output[outputStart..]).Contains(".gitignore");
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .Contains("Simulated post-hook rollback failure.");
+    }
+
+    [Test]
     public async Task Install_WhenPostHookDeletesManifest_RestoresManifestAndRollsBack()
     {
         using var workspace = new TestWorkspace();
