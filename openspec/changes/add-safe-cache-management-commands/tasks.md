@@ -21,7 +21,7 @@
 
 ## 2. Safe inventory and cleanup engine
 
-- [ ] 2.1 Implement immutable location/entry inventory and selection results with
+- [x] 2.1 Implement immutable location/entry inventory and selection results with
       injected `TimeProvider`; verify unit tests for nested byte accounting,
       newest timestamp selection, absent locations, future timestamps, the
       inclusive `--days` boundary, `0` days, and negative-day rejection.
