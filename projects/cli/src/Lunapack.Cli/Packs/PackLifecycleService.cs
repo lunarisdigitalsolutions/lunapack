@@ -934,6 +934,14 @@ internal sealed class PackLifecycleService(
             );
         }
 
+        var policy = EnforceProjectPolicy(state.Configuration, updateRequest.ScriptMode);
+        if (!policy.IsSuccess)
+        {
+            return ManifestOperationResult<IReadOnlyList<PackParameterPrompt>>.Failure(
+                policy.Error ?? "Project policy blocked update parameter planning."
+            );
+        }
+
         var nextConfiguration = state.Configuration with { Packs = [.. selectedRequestedRoots] };
         var graph = await graphResolver.ResolveAsync(
             projectDirectory,
@@ -970,6 +978,14 @@ internal sealed class PackLifecycleService(
             return ManifestOperationResult<
                 IReadOnlyDictionary<string, IReadOnlyList<string>>
             >.Failure(loadedState.Error ?? "Unable to load project state.");
+        }
+
+        var policy = EnforceProjectPolicy(state.Configuration, updateRequest.ScriptMode);
+        if (!policy.IsSuccess)
+        {
+            return ManifestOperationResult<
+                IReadOnlyDictionary<string, IReadOnlyList<string>>
+            >.Failure(policy.Error ?? "Project policy blocked update parameter prompting.");
         }
 
         var nextConfiguration = state.Configuration with { Packs = [.. selectedRequestedRoots] };
@@ -1428,8 +1444,7 @@ internal sealed class PackLifecycleService(
         var graphPreparation = await PrepareUpdateGraphAsync(
             projectDirectory,
             selectedRequestedRoots,
-            updateRequest.ScriptMode,
-            updateRequest.PolicyPreflighted
+            updateRequest.ScriptMode
         );
         if (graphPreparation.Value is not { } preparedGraph)
         {
@@ -1477,8 +1492,7 @@ internal sealed class PackLifecycleService(
     > PrepareUpdateGraphAsync(
         string projectDirectory,
         IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
-        ScriptExecutionMode scriptMode,
-        bool policyPreflighted
+        ScriptExecutionMode scriptMode
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
@@ -1489,15 +1503,12 @@ internal sealed class PackLifecycleService(
             );
         }
 
-        if (!policyPreflighted)
+        var policy = EnforceProjectPolicy(state.Configuration, scriptMode);
+        if (!policy.IsSuccess)
         {
-            var policy = EnforceProjectPolicy(state.Configuration, scriptMode);
-            if (!policy.IsSuccess)
-            {
-                return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                    policy.Error ?? "Project policy blocked update planning."
-                );
-            }
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
+                policy.Error ?? "Project policy blocked update planning."
+            );
         }
 
         var driftValidation = ExternalSourceDriftValidator.Validate(state);

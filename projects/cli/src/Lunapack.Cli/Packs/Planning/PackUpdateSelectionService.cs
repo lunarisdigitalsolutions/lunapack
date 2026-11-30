@@ -4,6 +4,7 @@ using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
+using Lunapack.Cli.Trust;
 using NuGet.Versioning;
 
 namespace Lunapack.Cli.Packs.Planning;
@@ -25,7 +26,8 @@ internal sealed class PackUpdateSelectionService(
     public async Task<ManifestOperationResult<PackUpdateAvailability>> GetAvailableAsync(
         string projectDirectory,
         bool offline = false,
-        bool allowHiddenCharacters = true
+        bool allowHiddenCharacters = true,
+        ScriptExecutionMode? scriptMode = null
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
@@ -43,7 +45,7 @@ internal sealed class PackUpdateSelectionService(
             );
         }
 
-        var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration);
+        var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
         if (policy.Value is not { } policyEvaluation)
         {
             return ManifestOperationResult<PackUpdateAvailability>.Failure(
@@ -284,7 +286,6 @@ internal sealed class PackUpdateSelectionService(
                 )
                 {
                     AllowHiddenCharacters = allowHiddenCharacters,
-                    PolicyPreflighted = true,
                 }
             );
             if (preview.Value is not { } plan)

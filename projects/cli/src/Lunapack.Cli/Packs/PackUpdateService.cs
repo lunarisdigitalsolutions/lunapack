@@ -874,13 +874,7 @@ internal sealed class PackUpdateService(
         PackInstallationRequest request,
         bool acceptSources,
         bool removeModified
-    ) =>
-        request with
-        {
-            AcceptSources = acceptSources,
-            RemoveModified = removeModified,
-            PolicyPreflighted = true,
-        };
+    ) => request with { AcceptSources = acceptSources, RemoveModified = removeModified };
 
     private static IReadOnlyList<ProjectConfiguration.RequestedPack> ApplySavedRemapping(
         IReadOnlyList<ProjectConfiguration.RequestedPack> requestedRoots,
