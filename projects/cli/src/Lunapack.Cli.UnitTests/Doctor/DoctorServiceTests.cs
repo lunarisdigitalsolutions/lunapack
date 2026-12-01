@@ -340,31 +340,29 @@ public sealed class DoctorServiceTests
 
         public bool HangGitProbe { get; set; }
 
-        public async Task<DoctorRemoteProbeResult> ProbeGitAsync(
-            ProjectConfiguration.GitSource source,
+        public bool CanProbe(ProjectConfiguration.Source source) =>
+            source.Kind is ProjectSourceKind.Git or ProjectSourceKind.Oci;
+
+        public async Task<DoctorRemoteProbeResult> ProbeAsync(
+            string projectDirectory,
+            ProjectState projectState,
+            ProjectConfiguration.Source source,
             CancellationToken cancellationToken
         )
         {
-            GitProbeCount++;
-            if (HangGitProbe)
+            if (source.Kind is ProjectSourceKind.Git)
             {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                GitProbeCount++;
+                if (HangGitProbe)
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+
+                return GitResult;
             }
 
-            return GitResult;
-        }
-
-        public Task<DoctorRemoteProbeResult> ProbeOciAsync(
-            string projectDirectory,
-            ProjectConfiguration.OciSource source,
-            string? packId,
-            CancellationToken cancellationToken
-        )
-        {
             OciProbeCount++;
-            return Task.FromResult(
-                new DoctorRemoteProbeResult(DoctorRemoteProbeOutcome.Success, "OCI reachable.")
-            );
+            return new DoctorRemoteProbeResult(DoctorRemoteProbeOutcome.Success, "OCI reachable.");
         }
     }
 

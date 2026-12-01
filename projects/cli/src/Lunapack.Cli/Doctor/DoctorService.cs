@@ -65,9 +65,7 @@ internal sealed class DoctorService(
         }
         else if (project.Configuration is not null)
         {
-            var hasRemoteSources = project.Configuration.Sources.Any(source =>
-                source is ProjectConfiguration.GitSource or ProjectConfiguration.OciSource
-            );
+            var hasRemoteSources = project.Configuration.Sources.Any(remoteSourceProbe.CanProbe);
             if (hasRemoteSources)
             {
                 checks.Add(
@@ -439,11 +437,7 @@ internal sealed class DoctorService(
     )
     {
         var configuration = projectState.Configuration;
-        var remoteSources = configuration
-            .Sources.Where(source =>
-                source is ProjectConfiguration.GitSource or ProjectConfiguration.OciSource
-            )
-            .ToList();
+        var remoteSources = configuration.Sources.Where(remoteSourceProbe.CanProbe).ToList();
         if (remoteSources.Count == 0)
         {
             checks.Add(
@@ -570,36 +564,9 @@ internal sealed class DoctorService(
         ProjectConfiguration.Source source,
         CancellationToken cancellationToken
     ) =>
-        source switch
-        {
-            ProjectConfiguration.GitSource git => await remoteSourceProbe
-                .ProbeGitAsync(git, cancellationToken)
-                .WaitAsync(cancellationToken),
-            ProjectConfiguration.OciSource oci => await remoteSourceProbe
-                .ProbeOciAsync(
-                    projectDirectory,
-                    oci,
-                    FindOciProbePackId(projectState, oci),
-                    cancellationToken
-                )
-                .WaitAsync(cancellationToken),
-            _ => throw new InvalidOperationException("Unexpected remote source type."),
-        };
-
-    private static string? FindOciProbePackId(
-        ProjectState projectState,
-        ProjectConfiguration.OciSource source
-    )
-    {
-        return projectState
-            .LockFile.Packs.Where(pack =>
-                string.Equals(pack.SourceName, source.Name, StringComparison.Ordinal)
-                && pack.OciSource is not null
-            )
-            .Select(pack => pack.Id)
-            .Order(StringComparer.Ordinal)
-            .FirstOrDefault();
-    }
+        await remoteSourceProbe
+            .ProbeAsync(projectDirectory, projectState, source, cancellationToken)
+            .WaitAsync(cancellationToken);
 
     private static void AddRemoteProbeResult(
         ProjectConfiguration.Source source,
