@@ -1,7 +1,10 @@
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Catalog;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
+using Lunapack.Cli.Trust;
 using NuGet.Versioning;
 
 namespace Lunapack.Cli.Packs.Planning;
@@ -10,16 +13,21 @@ internal sealed class PackUpdateSelectionService(
     PackCatalog packCatalog,
     ProjectStateStore projectStateStore,
     PackLifecycleService packLifecycleService,
-    ConfiguredSourceIgnoreService? configuredSourceIgnoreService = null
+    CliConsole console,
+    ConfiguredSourceIgnoreService? configuredSourceIgnoreService = null,
+    ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
+    private readonly ProjectPolicyEvaluator _policyEvaluator =
+        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
         configuredSourceIgnoreService;
 
     public async Task<ManifestOperationResult<PackUpdateAvailability>> GetAvailableAsync(
         string projectDirectory,
         bool offline = false,
-        bool allowHiddenCharacters = true
+        bool allowHiddenCharacters = true,
+        ScriptExecutionMode? scriptMode = null
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
@@ -34,6 +42,22 @@ internal sealed class PackUpdateSelectionService(
         {
             return ManifestOperationResult<PackUpdateAvailability>.Failure(
                 "No sources are configured."
+            );
+        }
+
+        var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
+        if (policy.Value is not { } policyEvaluation)
+        {
+            return ManifestOperationResult<PackUpdateAvailability>.Failure(
+                policy.Error ?? "Unable to evaluate project policy."
+            );
+        }
+
+        var enforced = ProjectPolicyReporter.Enforce(console, policyEvaluation);
+        if (!enforced.IsSuccess)
+        {
+            return ManifestOperationResult<PackUpdateAvailability>.Failure(
+                enforced.Error ?? "Project policy blocked update planning."
             );
         }
 

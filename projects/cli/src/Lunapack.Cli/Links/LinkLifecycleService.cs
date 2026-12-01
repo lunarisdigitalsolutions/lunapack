@@ -6,6 +6,7 @@ using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 
 namespace Lunapack.Cli.Links;
@@ -16,9 +17,13 @@ internal sealed class LinkLifecycleService(
     LinkPlanner linkPlanner,
     PackUpdateTransaction updateTransaction,
     IProjectStateStore projectStateStore,
-    CliConsole console
+    CliConsole console,
+    ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
+    private readonly ProjectPolicyEvaluator _policyEvaluator =
+        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
+
     public async Task<int> InstallAsync(
         string projectDirectory,
         string linkName,
@@ -152,6 +157,14 @@ internal sealed class LinkLifecycleService(
             {
                 reports.Add(new LinkOutdatedReport(name, ["not installed"]));
                 continue;
+            }
+
+            var policy = EnforceLinkPolicy(state.Configuration, name, definition);
+            if (!policy.IsSuccess)
+            {
+                return ManifestOperationResult<IReadOnlyList<LinkOutdatedReport>>.Failure(
+                    policy.Error ?? $"Project policy blocked link '{name}'."
+                );
             }
 
             var resolution = await linkResolver.ResolveAsync(
@@ -288,6 +301,12 @@ internal sealed class LinkLifecycleService(
         }
 
         state.LockFile.Links.TryGetValue(linkName, out var lockedLink);
+        var policy = EnforceLinkPolicy(state.Configuration, linkName, definition);
+        if (!policy.IsSuccess)
+        {
+            return console.Fail(policy.Error);
+        }
+
         var lockedIdentity = useLockedIdentity ? lockedLink?.SourceIdentity : null;
         var resolution = await linkResolver.ResolveAsync(
             projectDirectory,
@@ -493,6 +512,36 @@ internal sealed class LinkLifecycleService(
     private static IEnumerable<KeyValuePair<string, ProjectConfiguration.Link>> OrderedLinks(
         ProjectConfiguration configuration
     ) => configuration.Links.OrderBy(pair => pair.Key, StringComparer.Ordinal);
+
+    private ManifestOperationResult<bool> EnforceLinkPolicy(
+        ProjectConfiguration configuration,
+        string linkName,
+        ProjectConfiguration.Link definition
+    )
+    {
+        var source = configuration.Sources.Find(candidate =>
+            string.Equals(candidate.Name, definition.Source, StringComparison.Ordinal)
+        );
+        if (source is null)
+        {
+            return ManifestOperationResult<bool>.Success(true);
+        }
+
+        var effectiveRef =
+            definition.Ref
+            ?? (source is ProjectConfiguration.GitSource gitSource ? gitSource.Ref : null);
+        var evaluation = _policyEvaluator.EvaluateSource(
+            configuration,
+            source,
+            $"link {linkName}",
+            effectiveRef
+        );
+        return evaluation.Value is { } policyEvaluation
+            ? ProjectPolicyReporter.Enforce(console, policyEvaluation)
+            : ManifestOperationResult<bool>.Failure(
+                evaluation.Error ?? $"Unable to evaluate link '{linkName}' policy."
+            );
+    }
 
     private static ManifestOperationResult<List<string>> SelectLinkNames(
         ProjectState state,

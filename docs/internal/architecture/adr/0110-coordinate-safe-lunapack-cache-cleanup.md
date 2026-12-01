@@ -1,11 +1,11 @@
 ---
-status: superseded by ADR-0110
+status: superseded by ADR-0111
 date: 2026-11-30
 decision-makers:
   - Lunaris Engineering
 ---
 
-# ADR-0109: Coordinate Safe LunaPack Cache Cleanup
+# ADR-0110: Coordinate Safe LunaPack Cache Cleanup
 
 ## Context and Problem Statement
 

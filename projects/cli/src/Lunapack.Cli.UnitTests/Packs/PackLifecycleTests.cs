@@ -7,6 +7,7 @@ using Lunapack.Cli.Packs;
 using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Trust;
@@ -17,6 +18,231 @@ namespace Lunapack.Cli.UnitTests.Packs;
 
 public sealed class PackLifecycleTests
 {
+    [Test]
+    public async Task Install_WhenPolicyDefaultsToReport_ReportsDenialAndPreservesLifecycle()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreatePackSource(workspace.Path);
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await SetPolicyAsync(
+            workspace,
+            new ProjectPolicy
+            {
+                Version = 1,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny = [new ProjectPolicy.SourceSelector { Type = "local" }],
+                },
+            }
+        );
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(ansiConsole.Output).Contains("Project policy reported [source-denied]");
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, ".gitignore"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Install_WhenBlockingPolicyDenied_ScriptsRunCannotBypass()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreatePackSource(
+            workspace.Path,
+            $"id: dotnet-gitignore\nversion: 1.0.0\nhooks:\n  preInstall:\n    - type: script\n      command: {ShellExecutable}\n      arguments:\n        - {ShellArgument}\n        - 'echo ran > policy-hook.txt'\nmanagedFiles:\n  - source: templates/dotnet.gitignore\n    target: .gitignore\n"
+        );
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await SetPolicyAsync(
+            workspace,
+            new ProjectPolicy
+            {
+                Version = 1,
+                Enforcement = ProjectPolicy.EnforcementModes.Block,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny = [new ProjectPolicy.SourceSelector { Type = "local" }],
+                },
+            }
+        );
+        var stateBefore = await workspace.StateStore.LoadAsync(workspace.Path);
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore", "--scripts", "run"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1).Because(ansiConsole.Output);
+        await Assert.That(ansiConsole.Output).Contains("Project policy blocked [source-denied]");
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, "policy-hook.txt"))).IsFalse();
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, ".gitignore"))).IsFalse();
+        var stateAfter = await workspace.StateStore.LoadAsync(workspace.Path);
+        await Assert.That(stateAfter.RequireValue().Configuration.Packs).IsEmpty();
+        await Assert
+            .That(stateAfter.RequireValue().LockFile.Packs)
+            .IsEquivalentTo(stateBefore.RequireValue().LockFile.Packs);
+    }
+
+    [Test]
+    public async Task Install_WhenBlockingPolicyDenied_PersistedSourceAndPackTrustCannotBypass()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(
+            ansiConsole: ansiConsole,
+            trustConfirmer: new AcceptingTrustConfirmer()
+        );
+        var sourcePath = CreatePackSource(
+            workspace.Path,
+            $"id: dotnet-gitignore\nversion: 1.0.0\nhooks:\n  preInstall:\n    - type: script\n      command: {ShellExecutable}\n      arguments:\n        - {ShellArgument}\n        - 'echo ran > trusted-hook.txt'\nmanagedFiles:\n  - source: templates/dotnet.gitignore\n    target: .gitignore\n"
+        );
+        await ConfigureSourceAsync(workspace, sourcePath);
+        var sourceTrust = await workspace.Application.RunAsync(
+            ["trust", "source", "local", "--project"],
+            workspace.Path
+        );
+        var packTrust = await workspace.Application.RunAsync(
+            ["trust", "pack", "dotnet-gitignore", "--source", "local", "--project"],
+            workspace.Path
+        );
+        await SetPolicyAsync(
+            workspace,
+            new ProjectPolicy
+            {
+                Version = 1,
+                Enforcement = ProjectPolicy.EnforcementModes.Block,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny = [new ProjectPolicy.SourceSelector { Type = "local" }],
+                },
+            }
+        );
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore"],
+            workspace.Path
+        );
+
+        await Assert.That(sourceTrust).IsEqualTo(0);
+        await Assert.That(packTrust).IsEqualTo(0);
+        await Assert.That(exitCode).IsEqualTo(1).Because(ansiConsole.Output);
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, "trusted-hook.txt"))).IsFalse();
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, ".gitignore"))).IsFalse();
+    }
+
+    [Test]
+    public async Task InstallDryRun_WhenScriptModeBlocked_FailsBeforePlanOrMutation()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreatePackSource(workspace.Path);
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await SetPolicyAsync(
+            workspace,
+            new ProjectPolicy
+            {
+                Version = 1,
+                Enforcement = ProjectPolicy.EnforcementModes.Block,
+                Scripts = new ProjectPolicy.ScriptRules { AllowedModes = ["prompt", "skip"] },
+            }
+        );
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore", "--dry-run", "--scripts", "run"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1).Because(ansiConsole.Output);
+        await Assert
+            .That(ansiConsole.Output)
+            .Contains("Project policy blocked [script-mode-not-allowed]");
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, ".gitignore"))).IsFalse();
+    }
+
+    [Test]
+    public async Task Install_WhenExactPolicyWaiverActive_ReportsWaiverAndContinues()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreatePackSource(workspace.Path);
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await SetPolicyAsync(
+            workspace,
+            new ProjectPolicy
+            {
+                Version = 1,
+                Enforcement = ProjectPolicy.EnforcementModes.Block,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny = [new ProjectPolicy.SourceSelector { Type = "local" }],
+                },
+                Waivers =
+                [
+                    new ProjectPolicy.Waiver
+                    {
+                        Rule = ProjectPolicy.RuleCodes.SourceDenied,
+                        Subject = "local:source",
+                        Reason = "Migration to a remote catalog",
+                        ExpiresOn = "2099-01-01",
+                    },
+                ],
+            }
+        );
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(ansiConsole.Output).Contains("Project policy waived [source-denied]");
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, ".gitignore"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Update_WhenBlockingPolicyDeniesSource_PreservesInstalledState()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreateVersionedPackSource(workspace.Path, "first\n", "second\n");
+        await ConfigureSourceAsync(workspace, sourcePath);
+        var installed = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore@1.0.0"],
+            workspace.Path
+        );
+        await Assert.That(installed).IsEqualTo(0);
+        var before = File.ReadAllText(Path.Combine(workspace.Path, ".gitignore"));
+        await SetPolicyAsync(
+            workspace,
+            new ProjectPolicy
+            {
+                Version = 1,
+                Enforcement = ProjectPolicy.EnforcementModes.Block,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny = [new ProjectPolicy.SourceSelector { Type = "local" }],
+                },
+            }
+        );
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["update", "dotnet-gitignore"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1).Because(ansiConsole.Output);
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, ".gitignore")))
+            .IsEqualTo(before);
+        var lockFile = (await workspace.StateStore.LoadAsync(workspace.Path))
+            .RequireValue()
+            .LockFile;
+        await Assert.That(lockFile.Packs.Single().Version).IsEqualTo("1.0.0");
+    }
+
     [Test]
     public async Task Install_WhenPackUnavailable_LeavesManifestUnchanged()
     {
@@ -3016,6 +3242,19 @@ public sealed class PackLifecycleTests
             ["sources", "add", "local", "local", sourcePath],
             workspace.Path
         );
+    }
+
+    private static async Task SetPolicyAsync(TestWorkspace workspace, ProjectPolicy policy)
+    {
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+        var saved = await workspace.StateStore.SaveAsync(
+            workspace.Path,
+            state with
+            {
+                Configuration = state.Configuration with { Policy = policy },
+            }
+        );
+        await Assert.That(saved.IsSuccess).IsTrue().Because(saved.Error ?? string.Empty);
     }
 
     private sealed class AcceptingTrustConfirmer : ITrustConfirmer

@@ -112,8 +112,9 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0106](0106-render-cli-changelog-from-canonical-source.md)                  | Render the canonical CLI changelog through a transient Docusaurus document.             |
 | [ADR-0107](0107-run-cli-sanity-checks-across-native-matrices.md)                | Run CLI lifecycle sanity checks across every native release and PR matrix RID.          |
 | [ADR-0108](0108-report-incomplete-pack-rollback.md)                             | Attempt every pack install/update restore entry and report unresolved paths.            |
-| [ADR-0109](0109-coordinate-safe-lunapack-cache-cleanup.md)                      | Superseded by ADR-0110.                                                                 |
-| [ADR-0110](0110-store-project-git-cache-in-user-profile.md)                     | Store project Git catalog metadata in canonical user-profile namespaces.                |
+| [ADR-0109](0109-separate-project-policy-from-script-trust.md)                   | Separate portable project governance from grants and script authorization.              |
+| [ADR-0110](0110-coordinate-safe-lunapack-cache-cleanup.md)                      | Superseded by ADR-0111.                                                                 |
+| [ADR-0111](0111-store-project-git-cache-in-user-profile.md)                     | Store project Git catalog metadata in canonical user-profile namespaces.                |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

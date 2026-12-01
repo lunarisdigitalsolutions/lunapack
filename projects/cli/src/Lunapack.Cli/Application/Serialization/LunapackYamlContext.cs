@@ -1,6 +1,7 @@
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Packs.Authoring;
 using Lunapack.Cli.Packs.Manifest;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Oci;
@@ -39,6 +40,12 @@ namespace Lunapack.Cli.Application.Serialization;
 [YamlSerializable(typeof(ProjectConfiguration.Remapping))]
 [YamlSerializable(typeof(ProjectConfiguration.RequestedPack))]
 [YamlSerializable(typeof(ProjectConfiguration.TrustedPack))]
+[YamlSerializable(typeof(ProjectPolicy))]
+[YamlSerializable(typeof(ProjectPolicy.GitRules))]
+[YamlSerializable(typeof(ProjectPolicy.ScriptRules))]
+[YamlSerializable(typeof(ProjectPolicy.SourceRules))]
+[YamlSerializable(typeof(ProjectPolicy.SourceSelector))]
+[YamlSerializable(typeof(ProjectPolicy.Waiver))]
 [YamlSerializable(typeof(InitialProjectConfiguration))]
 [YamlSerializable(typeof(InitialProjectLockFile))]
 [YamlSerializable(typeof(ProjectLockFile))]

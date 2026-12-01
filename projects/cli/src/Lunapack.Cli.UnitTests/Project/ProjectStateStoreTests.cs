@@ -1,4 +1,6 @@
 using System.IO.Abstractions.TestingHelpers;
+using Lunapack.Cli.Packs.Manifest;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 
@@ -6,6 +8,178 @@ namespace Lunapack.Cli.UnitTests.Project;
 
 public sealed class ProjectStateStoreTests
 {
+    [Test]
+    public async Task Scenario_ProjectPolicyConfigured_PreservesValuesAndOmittedDefaults()
+    {
+        var fileSystem = CreateFileSystem();
+        const string projectDirectory = @"C:\project";
+        fileSystem.AddDirectory(projectDirectory);
+        fileSystem.AddFile(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.ConfigurationFileName),
+            new MockFileData(
+                "schemaVersion: 1\n"
+                    + "sources: []\n"
+                    + "packs: []\n"
+                    + "policy:\n"
+                    + "  version: 1\n"
+                    + "  sources:\n"
+                    + "    allow:\n"
+                    + "      - type: git\n"
+                    + "        url: https://github.com/example/packs.git\n"
+                    + "        path: 'standards\\shared'\n"
+                    + "    deny:\n"
+                    + "      - type: local\n"
+                    + "  git:\n"
+                    + "    requireCommitPin: true\n"
+                    + "  scripts:\n"
+                    + "    allowedModes: [prompt, skip]\n"
+                    + "  waivers:\n"
+                    + "    - rule: git-commit-pin-required\n"
+                    + "      subject: 'git:github.com/example/packs#/standards/shared'\n"
+                    + "      reason: Migrate to commits\n"
+                    + "      expiresOn: 2027-01-31\n"
+            )
+        );
+        fileSystem.AddFile(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.LockFileName),
+            new MockFileData("schemaVersion: 1\npacks: []\n")
+        );
+        var stateStore = new ProjectStateStore(fileSystem);
+
+        var loaded = await stateStore.LoadAsync(projectDirectory);
+        var saved = await stateStore.SaveAsync(projectDirectory, loaded.RequireValue());
+        var reloaded = await stateStore.LoadAsync(projectDirectory);
+        var contents = fileSystem.File.ReadAllText(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.ConfigurationFileName)
+        );
+
+        await Assert.That(saved.IsSuccess).IsTrue().Because(saved.Error ?? string.Empty);
+        var policy = reloaded.RequireValue().Configuration.Policy;
+        await Assert.That(policy).IsNotNull();
+        await Assert.That(policy.RequireNotNull().Enforcement).IsNull();
+        await Assert.That(policy.Sources?.Allow?.Single().Path).IsEqualTo("standards/shared");
+        await Assert.That(policy.Git?.RequireCommitPin).IsTrue();
+        await Assert.That(policy.Scripts?.AllowedModes).IsEquivalentTo(["prompt", "skip"]);
+        await Assert.That(policy.Waivers).HasSingleItem();
+        await Assert.That(contents).DoesNotContain("enforcement:");
+    }
+
+    [Test]
+    public async Task Save_WhenPolicyIsOmitted_DoesNotPersistPolicy()
+    {
+        var fileSystem = CreateFileSystem();
+        const string projectDirectory = @"C:\project";
+        fileSystem.AddDirectory(projectDirectory);
+        var stateStore = new ProjectStateStore(fileSystem);
+
+        var saved = await stateStore.SaveAsync(projectDirectory, CreateValidState());
+        var contents = fileSystem.File.ReadAllText(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.ConfigurationFileName)
+        );
+
+        await Assert.That(saved.IsSuccess).IsTrue();
+        await Assert.That(contents).DoesNotContain("policy:");
+    }
+
+    [Test]
+    public async Task Load_WhenPolicyVersionUnsupported_ReturnsFailure()
+    {
+        var fileSystem = CreateFileSystem();
+        const string projectDirectory = @"C:\project";
+        fileSystem.AddDirectory(projectDirectory);
+        fileSystem.AddFile(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.ConfigurationFileName),
+            new MockFileData("schemaVersion: 1\nsources: []\npacks: []\npolicy:\n  version: 2\n")
+        );
+        fileSystem.AddFile(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.LockFileName),
+            new MockFileData("schemaVersion: 1\npacks: []\n")
+        );
+        var stateStore = new ProjectStateStore(fileSystem);
+
+        var loaded = await stateStore.LoadAsync(projectDirectory);
+
+        await Assert.That(loaded.IsSuccess).IsFalse();
+        await Assert.That(loaded.Error).Contains("policy version must be 1");
+    }
+
+    [Test]
+    [Arguments("policy:\n")]
+    [Arguments("policy: null\n")]
+    [Arguments("policy:\n  sources:\n    deny:\n")]
+    [Arguments("policy:\n  version: 1\n  scripts:\n")]
+    [Arguments("policy:\n  version: 1\n  scripts:\n    allowedModes:\n")]
+    public async Task Load_WhenPolicyShapeContainsExplicitNull_ReturnsFailure(string policy)
+    {
+        var fileSystem = CreateFileSystem();
+        const string projectDirectory = @"C:\project";
+        fileSystem.AddDirectory(projectDirectory);
+        fileSystem.AddFile(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.ConfigurationFileName),
+            new MockFileData($"schemaVersion: 1\nsources: []\npacks: []\n{policy}")
+        );
+        fileSystem.AddFile(
+            fileSystem.Path.Combine(projectDirectory, ProjectStateStore.LockFileName),
+            new MockFileData("schemaVersion: 1\npacks: []\n")
+        );
+
+        var loaded = await new ProjectStateStore(fileSystem).LoadAsync(projectDirectory);
+
+        await Assert.That(loaded.IsSuccess).IsFalse();
+        await Assert.That(loaded.Error).Contains("policy");
+    }
+
+    [Test]
+    public async Task Validate_WhenPolicyValuesInvalid_ReturnsFocusedIssues()
+    {
+        var policies = new[]
+        {
+            new ProjectPolicy { Version = 1, Enforcement = "warn" },
+            new ProjectPolicy
+            {
+                Version = 1,
+                Scripts = new ProjectPolicy.ScriptRules { AllowedModes = [] },
+            },
+            new ProjectPolicy
+            {
+                Version = 1,
+                Waivers =
+                [
+                    new ProjectPolicy.Waiver
+                    {
+                        Rule = "source-denied",
+                        Subject = "git:github.com/example/packs#/",
+                        Reason = "Migration",
+                        ExpiresOn = "invalid",
+                    },
+                ],
+            },
+            new ProjectPolicy
+            {
+                Version = 1,
+                Sources = new ProjectPolicy.SourceRules
+                {
+                    Deny =
+                    [
+                        new ProjectPolicy.SourceSelector
+                        {
+                            Type = "oci",
+                            Path = "engineering//packs",
+                        },
+                    ],
+                },
+            },
+        };
+
+        foreach (var policy in policies)
+        {
+            var issues = ManifestModelValidator.Validate(
+                new ProjectConfiguration { SchemaVersion = 1, Policy = policy }
+            );
+            await Assert.That(issues).IsNotEmpty();
+        }
+    }
+
     [Test]
     [Arguments(true)]
     [Arguments(false)]

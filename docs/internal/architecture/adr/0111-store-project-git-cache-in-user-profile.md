@@ -5,7 +5,7 @@ decision-makers:
   - Lunaris Engineering
 ---
 
-# ADR-0110: Store Project Git Cache in the User Profile
+# ADR-0111: Store Project Git Cache in the User Profile
 
 ## Context and Problem Statement
 
@@ -64,7 +64,7 @@ inventory recognizes legacy project metadata so `luna cache clean` can also
 remove unmatched stale entries.
 
 This decision supersedes
-[ADR-0109](0109-coordinate-safe-lunapack-cache-cleanup.md) for cache-location
+[ADR-0110](0110-coordinate-safe-lunapack-cache-cleanup.md) for cache-location
 ownership. The bounded lease and cleanup rules in that record still govern the
 new and legacy roots.
 

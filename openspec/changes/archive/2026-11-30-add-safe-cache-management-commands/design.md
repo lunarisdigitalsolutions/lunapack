@@ -228,7 +228,7 @@ enough to review in text.
 
 ### Record accepted safety policy in maintainers' documentation
 
-ADR-0109 records the lease and catalog policy. ADR-0110 supersedes its storage
+ADR-0110 records the lease and catalog policy. ADR-0111 supersedes its storage
 location portion and records the user-profile migration policy:
 
 - Luna only manages catalogued cache entries;

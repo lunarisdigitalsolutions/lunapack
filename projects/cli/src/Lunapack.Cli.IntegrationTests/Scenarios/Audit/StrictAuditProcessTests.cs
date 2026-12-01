@@ -4,6 +4,136 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.Audit;
 public sealed class StrictAuditProcessTests
 {
     [Test]
+    public async Task StrictAudit_WhenPolicyBlocksInstalledSource_ReturnsViolationCode()
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        AppendPolicy(
+            workspace.Path,
+            """
+            version: 1
+            enforcement: block
+            sources:
+              deny:
+                - type: local
+                  path: catalog
+            """
+        );
+
+        var result = await CliProcess.InvokeAsync(workspace.Path, "audit", "--strict");
+
+        await Assert.That(result.ExitCode).IsEqualTo(2);
+        await Assert.That(result.StandardOutput).Contains("Project policy blocked [source-denied]");
+        await Assert.That(result.StandardOutput).Contains("local:catalog");
+    }
+
+    [Test]
+    public async Task StrictAudit_WhenPolicyReportsOnly_PreservesCleanExit()
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        AppendPolicy(
+            workspace.Path,
+            """
+            version: 1
+            sources:
+              deny:
+                - type: local
+                  path: catalog
+            """
+        );
+
+        var result = await CliProcess.InvokeAsync(workspace.Path, "audit", "--strict");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert
+            .That(result.StandardOutput)
+            .Contains("Project policy reported [source-denied]");
+    }
+
+    [Test]
+    public async Task StrictAudit_WhenBlockingFindingIsWaived_PreservesCleanExit()
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        AppendPolicy(
+            workspace.Path,
+            """
+            version: 1
+            enforcement: block
+            sources:
+              deny:
+                - type: local
+                  path: catalog
+            waivers:
+              - rule: source-denied
+                subject: local:catalog
+                reason: Catalog migration
+                expiresOn: 2099-01-01
+            """
+        );
+
+        var result = await CliProcess.InvokeAsync(workspace.Path, "audit", "--strict");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0);
+        await Assert.That(result.StandardOutput).Contains("Project policy waived [source-denied]");
+    }
+
+    [Test]
+    public async Task StrictAudit_WhenFailFastAndPolicyBlocked_ReportsCompletePolicyBeforeScan()
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        AppendPolicy(
+            workspace.Path,
+            """
+            version: 1
+            enforcement: block
+            sources:
+              deny:
+                - type: local
+                  path: catalog
+                - type: local
+                  path: link-source
+            """
+        );
+        File.WriteAllText(Path.Combine(workspace.Path, "pack.txt"), "modified");
+        File.WriteAllText(Path.Combine(workspace.Path, "linked", "link.txt"), "modified");
+
+        var result = await CliProcess.InvokeAsync(
+            workspace.Path,
+            "audit",
+            "--strict",
+            "--fail-fast"
+        );
+
+        await Assert.That(result.ExitCode).IsEqualTo(2);
+        await Assert.That(result.StandardOutput).Contains("local:catalog");
+        await Assert.That(result.StandardOutput).Contains("local:link-source");
+        await Assert.That(result.StandardOutput).Contains("pack.txt").And.Contains("modified");
+        await Assert.That(result.StandardOutput).DoesNotContain("linked/link.txt");
+    }
+
+    [Test]
+    public async Task StrictAudit_WhenPolicyInvalid_ReturnsOperationError()
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        AppendPolicy(
+            workspace.Path,
+            """
+            version: 1
+            waivers:
+              - rule: source-denied
+                subject: catalog
+                reason: Missing canonical subject
+                expiresOn: 2099-01-01
+            """
+        );
+
+        var result = await CliProcess.InvokeAsync(workspace.Path, "audit", "--strict");
+
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(result.StandardOutput).Contains("Invalid lunapack.yml");
+        await Assert.That(result.StandardOutput).Contains("waivers");
+    }
+
+    [Test]
     public async Task StrictAudit_WhenEveryManagedTargetMatches_ReturnsSuccess()
     {
         using var workspace = await CreateWorkspaceAsync();
@@ -203,5 +333,20 @@ public sealed class StrictAuditProcessTests
                 $"Unable to {operation}: {result.StandardOutput}{result.StandardError}"
             );
         }
+    }
+
+    private static void AppendPolicy(string projectDirectory, string policyBody)
+    {
+        var indented = string.Join(
+            "\n",
+            policyBody
+                .ReplaceLineEndings("\n")
+                .Split('\n')
+                .Select(line => line.Length == 0 ? string.Empty : $"  {line}")
+        );
+        File.AppendAllText(
+            Path.Combine(projectDirectory, "lunapack.yml"),
+            $"\npolicy:\n{indented}\n"
+        );
     }
 }

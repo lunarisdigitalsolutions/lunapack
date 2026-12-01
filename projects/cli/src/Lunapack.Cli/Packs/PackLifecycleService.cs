@@ -14,6 +14,7 @@ using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Git;
@@ -38,7 +39,8 @@ internal sealed class PackLifecycleService(
     ExternalSourceRequirementPlanner? configuredExternalSourceRequirementPlanner = null,
     ExternalSourceMaterializer? configuredExternalSourceMaterializer = null,
     ExternalSourceConsentCoordinator? configuredExternalSourceConsentCoordinator = null,
-    ConfiguredSourceIgnoreService? configuredSourceIgnoreService = null
+    ConfiguredSourceIgnoreService? configuredSourceIgnoreService = null,
+    ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
     private static readonly UTF8Encoding _utf8 = new(
@@ -50,6 +52,8 @@ internal sealed class PackLifecycleService(
         configuredGitPackMaterializer
         ?? new GitPackMaterializer(fileSystem, new GitProcessRunner(), console, transportPolicy);
     private readonly CliConsole _console = console;
+    private readonly ProjectPolicyEvaluator _policyEvaluator =
+        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
         configuredSourceIgnoreService;
     private readonly LifecycleHookPolicyStore _hookPolicyStore = configuredHookPolicyStore;
@@ -66,7 +70,11 @@ internal sealed class PackLifecycleService(
         configuredHookExecutor ?? new(fileSystem, console);
     private readonly ExternalSourceRequirementPlanner _externalSourceRequirementPlanner =
         configuredExternalSourceRequirementPlanner
-        ?? new(new GitRefResolver(new GitProcessRunner()), transportPolicy);
+        ?? new(
+            new GitRefResolver(new GitProcessRunner()),
+            transportPolicy,
+            configuredPolicyEvaluator ?? new ProjectPolicyEvaluator()
+        );
     private readonly ExternalSourceMaterializer _externalSourceMaterializer =
         configuredExternalSourceMaterializer
         ?? new(
@@ -926,6 +934,14 @@ internal sealed class PackLifecycleService(
             );
         }
 
+        var policy = EnforceProjectPolicy(state.Configuration, updateRequest.ScriptMode);
+        if (!policy.IsSuccess)
+        {
+            return ManifestOperationResult<IReadOnlyList<PackParameterPrompt>>.Failure(
+                policy.Error ?? "Project policy blocked update parameter planning."
+            );
+        }
+
         var nextConfiguration = state.Configuration with { Packs = [.. selectedRequestedRoots] };
         var graph = await graphResolver.ResolveAsync(
             projectDirectory,
@@ -962,6 +978,14 @@ internal sealed class PackLifecycleService(
             return ManifestOperationResult<
                 IReadOnlyDictionary<string, IReadOnlyList<string>>
             >.Failure(loadedState.Error ?? "Unable to load project state.");
+        }
+
+        var policy = EnforceProjectPolicy(state.Configuration, updateRequest.ScriptMode);
+        if (!policy.IsSuccess)
+        {
+            return ManifestOperationResult<
+                IReadOnlyDictionary<string, IReadOnlyList<string>>
+            >.Failure(policy.Error ?? "Project policy blocked update parameter prompting.");
         }
 
         var nextConfiguration = state.Configuration with { Packs = [.. selectedRequestedRoots] };
@@ -1107,6 +1131,14 @@ internal sealed class PackLifecycleService(
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
                 loadedState.Error ?? "An error occurred"
+            );
+        }
+
+        var policy = EnforceProjectPolicy(state.Configuration, installationRequest.ScriptMode);
+        if (!policy.IsSuccess)
+        {
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
+                policy.Error ?? "Project policy blocked installation planning."
             );
         }
 
@@ -1411,7 +1443,8 @@ internal sealed class PackLifecycleService(
     {
         var graphPreparation = await PrepareUpdateGraphAsync(
             projectDirectory,
-            selectedRequestedRoots
+            selectedRequestedRoots,
+            updateRequest.ScriptMode
         );
         if (graphPreparation.Value is not { } preparedGraph)
         {
@@ -1458,7 +1491,8 @@ internal sealed class PackLifecycleService(
         ManifestOperationResult<PreparedPackGraphMaterialization>
     > PrepareUpdateGraphAsync(
         string projectDirectory,
-        IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots
+        IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
+        ScriptExecutionMode scriptMode
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
@@ -1466,6 +1500,14 @@ internal sealed class PackLifecycleService(
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
                 loadedState.Error ?? "Unable to load project state."
+            );
+        }
+
+        var policy = EnforceProjectPolicy(state.Configuration, scriptMode);
+        if (!policy.IsSuccess)
+        {
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
+                policy.Error ?? "Project policy blocked update planning."
             );
         }
 
@@ -1596,17 +1638,69 @@ internal sealed class PackLifecycleService(
             parameters,
             ignoredSources: ignoredSources
         );
-        return requirements.Value is { } plan
-            ? previewSources
-                ? ExternalSourceConsentCoordinator.Preview(plan, configuration)
-                : await _externalSourceConsentCoordinator.ApproveAsync(
-                    plan,
-                    configuration,
-                    acceptSources
-                )
-            : ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
+        if (requirements.Value is not { } plan)
+        {
+            return ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
                 requirements.Error ?? "Unable to plan external sources."
             );
+        }
+
+        var externalPolicy = EnforceMissingExternalSourcePolicy(configuration, plan);
+        if (!externalPolicy.IsSuccess)
+        {
+            return ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
+                externalPolicy.Error ?? "Project policy blocked external source planning."
+            );
+        }
+
+        return previewSources
+            ? ExternalSourceConsentCoordinator.Preview(plan, configuration)
+            : await _externalSourceConsentCoordinator.ApproveAsync(
+                plan,
+                configuration,
+                acceptSources
+            );
+    }
+
+    private ManifestOperationResult<bool> EnforceProjectPolicy(
+        ProjectConfiguration configuration,
+        ScriptExecutionMode? scriptMode
+    )
+    {
+        var evaluation = _policyEvaluator.EvaluateConfiguration(configuration, scriptMode);
+        return evaluation.Value is { } policyEvaluation
+            ? ProjectPolicyReporter.Enforce(_console, policyEvaluation)
+            : ManifestOperationResult<bool>.Failure(
+                evaluation.Error ?? "Unable to evaluate project policy."
+            );
+    }
+
+    private ManifestOperationResult<bool> EnforceMissingExternalSourcePolicy(
+        ProjectConfiguration configuration,
+        ExternalSourceRequirementPlan plan
+    )
+    {
+        var evaluations = new List<ProjectPolicyEvaluation>();
+        foreach (var group in plan.Groups.Where(group => !group.IsExisting))
+        {
+            var evaluation = _policyEvaluator.EvaluateSource(
+                configuration,
+                group.Source,
+                $"external source {group.WorkspaceSourceName}",
+                group.Fingerprint.Ref
+            );
+            if (evaluation.Value is not { } policyEvaluation)
+            {
+                return ManifestOperationResult<bool>.Failure(
+                    evaluation.Error ?? "Unable to evaluate external source policy."
+                );
+            }
+
+            evaluations.Add(policyEvaluation);
+        }
+
+        var combined = ProjectPolicyEvaluation.Combine([.. evaluations]);
+        return ProjectPolicyReporter.Enforce(_console, combined);
     }
 
     public async Task<int> UninstallAsync(
@@ -1622,6 +1716,12 @@ internal sealed class PackLifecycleService(
         if (loadedState.Value is not { } state)
         {
             return _console.Fail(loadedState.Error ?? "Unable to load project state.");
+        }
+
+        var policy = EnforceProjectPolicy(state.Configuration, hookRequest.ScriptMode);
+        if (!policy.IsSuccess)
+        {
+            return _console.Fail(policy.Error);
         }
 
         var rootRequest = ValidateUninstallRequest(state, packReference);

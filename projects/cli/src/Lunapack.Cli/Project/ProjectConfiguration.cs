@@ -1,4 +1,5 @@
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Policy;
 using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.Project;
@@ -10,6 +11,8 @@ internal sealed record ProjectConfiguration
     public List<RequestedPack> Packs { get; set; } = [];
 
     public CliPreferences? Preferences { get; set; }
+
+    public ProjectPolicy? Policy { get; set; }
 
     public Remapping? Remap { get; set; }
 

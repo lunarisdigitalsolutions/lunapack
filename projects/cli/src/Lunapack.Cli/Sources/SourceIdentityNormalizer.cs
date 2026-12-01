@@ -77,17 +77,99 @@ internal static partial class SourceIdentityNormalizer
         new()
         {
             Type = SourceFingerprint.LocalType,
-            Identity = ProjectPath.Normalize(canonicalPath).TrimEnd('/'),
+            Identity = TrimLocalPathEnd(ProjectPath.Normalize(canonicalPath)),
         };
+
+    public static ManifestOperationResult<SourceFingerprint> CreateLocalSource(string? path)
+    {
+        var normalized = NormalizeLocalSourcePath(path);
+        return normalized.Value is { } localPath
+            ? ManifestOperationResult<SourceFingerprint>.Success(CreateLocal(localPath))
+            : ManifestOperationResult<SourceFingerprint>.Failure(
+                normalized.Error ?? "Local source path is invalid."
+            );
+    }
+
+    public static ManifestOperationResult<string> NormalizeLocalSourcePath(string? path)
+    {
+        var normalized = ProjectPath.Normalize(path ?? string.Empty);
+        if (
+            normalized.Length == 0
+            || IsUncRepositoryPath(normalized)
+            || ProjectPath.ContainsUnsafePathCharacters(normalized)
+        )
+        {
+            return ManifestOperationResult<string>.Failure(
+                "Local source paths must be non-empty project-relative or canonical absolute paths."
+            );
+        }
+
+        var prefix = string.Empty;
+        var remaining = normalized;
+        if (remaining.StartsWith('/'))
+        {
+            prefix = "/";
+            remaining = remaining.TrimStart('/');
+        }
+        else if (
+            remaining.Length >= 3
+            && char.IsAsciiLetter(remaining[0])
+            && remaining[1] == ':'
+            && remaining[2] == '/'
+        )
+        {
+            prefix = remaining[..2];
+            remaining = remaining[2..].TrimStart('/');
+        }
+        else if (remaining.Length >= 2 && char.IsAsciiLetter(remaining[0]) && remaining[1] == ':')
+        {
+            return ManifestOperationResult<string>.Failure(
+                "Drive-relative local source paths are not supported."
+            );
+        }
+
+        var segments = new List<string>();
+        foreach (var segment in remaining.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(segment, ".", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (string.Equals(segment, "..", StringComparison.Ordinal))
+            {
+                if (segments.Count == 0)
+                {
+                    return ManifestOperationResult<string>.Failure(
+                        "Local source path traverses outside its root."
+                    );
+                }
+
+                segments.RemoveAt(segments.Count - 1);
+                continue;
+            }
+
+            segments.Add(segment);
+        }
+
+        var relative = segments.Count == 0 ? string.Empty : string.Join('/', segments);
+        var canonical = prefix switch
+        {
+            "/" => "/" + relative,
+            { Length: > 0 } => $"{prefix}/{relative}",
+            _ => relative,
+        };
+        return ManifestOperationResult<string>.Success(
+            string.IsNullOrEmpty(canonical) ? "." : TrimLocalPathEnd(canonical)
+        );
+    }
 
     public static ManifestOperationResult<SourceFingerprint> Create(
         ConfiguredSourceIdentity identity
     ) =>
         identity.Type switch
         {
-            SourceFingerprint.LocalType => ManifestOperationResult<SourceFingerprint>.Success(
-                CreateLocal(identity.Path ?? string.Empty)
-            ),
+            SourceFingerprint.LocalType => CreateLocalSource(identity.Path),
             SourceFingerprint.GitType => CreateGit(
                 identity.Url ?? string.Empty,
                 identity.Ref,
@@ -104,8 +186,7 @@ internal static partial class SourceIdentityNormalizer
     ) =>
         source switch
         {
-            ProjectConfiguration.LocalSource localSource =>
-                ManifestOperationResult<SourceFingerprint>.Success(CreateLocal(localSource.Path)),
+            ProjectConfiguration.LocalSource localSource => CreateLocalSource(localSource.Path),
             ProjectConfiguration.GitSource gitSource => CreateGit(
                 gitSource.Url,
                 gitSource.Ref,
@@ -149,6 +230,9 @@ internal static partial class SourceIdentityNormalizer
             (NormalizeOciOrigin(registryUrl.Uri), repositoryPath.Value)
         );
     }
+
+    public static ManifestOperationResult<string?> NormalizeOciRepositoryPath(string? path) =>
+        NormalizeOciPath(path);
 
     public static ManifestOperationResult<string> ValidateOciRepositoryComponent(
         string component
@@ -577,6 +661,12 @@ internal static partial class SourceIdentityNormalizer
     private static bool IsCaseInsensitiveForge(string host) =>
         string.Equals(host, "github.com", StringComparison.Ordinal)
         || host.EndsWith(".github.com", StringComparison.Ordinal);
+
+    private static string TrimLocalPathEnd(string path) =>
+        string.Equals(path, "/", StringComparison.Ordinal)
+        || path.Length == 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '/'
+            ? path
+            : path.TrimEnd('/');
 
     private static string TrimGitSuffix(string segment) =>
         segment.EndsWith(".git", StringComparison.OrdinalIgnoreCase) ? segment[..^4] : segment;

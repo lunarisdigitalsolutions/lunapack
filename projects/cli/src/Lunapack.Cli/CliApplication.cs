@@ -1104,6 +1104,7 @@ internal sealed class CliApplication(
             packCatalog,
             projectStateStore,
             packLifecycleService,
+            console,
             sourceIgnoreService
         );
         return new LifecycleServices(
@@ -1113,6 +1114,7 @@ internal sealed class CliApplication(
                 packCatalog,
                 packLifecycleService,
                 projectStateStore,
+                console,
                 new ConsoleSourceSwitchConfirmer(console),
                 sourceIgnoreService
             ),
