@@ -145,12 +145,14 @@ public sealed class CacheInventoryServiceTests
     public async Task Inspect_WhenMetadataTemporaryFileExists_UsesFinalFileLease()
     {
         var fileSystem = new FileSystem();
-        var root = Path.Combine(
+        var requestedRoot = Path.Combine(
             Path.GetTempPath(),
             "lunapack-metadata-inventory-tests",
             Guid.NewGuid().ToString("N")
         );
-        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(requestedRoot);
+        var validatedRoot = CachePathGuard.ValidateRoot(fileSystem, requestedRoot);
+        var root = validatedRoot.Value ?? throw new InvalidOperationException(validatedRoot.Error);
         var finalPath = Path.Combine(
             root,
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.json"
