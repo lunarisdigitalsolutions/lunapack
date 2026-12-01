@@ -11,7 +11,7 @@ public sealed class CacheInventoryServiceTests
     {
         var now = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
         var fileSystem = new MockFileSystem();
-        var root = @"C:\temp\lunapack\operations";
+        var root = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "lunapack", "operations");
         var entryPath = fileSystem.Path.Combine(root, "0123456789abcdef0123456789abcdef");
         var firstPath = fileSystem.Path.Combine(entryPath, "first.bin");
         var secondPath = fileSystem.Path.Combine(entryPath, "nested", "second.bin");
@@ -40,7 +40,7 @@ public sealed class CacheInventoryServiceTests
     {
         var now = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
         var fileSystem = new MockFileSystem();
-        var root = @"C:\temp\lunapack\links";
+        var root = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "lunapack", "links");
         var entryPath = fileSystem.Path.Combine(root, "0123456789abcdef0123456789abcdef");
         var filePath = fileSystem.Path.Combine(entryPath, "content.bin");
         fileSystem.AddFile(filePath, new MockFileData([1]));
@@ -127,7 +127,7 @@ public sealed class CacheInventoryServiceTests
     public async Task Inspect_WhenRootIsMissing_ReportsAbsentWithoutCreatingIt()
     {
         var fileSystem = new MockFileSystem();
-        var root = @"C:\missing\cache";
+        var root = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "missing", "cache");
         var service = new CacheInventoryService(
             fileSystem,
             new FixedTimeProvider(DateTimeOffset.UtcNow)

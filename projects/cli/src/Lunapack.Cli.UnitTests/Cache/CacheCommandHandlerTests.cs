@@ -143,6 +143,7 @@ public sealed class CacheCommandHandlerTests
         var root = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "cache-command-root");
         var now = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
         var console = new SpectreTestConsole();
+        console.Profile.Width = 500;
         console.Profile.Capabilities.Interactive = interactive;
         var cliConsole = new CliConsole(console, CliLogLevel.Info);
         var location = new CacheLocation(CacheLocationKind.Operations, root);

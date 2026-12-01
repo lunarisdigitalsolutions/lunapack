@@ -162,9 +162,12 @@ public sealed class GitSourceTransportTests
     public async Task Cache_WhenSaved_StoresMetadataOutsideProjectDirectory()
     {
         var fileSystem = new MockFileSystem();
-        const string projectDirectory = @"C:\project";
+        var projectDirectory = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "project");
         fileSystem.Directory.CreateDirectory(projectDirectory);
-        var settingsStore = new UserSettingsStore(fileSystem, @"C:\profile");
+        var settingsStore = new UserSettingsStore(
+            fileSystem,
+            fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "profile")
+        );
         var cache = new GitSourceCache(fileSystem, settingsStore);
         var entry = new GitSourceCacheEntry
         {
@@ -193,9 +196,12 @@ public sealed class GitSourceTransportTests
     public async Task Cache_WhenLegacyProjectEntryExists_MigratesItToUserCache()
     {
         var fileSystem = new MockFileSystem();
-        const string projectDirectory = @"C:\project";
+        var projectDirectory = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "project");
         fileSystem.Directory.CreateDirectory(projectDirectory);
-        var settingsStore = new UserSettingsStore(fileSystem, @"C:\profile");
+        var settingsStore = new UserSettingsStore(
+            fileSystem,
+            fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "profile")
+        );
         var cache = new GitSourceCache(fileSystem, settingsStore);
         var source = CreateSource();
         var entry = new GitSourceCacheEntry
@@ -238,11 +244,14 @@ public sealed class GitSourceTransportTests
     public async Task Cache_WhenCurrentEntryIsInvalid_UsesValidLegacyReplacement()
     {
         var fileSystem = new MockFileSystem();
-        const string projectDirectory = @"C:\project";
+        var projectDirectory = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "project");
         fileSystem.Directory.CreateDirectory(projectDirectory);
         var cache = new GitSourceCache(
             fileSystem,
-            new UserSettingsStore(fileSystem, @"C:\profile")
+            new UserSettingsStore(
+                fileSystem,
+                fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "profile")
+            )
         );
         var source = CreateSource();
         var entry = new GitSourceCacheEntry

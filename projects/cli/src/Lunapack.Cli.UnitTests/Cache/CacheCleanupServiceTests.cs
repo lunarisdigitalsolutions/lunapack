@@ -76,7 +76,7 @@ public sealed class CacheCleanupServiceTests : IDisposable
         fileSystem.AddFile(unrelatedPath, "keep");
         var location = new CacheLocation(CacheLocationKind.Operations, root);
         var entry = InspectEntry(fileSystem, location, entryPath);
-        var service = CreateService(fileSystem);
+        var service = CreateService(fileSystem, new NoOpSnapshotSecurity());
 
         var result = service.Remove(new([entry], 0));
 
@@ -150,10 +150,16 @@ public sealed class CacheCleanupServiceTests : IDisposable
     }
 
     private static CacheCleanupService CreateService(IFileSystem fileSystem) =>
+        CreateService(fileSystem, new OperationSnapshotSecurity());
+
+    private static CacheCleanupService CreateService(
+        IFileSystem fileSystem,
+        IOperationSnapshotSecurity snapshotSecurity
+    ) =>
         new(
             fileSystem,
             new CacheInventoryService(fileSystem),
-            new CacheEntryRemover(fileSystem, new OperationSnapshotSecurity())
+            new CacheEntryRemover(fileSystem, snapshotSecurity)
         );
 
     private static CacheEntry InspectEntry(
@@ -194,5 +200,16 @@ public sealed class CacheCleanupServiceTests : IDisposable
             fileSystem.Directory.Delete(path, recursive: true);
             return ManifestOperationResult<bool>.Success(true);
         }
+    }
+
+    private sealed class NoOpSnapshotSecurity : IOperationSnapshotSecurity
+    {
+        public void MakeReadOnly(IFileSystem fileSystem, string root) { }
+
+        public void ApplyDirectory(string path) { }
+
+        public void ApplyFile(string path) { }
+
+        public void PrepareForDelete(IFileSystem fileSystem, string root) { }
     }
 }
