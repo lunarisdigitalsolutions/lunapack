@@ -175,7 +175,11 @@ arguments. Binding, condition, and rendering failures remain preflight errors.
 
 The planner supports copy, backup, skip, and merge actions. Shared targets
 require merge strategies for every owner. The lock document records final
-rendered bytes as SHA-256 digests.
+rendered bytes as SHA-256 digests. Managed-file strategy implementations own
+their update action, merge algorithm, adoption semantics, persisted section
+evidence, and uninstall behavior behind one explicit registry. Installation,
+validation, update, and lifecycle orchestration select a registered strategy
+instead of repeating the type and method matrix.
 
 After pack-specific resolution, pack graphs adapt to managed roots. Links emit
 managed roots directly. Explicit owner kinds keep pack and link ownership
