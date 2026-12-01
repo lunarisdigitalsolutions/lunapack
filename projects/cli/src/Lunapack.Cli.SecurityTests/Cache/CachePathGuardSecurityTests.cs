@@ -84,7 +84,9 @@ public sealed class CachePathGuardSecurityTests
     public async Task ResolveRoot_WhenRootHasAlias_UsesOnePhysicalLeaseIdentity()
     {
         var temporaryRoot = CreateTemporaryRoot();
-        var physicalRoot = Path.Combine(temporaryRoot, "physical-cache");
+        var physicalParent = Path.Combine(temporaryRoot, "physical");
+        var physicalRoot = Path.Combine(physicalParent, "cache");
+        var parentAlias = Path.Combine(temporaryRoot, "parent-alias");
         var aliasRoot = Path.Combine(temporaryRoot, "cache-alias");
         var entryName = "0123456789abcdef0123456789abcdef";
         Directory.CreateDirectory(Path.Combine(physicalRoot, entryName));
@@ -93,7 +95,11 @@ public sealed class CachePathGuardSecurityTests
         {
             try
             {
-                Directory.CreateSymbolicLink(aliasRoot, physicalRoot);
+                Directory.CreateSymbolicLink(parentAlias, physicalParent);
+                Directory.CreateSymbolicLink(
+                    aliasRoot,
+                    Path.Combine(parentAlias, Path.GetFileName(physicalRoot))
+                );
             }
             catch (Exception exception)
                 when (exception is IOException or UnauthorizedAccessException)

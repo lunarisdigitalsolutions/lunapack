@@ -65,33 +65,6 @@ internal sealed class UserProjectCacheRoot
             return fullPath;
         }
 
-        var root =
-            _fileSystem.Path.GetPathRoot(fullPath)
-            ?? throw new IOException("Project directory has no filesystem root.");
-        var current = root;
-        var relative = _fileSystem.Path.GetRelativePath(root, fullPath);
-        foreach (
-            var segment in relative.Split(
-                _fileSystem.Path.DirectorySeparatorChar,
-                StringSplitOptions.RemoveEmptyEntries
-            )
-        )
-        {
-            current = _fileSystem.Path.Combine(current, segment);
-            if (
-                !_fileSystem.Directory.Exists(current)
-                || !_fileSystem.File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint)
-            )
-            {
-                continue;
-            }
-
-            var target =
-                Directory.ResolveLinkTarget(current, returnFinalTarget: true)
-                ?? throw new IOException($"Unable to resolve project directory link '{current}'.");
-            current = target.FullName;
-        }
-
-        return _fileSystem.Path.GetFullPath(current);
+        return CanonicalProjectPath.ResolveLinks(_fileSystem, fullPath);
     }
 }

@@ -9,6 +9,7 @@ internal static class CanonicalProjectPath
 {
     private const uint CreateFileOpenExisting = 3;
     private const uint CreateFileFlagBackupSemantics = 0x02000000;
+    private const int MaximumLinkResolutionPasses = 64;
 
     public static ManifestOperationResult<string> Resolve(
         IFileSystem fileSystem,
@@ -49,7 +50,42 @@ internal static class CanonicalProjectPath
         }
     }
 
-    private static string ResolveLinks(IFileSystem fileSystem, string fullPath)
+    internal static string ResolveLinks(IFileSystem fileSystem, string fullPath)
+    {
+        var pathComparer =
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparer.OrdinalIgnoreCase
+                : StringComparer.Ordinal;
+        var visitedPaths = new HashSet<string>(pathComparer);
+        var currentPath = fileSystem.Path.GetFullPath(fullPath);
+        for (var pass = 0; pass < MaximumLinkResolutionPasses; pass++)
+        {
+            var currentIdentity = fileSystem.Path.TrimEndingDirectorySeparator(currentPath);
+            if (!visitedPaths.Add(currentIdentity))
+            {
+                throw new IOException($"Directory links for '{fullPath}' form a cycle.");
+            }
+
+            var resolvedPath = ResolveLinkPass(fileSystem, currentPath);
+            if (
+                pathComparer.Equals(
+                    currentIdentity,
+                    fileSystem.Path.TrimEndingDirectorySeparator(resolvedPath)
+                )
+            )
+            {
+                return resolvedPath;
+            }
+
+            currentPath = resolvedPath;
+        }
+
+        throw new IOException(
+            $"Directory links for '{fullPath}' exceed the safe resolution limit."
+        );
+    }
+
+    private static string ResolveLinkPass(IFileSystem fileSystem, string fullPath)
     {
         var root =
             fileSystem.Path.GetPathRoot(fullPath)

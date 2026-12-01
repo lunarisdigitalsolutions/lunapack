@@ -55,6 +55,38 @@ public sealed class UserProjectCacheRootTests : IDisposable
         await Assert.That(second).IsEqualTo(first);
     }
 
+    [Test]
+    public async Task Resolve_WhenProjectPathHasNestedAlias_UsesCanonicalProjectIdentity()
+    {
+        var physicalParent = Path.Combine(_root, "physical");
+        var project = Path.Combine(physicalParent, "project");
+        var parentAlias = Path.Combine(_root, "parent-alias");
+        var projectAlias = Path.Combine(_root, "project-alias");
+        Directory.CreateDirectory(project);
+        try
+        {
+            Directory.CreateSymbolicLink(parentAlias, physicalParent);
+            Directory.CreateSymbolicLink(
+                projectAlias,
+                Path.Combine(parentAlias, Path.GetFileName(project))
+            );
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Skip.Test($"Directory symbolic links are unavailable: {exception.Message}");
+        }
+
+        var resolver = new UserProjectCacheRoot(
+            new FileSystem(),
+            Path.Combine(_root, "profile", ".lunapack")
+        );
+
+        var physical = resolver.Resolve(project, "git-sources");
+        var aliased = resolver.Resolve(projectAlias, "git-sources");
+
+        await Assert.That(aliased).IsEqualTo(physical);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))
