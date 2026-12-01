@@ -7,24 +7,7 @@ namespace Lunapack.Cli.Cache;
 internal static class CacheLocationCatalog
 {
     public static CacheLocation ResolveTemporary(IFileSystem fileSystem, CacheLocationKind kind) =>
-        kind switch
-        {
-            CacheLocationKind.GitDiscovery => new(
-                kind,
-                LunapackTemporaryPaths.GetGitDiscoveryRoot(fileSystem)
-            ),
-            CacheLocationKind.Operations => new(
-                kind,
-                LunapackTemporaryPaths.GetOperationsRoot(fileSystem)
-            ),
-            CacheLocationKind.Links => new(kind, LunapackTemporaryPaths.GetLinksRoot(fileSystem)),
-            CacheLocationKind.Oci => new(kind, LunapackTemporaryPaths.GetOciRoot(fileSystem)),
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(kind),
-                kind,
-                "The cache location kind is not a temporary location."
-            ),
-        };
+        CacheLocationDefinitions.Default.Get(kind).ResolveTemporary(fileSystem);
 
     public static IReadOnlyList<CacheLocation> Resolve(
         IFileSystem fileSystem,
@@ -67,37 +50,19 @@ internal static class CacheLocationCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(coordinationRoot);
 
+        var context = new CacheLocationResolutionContext(
+            fileSystem,
+            gitLinkCacheRoot,
+            temporaryRoot,
+            projectGitCacheRoot,
+            legacyProjectGitCacheRoot,
+            settingsDirectory,
+            coordinationRoot
+        );
         return
         [
-            new(CacheLocationKind.GitLinkContent, gitLinkCacheRoot),
-            new(
-                CacheLocationKind.ProjectGitMetadata,
-                projectGitCacheRoot,
-                coordinationRoot,
-                settingsDirectory
-            ),
-            new(
-                CacheLocationKind.LegacyProjectGitMetadata,
-                legacyProjectGitCacheRoot,
-                coordinationRoot,
-                settingsDirectory,
-                RejectRootAliases: true
-            ),
-            new(
-                CacheLocationKind.GitDiscovery,
-                LunapackTemporaryPaths.GetGitDiscoveryRoot(fileSystem, temporaryRoot)
-            ),
-            new(
-                CacheLocationKind.Operations,
-                LunapackTemporaryPaths.GetOperationsRoot(fileSystem, temporaryRoot)
-            ),
-            new(
-                CacheLocationKind.Links,
-                LunapackTemporaryPaths.GetLinksRoot(fileSystem, temporaryRoot)
-            ),
-            new(
-                CacheLocationKind.Oci,
-                LunapackTemporaryPaths.GetOciRoot(fileSystem, temporaryRoot)
+            .. CacheLocationDefinitions.Default.Definitions.Select(definition =>
+                definition.Resolve(context)
             ),
         ];
     }
