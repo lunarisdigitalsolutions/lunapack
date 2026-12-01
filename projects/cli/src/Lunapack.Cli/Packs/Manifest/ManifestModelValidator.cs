@@ -908,28 +908,13 @@ internal static partial class ManifestModelValidator
                 continue;
             }
 
-            switch (source)
+            if (source.Kind is ProjectSourceKind.Unknown)
             {
-                case ProjectConfiguration.LocalSource localSource:
-                    var isInvalidLocalSource =
-                        !string.Equals(localSource.Type, "local", StringComparison.Ordinal)
-                        || !IsRelativePath(localSource.Path);
-                    if (isInvalidLocalSource)
-                    {
-                        issues.Add("Local sources must have type 'local' and a relative path.");
-                    }
-
-                    break;
-                case ProjectConfiguration.GitSource gitSource:
-                    ValidateGitSource(gitSource, issues);
-                    break;
-                case ProjectConfiguration.OciSource ociSource:
-                    ValidateOciSource(ociSource, issues);
-                    break;
-                default:
-                    issues.Add("Project configuration contains an unsupported source type.");
-                    break;
+                issues.Add("Project configuration contains an unsupported source type.");
+                continue;
             }
+
+            ProjectSourceValidators.Default.Get(source).Validate(source, issues);
         }
 
         ValidateSourceFingerprintUniqueness(sources, issues);
@@ -1003,71 +988,15 @@ internal static partial class ManifestModelValidator
         List<string> issues
     )
     {
-        switch (selector.Type)
+        if (!ProjectSourceKindMap.TryParse(selector.Type, out var kind))
         {
-            case "local":
-                if (
-                    selector.Url is not null
-                    || selector.Path is { } && !IsSafeProjectRelativePath(selector.Path)
-                )
-                {
-                    issues.Add(
-                        $"Project policy local {collection} selector must use an optional safe relative path."
-                    );
-                }
-
-                break;
-            case "git":
-                var invalidRepository =
-                    selector.Url is not null
-                    && !SourceIdentityNormalizer.NormalizeRepository(selector.Url).IsSuccess;
-                var invalidPath =
-                    selector.Path is not null && !IsSafeProjectRelativePath(selector.Path);
-                if (invalidRepository || invalidPath)
-                {
-                    issues.Add(
-                        $"Project policy Git {collection} selector must use a valid optional repository and path."
-                    );
-                }
-
-                break;
-            case "oci":
-                ValidatePolicyOciSelector(selector, collection, issues);
-                break;
-            default:
-                issues.Add($"Project policy source {collection} selector has an unsupported type.");
-                break;
-        }
-    }
-
-    private static void ValidatePolicyOciSelector(
-        ProjectPolicy.SourceSelector selector,
-        string collection,
-        List<string> issues
-    )
-    {
-        var hasInvalidPath = false;
-        if (selector.Path is { } selectorPath)
-        {
-            var slashPath = ProjectPath.Normalize(selectorPath);
-            var normalizedPath = SourceIdentityNormalizer.NormalizeOciRepositoryPath(selectorPath);
-            hasInvalidPath =
-                !normalizedPath.IsSuccess
-                || normalizedPath.Value is null
-                || !string.Equals(normalizedPath.Value, slashPath, StringComparison.Ordinal);
+            issues.Add($"Project policy source {collection} selector has an unsupported type.");
+            return;
         }
 
-        var hasInvalidUrl =
-            selector.Url is not null
-            && !SourceIdentityNormalizer
-                .NormalizeOciLocation(selector.Url, selector.Path)
-                .IsSuccess;
-        if (hasInvalidPath || hasInvalidUrl)
-        {
-            issues.Add(
-                $"Project policy OCI {collection} selector must use a valid optional HTTPS registry and repository path."
-            );
-        }
+        ProjectSourceValidators
+            .Default.Get(kind)
+            .ValidatePolicySelector(selector, collection, issues);
     }
 
     private static void ValidatePolicyScriptModes(List<string>? allowedModes, List<string> issues)
@@ -1658,52 +1587,11 @@ internal static partial class ManifestModelValidator
     }
 
     private static bool IsValidSourceIdentity(ConfiguredSourceIdentity source) =>
-        source.Type switch
-        {
-            "local" => IsCanonicalAbsolutePath(source.Path)
-                && source.Url is null
-                && source.Ref is null,
-            "git" => !string.IsNullOrEmpty(source.Url)
-                && (source.Ref is null || GitRefSafety.IsSafe(source.Ref))
-                && (source.Path is null || IsSafeProjectRelativePath(source.Path)),
-            "oci" => IsValidOciSourceIdentity(source),
-            _ => false,
-        };
+        ProjectSourceKindMap.TryParse(source.Type, out var kind)
+        && ProjectSourceValidators.Default.Get(kind).IsValidIdentity(source);
 
-    private static bool IsValidOciSourceIdentity(ConfiguredSourceIdentity source)
-    {
-        if (source.Url is null || source.Ref is not null)
-        {
-            return false;
-        }
-
-        var normalized = SourceIdentityNormalizer.NormalizeOciLocation(source.Url, source.Path);
-        return normalized.Value is { } location
-            && string.Equals(location.Url, source.Url, StringComparison.Ordinal)
-            && string.Equals(location.Path, source.Path, StringComparison.Ordinal);
-    }
-
-    private static bool IsCanonicalAbsolutePath(string? value)
-    {
-        if (string.IsNullOrEmpty(value) || !Path.IsPathFullyQualified(value))
-        {
-            return false;
-        }
-
-        try
-        {
-            var canonicalPath = ProjectPath.Normalize(
-                Path.TrimEndingDirectorySeparator(Path.GetFullPath(value))
-            );
-            var suppliedPath = ProjectPath.Normalize(Path.TrimEndingDirectorySeparator(value));
-            return string.Equals(canonicalPath, suppliedPath, StringComparison.Ordinal);
-        }
-        catch (Exception exception)
-            when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
-    }
+    private static bool IsCanonicalAbsolutePath(string? value) =>
+        ProjectSourcePathRules.IsCanonicalAbsolutePath(value);
 
     public static IReadOnlyList<string> Validate(ProjectManifest manifest)
     {
@@ -1751,50 +1639,6 @@ internal static partial class ManifestModelValidator
         }
 
         return issues;
-    }
-
-    private static void ValidateGitSource(
-        ProjectConfiguration.GitSource source,
-        List<string> issues
-    )
-    {
-        var repository = SourceIdentityNormalizer.NormalizeRepository(source.Url);
-        var isInvalidGitSource =
-            !string.Equals(source.Type, "git", StringComparison.Ordinal)
-            || string.IsNullOrEmpty(source.Url)
-            || (source.Ref is not null && !GitRefSafety.IsSafe(source.Ref))
-            || (source.Path is not null && !IsSafeProjectRelativePath(source.Path))
-            || source.TimeoutSeconds is < 1 or > 300;
-        if (isInvalidGitSource)
-        {
-            issues.Add("Git sources must define a URL and valid optional ref, path, and timeout.");
-        }
-
-        if (!repository.IsSuccess)
-        {
-            issues.Add($"Git source '{source.Name}' URL is invalid.");
-        }
-    }
-
-    private static void ValidateOciSource(
-        ProjectConfiguration.OciSource source,
-        List<string> issues
-    )
-    {
-        var location = SourceIdentityNormalizer.NormalizeOciLocation(source.Url, source.Path);
-        var hasInvalidSource =
-            !string.Equals(source.Type, "oci", StringComparison.Ordinal)
-            || !location.IsSuccess
-            || (
-                source.Username is { } username
-                && (string.IsNullOrWhiteSpace(username) || username.Any(char.IsControl))
-            );
-        if (hasInvalidSource)
-        {
-            issues.Add(
-                $"OCI source '{source.Name}' must define an HTTPS registry URL and valid optional repository path and username."
-            );
-        }
     }
 
     private static void ValidateRequestedPacks(
@@ -2360,30 +2204,10 @@ internal static partial class ManifestModelValidator
     }
 
     private static bool IsRelativePath(string? value) =>
-        !string.IsNullOrEmpty(value)
-        && !IsAbsolutePath(value)
-        && !ProjectPath.ContainsUnsafePathCharacters(value);
+        ProjectSourcePathRules.IsRelativePath(value);
 
-    private static bool IsSafeProjectRelativePath(string? value)
-    {
-        if (
-            string.IsNullOrEmpty(value)
-            || IsAbsolutePath(value)
-            || ProjectPath.ContainsUnsafePathCharacters(value)
-        )
-        {
-            return false;
-        }
-
-        return !value
-            .Split(['/', '\\'], StringSplitOptions.None)
-            .Contains("..", StringComparer.Ordinal);
-    }
-
-    private static bool IsAbsolutePath(string value) =>
-        value.StartsWith('/')
-        || value.StartsWith('\\')
-        || (value.Length >= 2 && char.IsAsciiLetter(value[0]) && value[1] == ':');
+    private static bool IsSafeProjectRelativePath(string? value) =>
+        ProjectSourcePathRules.IsSafeProjectRelativePath(value);
 
     private static bool IsGitCommit(string? value) =>
         value is not null && GitCommitRegex().IsMatch(value);
