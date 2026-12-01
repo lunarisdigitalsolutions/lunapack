@@ -5,6 +5,10 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 ## Unreleased
 
+Update this section before creating a release tag.
+
+## Version 1.8.0 - 2026-12-01
+
 ### Added
 
 - `luna cache info`, `luna cache clean`, and `luna cache prune --days <N>` now
