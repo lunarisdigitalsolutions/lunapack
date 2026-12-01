@@ -378,6 +378,10 @@ public sealed class UserSettingsStoreTests
         var key = store.GetProjectKey(alias);
 
         await Assert.That(key.IsSuccess).IsTrue();
-        await Assert.That(key.RequireValue()).IsEqualTo(ProjectPath.Normalize(projectDirectory));
+        await Assert
+            .That(key.RequireValue())
+            .IsEqualTo(
+                CanonicalProjectPath.Resolve(new FileSystem(), projectDirectory).RequireValue()
+            );
     }
 }
