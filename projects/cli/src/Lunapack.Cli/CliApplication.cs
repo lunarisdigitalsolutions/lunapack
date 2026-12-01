@@ -1139,6 +1139,12 @@ internal sealed class CliApplication(
         GitRefResolver gitRefResolver
     )
     {
+        var sourceConfigurationService = new SourceConfigurationService(
+            projectStateStore,
+            nextStepAdvisor,
+            nextStepRenderer,
+            console
+        );
         rootCommand.Add(
             new ProjectInitializationCommandHandler(
                 fileSystem,
@@ -1150,15 +1156,34 @@ internal sealed class CliApplication(
             ).CreateCommand(projectDirectory, workspaceOption)
         );
         rootCommand.Add(
-            new LocalSourceCommandHandler(
+            new SourceCommandHandler(
                 fileSystem,
                 projectStateStore,
                 workspaceDirectoryResolver,
                 nextStepAdvisor,
                 nextStepRenderer,
                 console,
-                transportPolicy,
-                gitRefResolver,
+                [
+                    new LocalSourceAddCommandProvider(
+                        fileSystem,
+                        workspaceDirectoryResolver,
+                        sourceConfigurationService,
+                        console
+                    ),
+                    new GitSourceAddCommandProvider(
+                        fileSystem,
+                        workspaceDirectoryResolver,
+                        sourceConfigurationService,
+                        console,
+                        transportPolicy,
+                        gitRefResolver
+                    ),
+                    new OciSourceAddCommandProvider(
+                        workspaceDirectoryResolver,
+                        sourceConfigurationService,
+                        console
+                    ),
+                ],
                 completionProvider,
                 userSettingsStore
             ).CreateCommand(projectDirectory, workspaceOption)
