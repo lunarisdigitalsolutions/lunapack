@@ -557,23 +557,7 @@ internal static partial class ManifestModelValidator
     {
         if (
             strategy is null
-            || (strategy.Type, strategy.Method)
-                is not (
-
-                    ("copy", "overwrite")
-                    or
-                    ("copy", "fail-if-exists")
-                    or
-                    ("copy", "skip-if-exists")
-                    or
-                    ("copy", "backup-and-overwrite")
-                    or
-                    ("merge", "lines")
-                    or
-                    ("merge", "section")
-                    or
-                    ("merge", "json")
-                )
+            || !ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out _)
         )
         {
             issues.Add("Managed file strategy has an invalid type and method combination.");

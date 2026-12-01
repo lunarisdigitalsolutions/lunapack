@@ -3392,19 +3392,22 @@ internal sealed class PackLifecycleService(
         return removals;
     }
 
-    private static ManagedFileRemovalKind? GetRemovalKind(
-        ProjectLockFile.ManagedFile managedFile
-    ) =>
-        managedFile.Strategy switch
-        {
-            { Type: "merge", Method: "section" } => ManagedFileRemovalKind.RemoveSection,
-            { Type: "merge" } => null,
-            _ => ManagedFileRemovalKind.Delete,
-        };
+    private static ManagedFileRemovalKind? GetRemovalKind(ProjectLockFile.ManagedFile managedFile)
+    {
+        return
+            managedFile.Strategy is { } strategy
+            && ManagedFileStrategies.Default.TryGet(
+                strategy.Type,
+                strategy.Method,
+                out var registered
+            )
+            ? registered.RemovalKind
+            : ManagedFileRemovalKind.Delete;
+    }
 
     private static bool IsSectionMerge(PackManifest.PackManagedFileStrategy strategy) =>
-        string.Equals(strategy.Type, "merge", StringComparison.Ordinal)
-        && string.Equals(strategy.Method, "section", StringComparison.Ordinal);
+        ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out var registered)
+        && registered.StoresSectionEvidence;
 
     private static ManifestOperationResult<byte[]> RemoveSection(
         byte[] targetContents,
@@ -3708,10 +3711,4 @@ internal sealed class PackLifecycleService(
         ProjectLockFile.ManagedFile ManagedFile,
         ManagedFileRemovalKind Kind
     );
-
-    private enum ManagedFileRemovalKind
-    {
-        Delete,
-        RemoveSection,
-    }
 }

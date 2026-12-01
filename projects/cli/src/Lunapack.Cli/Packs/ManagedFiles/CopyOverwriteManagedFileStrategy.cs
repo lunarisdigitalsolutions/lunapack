@@ -1,0 +1,27 @@
+using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Project;
+
+namespace Lunapack.Cli.Packs.ManagedFiles;
+
+internal sealed class CopyOverwriteManagedFileStrategy : IManagedFileStrategy
+{
+    public string Method => "overwrite";
+
+    public bool IsMerge => false;
+
+    public bool StoresSectionEvidence => false;
+
+    public ManagedFileRemovalKind? RemovalKind => ManagedFileRemovalKind.Delete;
+
+    public string Type => "copy";
+
+    public ManifestOperationResult<PlannedPackUpdateAction> CreateUpdateAction(
+        PlannedManagedFile managedFile,
+        ProjectLockFile.ManagedFile? previousManagedFile,
+        byte[] targetContents,
+        Func<string, string> createBackupPath
+    ) =>
+        ManifestOperationResult<PlannedPackUpdateAction>.Success(
+            new CopyManagedFileUpdateAction(managedFile, previousManagedFile)
+        );
+}
