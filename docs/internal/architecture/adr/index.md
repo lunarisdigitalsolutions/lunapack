@@ -116,7 +116,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0110](0110-coordinate-safe-lunapack-cache-cleanup.md)                      | Superseded by ADR-0111.                                                                 |
 | [ADR-0111](0111-store-project-git-cache-in-user-profile.md)                     | Store project Git catalog metadata in canonical user-profile namespaces.                |
 | [ADR-0112](0112-isolate-cli-pr-label-reruns.md)                                 | Isolate macOS and Windows CLI reruns to their matching pull request labels.             |
-| [ADR-0113](0113-explicit-aot-provider-registration.md)                          | Register narrow CLI variant providers explicitly for Native AOT.                       |
+| [ADR-0113](0113-explicit-aot-provider-registration.md)                          | Register narrow CLI variant providers explicitly for Native AOT.                        |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md
