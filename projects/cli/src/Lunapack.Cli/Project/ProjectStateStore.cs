@@ -1009,34 +1009,9 @@ internal sealed class ProjectStateStore(
     private static ProjectConfiguration.Source NormalizeSource(
         ProjectConfiguration.Source source
     ) =>
-        source switch
-        {
-            ProjectConfiguration.GitSource gitSource => gitSource with
-            {
-                Path = ProjectPath.NormalizeOptional(gitSource.Path),
-            },
-            ProjectConfiguration.LocalSource localSource => localSource with
-            {
-                Path = ProjectPath.Normalize(localSource.Path),
-            },
-            ProjectConfiguration.OciSource ociSource => NormalizeOciSource(ociSource),
-            _ => source,
-        };
-
-    private static ProjectConfiguration.OciSource NormalizeOciSource(
-        ProjectConfiguration.OciSource source
-    )
-    {
-        var location = SourceIdentityNormalizer.NormalizeOciLocation(source.Url, source.Path);
-        return location.Value is { } normalized
-            ? source with
-            {
-                Url = normalized.Url,
-                Path = normalized.Path,
-                Username = source.Username?.Trim(),
-            }
-            : source;
-    }
+        source.Kind is ProjectSourceKind.Unknown
+            ? source
+            : ProjectSourceIdentityProviders.Default.Get(source).Normalize(source);
 
     private static ProjectLockFile.ResolvedPack NormalizeResolvedPack(
         ProjectLockFile.ResolvedPack pack

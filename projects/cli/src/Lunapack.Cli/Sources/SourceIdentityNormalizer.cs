@@ -166,37 +166,23 @@ internal static partial class SourceIdentityNormalizer
 
     public static ManifestOperationResult<SourceFingerprint> Create(
         ConfiguredSourceIdentity identity
-    ) =>
-        identity.Type switch
-        {
-            SourceFingerprint.LocalType => CreateLocalSource(identity.Path),
-            SourceFingerprint.GitType => CreateGit(
-                identity.Url ?? string.Empty,
-                identity.Ref,
-                identity.Path
-            ),
-            SourceFingerprint.OciType => CreateOci(identity.Url ?? string.Empty, identity.Path),
-            _ => ManifestOperationResult<SourceFingerprint>.Failure(
+    )
+    {
+        return ProjectSourceKindMap.TryParse(identity.Type, out var kind)
+            ? ProjectSourceIdentityProviders.Default.Get(kind).CreateFingerprint(identity)
+            : ManifestOperationResult<SourceFingerprint>.Failure(
                 "Unsupported configured source type."
-            ),
-        };
+            );
+    }
 
     public static ManifestOperationResult<SourceFingerprint> Create(
         ProjectConfiguration.Source source
     ) =>
-        source switch
-        {
-            ProjectConfiguration.LocalSource localSource => CreateLocalSource(localSource.Path),
-            ProjectConfiguration.GitSource gitSource => CreateGit(
-                gitSource.Url,
-                gitSource.Ref,
-                gitSource.Path
-            ),
-            ProjectConfiguration.OciSource ociSource => CreateOci(ociSource.Url, ociSource.Path),
-            _ => ManifestOperationResult<SourceFingerprint>.Failure(
+        source.Kind is ProjectSourceKind.Unknown
+            ? ManifestOperationResult<SourceFingerprint>.Failure(
                 "Unsupported configured source type."
-            ),
-        };
+            )
+            : ProjectSourceIdentityProviders.Default.Get(source).CreateFingerprint(source);
 
     public static ManifestOperationResult<(string Url, string? Path)> NormalizeOciLocation(
         string url,

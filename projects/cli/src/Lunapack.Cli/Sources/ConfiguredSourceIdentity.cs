@@ -16,17 +16,7 @@ internal sealed record ConfiguredSourceIdentity
     public string? Url { get; set; }
 
     public static ConfiguredSourceIdentity Create(ProjectConfiguration.Source source) =>
-        source switch
-        {
-            ProjectConfiguration.LocalSource localSource => CreateLocal(localSource.Path),
-            ProjectConfiguration.GitSource gitSource => CreateGit(
-                gitSource.Url,
-                gitSource.Ref,
-                gitSource.Path
-            ),
-            ProjectConfiguration.OciSource ociSource => CreateOci(ociSource.Url, ociSource.Path),
-            _ => throw new ArgumentException("Unsupported configured source type.", nameof(source)),
-        };
+        ProjectSourceIdentityProviders.Default.Get(source).CreateIdentity(source);
 
     public static ConfiguredSourceIdentity CreateLocal(string path) =>
         new() { Type = "local", Path = ProjectPath.Normalize(path) };
@@ -64,47 +54,17 @@ internal sealed record ConfiguredSourceIdentity
         IFileSystem fileSystem,
         string canonicalProjectDirectory,
         ProjectConfiguration.Source source
-    )
-    {
-        if (source is not ProjectConfiguration.LocalSource localSource)
-        {
-            return ManifestOperationResult<ConfiguredSourceIdentity>.Success(Create(source));
-        }
-
-        try
-        {
-            return ManifestOperationResult<ConfiguredSourceIdentity>.Success(
-                CreateLocal(
-                    fileSystem.Path.GetFullPath(localSource.Path, canonicalProjectDirectory)
-                )
-            );
-        }
-        catch (Exception exception)
-            when (exception is ArgumentException or IOException or NotSupportedException)
-        {
-            return ManifestOperationResult<ConfiguredSourceIdentity>.Failure(
-                $"Unable to identify local source '{localSource.Name}': {exception.Message}"
-            );
-        }
-    }
+    ) =>
+        ProjectSourceIdentityProviders
+            .Default.Get(source)
+            .CreateIdentityForIgnore(fileSystem, canonicalProjectDirectory, source);
 
     public static ManifestOperationResult<ConfiguredSourceIdentity> CreateForTrust(
         IFileSystem fileSystem,
         string projectDirectory,
         ProjectConfiguration.Source source
-    )
-    {
-        if (source is not ProjectConfiguration.LocalSource localSource)
-        {
-            return ManifestOperationResult<ConfiguredSourceIdentity>.Success(Create(source));
-        }
-
-        var sourceDirectory = fileSystem.Path.GetFullPath(localSource.Path, projectDirectory);
-        var canonicalPath = CanonicalProjectPath.Resolve(fileSystem, sourceDirectory);
-        return canonicalPath.Value is { } path
-            ? ManifestOperationResult<ConfiguredSourceIdentity>.Success(CreateLocal(path))
-            : ManifestOperationResult<ConfiguredSourceIdentity>.Failure(
-                canonicalPath.Error ?? $"Unable to resolve source '{source.Name}'."
-            );
-    }
+    ) =>
+        ProjectSourceIdentityProviders
+            .Default.Get(source)
+            .CreateIdentityForTrust(fileSystem, projectDirectory, source);
 }
