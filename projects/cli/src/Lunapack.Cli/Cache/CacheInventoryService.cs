@@ -162,10 +162,13 @@ internal sealed class CacheInventoryService
         try
         {
             var validatedLocation = location with { Root = root };
-            var inspection = InspectEntries(validatedLocation, observedAtUtc);
-            entries.AddRange(inspection.Entries);
-            unmanagedCount += inspection.UnmanagedCount;
-            errors.AddRange(inspection.Errors);
+            var (inspectedEntries, inspectedUnmanagedCount, inspectionErrors) = InspectEntries(
+                validatedLocation,
+                observedAtUtc
+            );
+            entries.AddRange(inspectedEntries);
+            unmanagedCount += inspectedUnmanagedCount;
+            errors.AddRange(inspectionErrors);
         }
         catch (Exception exception)
             when (exception

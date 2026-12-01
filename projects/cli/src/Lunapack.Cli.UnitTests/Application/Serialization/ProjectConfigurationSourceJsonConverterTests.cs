@@ -9,7 +9,7 @@ public sealed class ProjectConfigurationSourceJsonConverterTests
     [Test]
     public void Serialize_WhenSourceKindIsUnsupported_Throws()
     {
-        ProjectConfiguration.Source source = new ProjectConfiguration.Source { Name = "future" };
+        var source = new ProjectConfiguration.Source { Name = "future" };
 
         Assert.Throws<JsonException>(() =>
             JsonSerializer.Serialize(source, LunapackJsonSerializerOptions.Default)

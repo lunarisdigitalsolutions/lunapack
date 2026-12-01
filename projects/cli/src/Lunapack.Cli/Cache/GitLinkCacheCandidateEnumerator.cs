@@ -37,16 +37,9 @@ internal sealed class GitLinkCacheCandidateEnumerator : ICacheCandidateEnumerato
             AddCommitEntries(fileSystem, sourcePath, paths, ref unmanagedCount, errors);
         }
 
-        foreach (
-            var file in fileSystem.Directory.EnumerateFiles(
-                location.Root,
-                "*",
-                SearchOption.TopDirectoryOnly
-            )
-        )
-        {
-            unmanagedCount++;
-        }
+        unmanagedCount += fileSystem
+            .Directory.EnumerateFiles(location.Root, "*", SearchOption.TopDirectoryOnly)
+            .Count();
 
         return new(paths, unmanagedCount, errors);
     }
