@@ -31,6 +31,9 @@ internal sealed class GitProjectSourceIdentityProvider : IProjectSourceIdentityP
         return ConfiguredSourceIdentity.CreateGit(git.Url, git.Ref, git.Path);
     }
 
+    public string FormatFingerprint(SourceFingerprint fingerprint) =>
+        $"{fingerprint.Type}:{fingerprint.Identity}@{fingerprint.Ref}#{fingerprint.Path}";
+
     public ManifestOperationResult<ConfiguredSourceIdentity> CreateIdentityForIgnore(
         IFileSystem fileSystem,
         string canonicalProjectDirectory,
@@ -48,6 +51,12 @@ internal sealed class GitProjectSourceIdentityProvider : IProjectSourceIdentityP
         {
             Path = ProjectPath.NormalizeOptional(RequireGit(source).Path),
         };
+
+    public ManifestOperationResult<ConfiguredSourceIdentity> ResolveIdentityForTrust(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        ConfiguredSourceIdentity identity
+    ) => ManifestOperationResult<ConfiguredSourceIdentity>.Success(identity);
 
     private static ProjectConfiguration.GitSource RequireGit(ProjectConfiguration.Source source) =>
         source as ProjectConfiguration.GitSource

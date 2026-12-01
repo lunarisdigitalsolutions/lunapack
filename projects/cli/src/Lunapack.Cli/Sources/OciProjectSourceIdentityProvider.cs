@@ -25,6 +25,9 @@ internal sealed class OciProjectSourceIdentityProvider : IProjectSourceIdentityP
         return ConfiguredSourceIdentity.CreateOci(oci.Url, oci.Path);
     }
 
+    public string FormatFingerprint(SourceFingerprint fingerprint) =>
+        $"{fingerprint.Type}:{fingerprint.Identity}#{fingerprint.Path}";
+
     public ManifestOperationResult<ConfiguredSourceIdentity> CreateIdentityForIgnore(
         IFileSystem fileSystem,
         string canonicalProjectDirectory,
@@ -50,6 +53,12 @@ internal sealed class OciProjectSourceIdentityProvider : IProjectSourceIdentityP
             }
             : oci;
     }
+
+    public ManifestOperationResult<ConfiguredSourceIdentity> ResolveIdentityForTrust(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        ConfiguredSourceIdentity identity
+    ) => ManifestOperationResult<ConfiguredSourceIdentity>.Success(identity);
 
     private static ProjectConfiguration.OciSource RequireOci(ProjectConfiguration.Source source) =>
         source as ProjectConfiguration.OciSource

@@ -14,6 +14,8 @@ internal interface IProjectSourceIdentityProvider : IProjectSourceCapability
 
     ConfiguredSourceIdentity CreateIdentity(ProjectConfiguration.Source source);
 
+    string FormatFingerprint(SourceFingerprint fingerprint);
+
     ManifestOperationResult<ConfiguredSourceIdentity> CreateIdentityForIgnore(
         IFileSystem fileSystem,
         string canonicalProjectDirectory,
@@ -27,4 +29,10 @@ internal interface IProjectSourceIdentityProvider : IProjectSourceCapability
     );
 
     ProjectConfiguration.Source Normalize(ProjectConfiguration.Source source);
+
+    ManifestOperationResult<ConfiguredSourceIdentity> ResolveIdentityForTrust(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        ConfiguredSourceIdentity identity
+    );
 }

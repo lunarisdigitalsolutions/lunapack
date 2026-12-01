@@ -51,7 +51,6 @@ internal sealed class TrustPolicy(IFileSystem fileSystem)
         );
         var resolvedIdentity = CreateResolvedIdentityForTrust(
             projectDirectory,
-            sourceName,
             resolvedSourceIdentity
         );
         if (
@@ -94,16 +93,15 @@ internal sealed class TrustPolicy(IFileSystem fileSystem)
 
     private ManifestOperationResult<ConfiguredSourceIdentity> CreateResolvedIdentityForTrust(
         string projectDirectory,
-        string sourceName,
         ConfiguredSourceIdentity identity
-    ) =>
-        string.Equals(identity.Type, "local", StringComparison.Ordinal) && identity.Path is { } path
-            ? ConfiguredSourceIdentity.CreateForTrust(
-                fileSystem,
-                projectDirectory,
-                new ProjectConfiguration.LocalSource { Name = sourceName, Path = path }
-            )
+    )
+    {
+        return ProjectSourceKindMap.TryParse(identity.Type, out var kind)
+            ? ProjectSourceIdentityProviders
+                .Default.Get(kind)
+                .ResolveIdentityForTrust(fileSystem, projectDirectory, identity)
             : ManifestOperationResult<ConfiguredSourceIdentity>.Success(identity);
+    }
 
     private static bool IsTrustedBy(
         UserTrust trust,

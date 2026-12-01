@@ -26,6 +26,9 @@ internal sealed class LocalProjectSourceIdentityProvider : IProjectSourceIdentit
         return ConfiguredSourceIdentity.CreateLocal(local.Path);
     }
 
+    public string FormatFingerprint(SourceFingerprint fingerprint) =>
+        $"{fingerprint.Type}:{fingerprint.Identity}";
+
     public ManifestOperationResult<ConfiguredSourceIdentity> CreateIdentityForIgnore(
         IFileSystem fileSystem,
         string canonicalProjectDirectory,
@@ -73,6 +76,19 @@ internal sealed class LocalProjectSourceIdentityProvider : IProjectSourceIdentit
         {
             Path = ProjectPath.Normalize(RequireLocal(source).Path),
         };
+
+    public ManifestOperationResult<ConfiguredSourceIdentity> ResolveIdentityForTrust(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        ConfiguredSourceIdentity identity
+    ) =>
+        identity.Path is { } path
+            ? CreateIdentityForTrust(
+                fileSystem,
+                projectDirectory,
+                new ProjectConfiguration.LocalSource { Name = identity.Type, Path = path }
+            )
+            : ManifestOperationResult<ConfiguredSourceIdentity>.Success(identity);
 
     private static ProjectConfiguration.LocalSource RequireLocal(
         ProjectConfiguration.Source source
