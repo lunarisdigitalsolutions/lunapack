@@ -1,4 +1,4 @@
-using System.CommandLine;
+﻿using System.CommandLine;
 using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
@@ -37,6 +37,7 @@ internal sealed class PackAuthoringCommandHandler(
         validationService
     );
     private PackSourceAuthoringCommands SourceCommands => new(_context);
+    private PackManagedFileAuthoringCommands ManagedFileCommands => new(_context);
     private static readonly string[] _hooks =
     [
         "preInstall",
@@ -198,295 +199,24 @@ internal sealed class PackAuthoringCommandHandler(
 
     private Command CreateAddCommand(string projectDirectory, Option<string?> workspaceOption)
     {
-        return new Command("add", "Add pack content.")
+        var command = new Command("add", "Add pack content.")
         {
-            CreateManagedFileCommand("file", projectDirectory, workspaceOption),
-            CreateManagedFileCommand("directory", projectDirectory, workspaceOption),
-            CreateManagedFileCommand("glob", projectDirectory, workspaceOption),
             CreateHookCommand(projectDirectory, workspaceOption),
             SourceCommands.CreateAddCommand(projectDirectory, workspaceOption),
             CreateReferenceCommand("reference", projectDirectory, workspaceOption, false),
             CreateTagCommand("tag", projectDirectory, workspaceOption, false),
         };
-    }
-
-    private Command CreateManagedFileCommand(
-        string selectorKind,
-        string projectDirectory,
-        Option<string?> workspaceOption
-    )
-    {
-        var pathArgument = new Argument<string>("path") { Description = $"{selectorKind} path." };
-        var targetOption = new Option<string?>("--target", "-t")
-        {
-            Description = "Managed target path.",
-        };
-        var strategyOption = new Option<string?>("--strategy", "-s")
-        {
-            Description = "Strategy as <type>:<method>.",
-        };
-        var templateOption = new Option<bool>("--template")
-        {
-            Description = "Render with Scriban.",
-        };
-        var conditionOption = new Option<string?>("--condition", "-c")
-        {
-            Description = "Managed-file condition.",
-        };
-        var sourceOption = new Option<string?>("--source")
-        {
-            Description = "Pack-local source alias declared in this manifest.",
-        };
-        var excludeOption = new Option<string[]>("--exclude")
-        {
-            Description = "Exclusion pattern relative to the selector root.",
-            Arity = ArgumentArity.OneOrMore,
-            AllowMultipleArgumentsPerToken = false,
-        };
-        var flattenOption = new Option<bool>("--flatten")
-        {
-            Description = "Place every selected file directly under the target directory.",
-        };
-        var command = new Command(selectorKind, $"Add a managed {selectorKind}.")
-        {
-            pathArgument,
-            targetOption,
-            strategyOption,
-            templateOption,
-            conditionOption,
-            sourceOption,
-            excludeOption,
-            flattenOption,
-        };
-        command.SetAction(async parseResult =>
-            await AddManagedFileAsync(
-                ResolveWorkspace(parseResult, projectDirectory, workspaceOption),
-                new ManagedFileRequest(
-                    selectorKind,
-                    parseResult.GetValue(pathArgument),
-                    parseResult.GetValue(targetOption),
-                    parseResult.GetValue(strategyOption),
-                    parseResult.GetValue(templateOption),
-                    parseResult.GetValue(conditionOption),
-                    parseResult.GetValue(sourceOption),
-                    parseResult.GetValue(excludeOption) ?? [],
-                    parseResult.GetValue(flattenOption)
-                )
+        foreach (
+            var managedFileCommand in ManagedFileCommands.CreateAddCommands(
+                projectDirectory,
+                workspaceOption
             )
-        );
-        return command;
-    }
-
-    private sealed record ManagedFileRequest(
-        string SelectorKind,
-        string? RawPath,
-        string? RawTarget,
-        string? RawStrategy,
-        bool Template,
-        string? Condition,
-        string? SourceAlias,
-        IReadOnlyList<string> Exclusions,
-        bool Flatten
-    );
-
-    private async Task<int> AddManagedFileAsync(string workspace, ManagedFileRequest request)
-    {
-        var prepared = PrepareManagedSelector(workspace, request);
-        if (prepared.Value is not { } values)
-        {
-            return console.Fail(prepared.Error);
-        }
-
-        var result = await UpdateManifestAsync(
-            workspace,
-            manifest => AddManagedSelector(manifest, values)
-        );
-        if (
-            !result.IsSuccess
-            && request.SourceAlias is { } missingAlias
-            && result.Error?.Contains("is not declared", StringComparison.Ordinal) is true
         )
         {
-            var exitCode = console.Fail(result.Error);
-            RenderNextSteps(NextStepContext.UnknownPackSourceAlias, missingAlias);
-            return exitCode;
+            command.Subcommands.Add(managedFileCommand);
         }
 
-        return ReportMutation(result, $"Added {request.SelectorKind} '{values.Selector}'.");
-    }
-
-    private ManifestOperationResult<ManagedSelectorValues> PrepareManagedSelector(
-        string workspace,
-        ManagedFileRequest request
-    )
-    {
-        var selectorKind = request.SelectorKind;
-        var selector = NormalizeManagedSelector(workspace, request);
-        if (selector.Value is not { } normalizedSelector)
-        {
-            return ManifestOperationResult<ManagedSelectorValues>.Failure(
-                selector.Error ?? "Unable to normalize managed selector."
-            );
-        }
-
-        var targetValue =
-            request.RawTarget
-            ?? (
-                string.Equals(selectorKind, "glob", StringComparison.Ordinal)
-                    ? DeriveGlobTarget(normalizedSelector)
-                    : normalizedSelector
-            );
-        if (targetValue is null)
-        {
-            return ManifestOperationResult<ManagedSelectorValues>.Failure(
-                "Glob target cannot be inferred; provide '--target'."
-            );
-        }
-
-        var target = ProjectPath.NormalizeProjectRelativePath(fileSystem, workspace, targetValue);
-        var strategy = ParseStrategy(request.RawStrategy);
-        if (target.Value is not { } normalizedTarget || strategy.Value is not { } parsedStrategy)
-        {
-            return ManifestOperationResult<ManagedSelectorValues>.Failure(
-                target.Error ?? strategy.Error ?? "Unable to prepare managed selector."
-            );
-        }
-
-        var exclusions = NormalizeExclusions(request.Exclusions);
-        if (exclusions.Value is not { } normalizedExclusions)
-        {
-            return ManifestOperationResult<ManagedSelectorValues>.Failure(
-                exclusions.Error ?? "Unable to normalize exclusions."
-            );
-        }
-
-        return ManifestOperationResult<ManagedSelectorValues>.Success(
-            new ManagedSelectorValues(
-                selectorKind,
-                normalizedSelector,
-                normalizedTarget,
-                parsedStrategy,
-                request.Template,
-                request.Condition,
-                request.SourceAlias,
-                normalizedExclusions,
-                request.Flatten
-            )
-        );
-    }
-
-    private ManifestOperationResult<string> NormalizeManagedSelector(
-        string workspace,
-        ManagedFileRequest request
-    )
-    {
-        var selectorKind = request.SelectorKind;
-        if (request.RawPath is null)
-        {
-            return ManifestOperationResult<string>.Failure($"A {selectorKind} path is required.");
-        }
-
-        var fileSelectorCannotFlatten =
-            request.Flatten && string.Equals(selectorKind, "file", StringComparison.Ordinal);
-        if (fileSelectorCannotFlatten)
-        {
-            return ManifestOperationResult<string>.Failure(
-                "'--flatten' applies to directory and glob selectors only."
-            );
-        }
-
-        var fileSelectorCannotHaveExclusions =
-            request.Exclusions.Count > 0
-            && string.Equals(selectorKind, "file", StringComparison.Ordinal);
-        if (fileSelectorCannotHaveExclusions)
-        {
-            return ManifestOperationResult<string>.Failure(
-                "'--exclude' applies to directory and glob selectors only."
-            );
-        }
-
-        var selector = request.SourceAlias is null
-            ? NormalizeSelector(workspace, selectorKind, request.RawPath)
-            : NormalizeExternalSelector(selectorKind, request.RawPath);
-        if (selector.Value is not { } normalizedSelector)
-        {
-            return ManifestOperationResult<string>.Failure(
-                selector.Error ?? "Unable to normalize managed selector."
-            );
-        }
-
-        return ManifestOperationResult<string>.Success(normalizedSelector);
-    }
-
-    private static ManifestOperationResult<IReadOnlyList<string>> NormalizeExclusions(
-        IReadOnlyList<string> exclusions
-    )
-    {
-        var normalizedExclusions = new List<string>(exclusions.Count);
-        foreach (var exclusion in exclusions)
-        {
-            var normalized = ProjectPath.Normalize(exclusion);
-            var isInvalidExclusion =
-                normalized.Length == 0
-                || normalized.StartsWith('/')
-                || normalized.Split('/').Contains("..", StringComparer.Ordinal);
-            if (isInvalidExclusion)
-            {
-                return ManifestOperationResult<IReadOnlyList<string>>.Failure(
-                    $"Exclusion '{exclusion}' must be a non-empty relative pattern."
-                );
-            }
-
-            normalizedExclusions.Add(normalized);
-        }
-
-        return ManifestOperationResult<IReadOnlyList<string>>.Success(normalizedExclusions);
-    }
-
-    private sealed record ManagedSelectorValues(
-        string SelectorKind,
-        string Selector,
-        string Target,
-        PackManifest.PackManagedFileStrategy Strategy,
-        bool Template,
-        string? Condition,
-        string? SourceAlias,
-        IReadOnlyList<string> Exclusions,
-        bool Flatten
-    );
-
-    private static string? AddManagedSelector(PackManifest manifest, ManagedSelectorValues values)
-    {
-        if (values.SourceAlias is { } alias && !manifest.Sources.ContainsKey(alias))
-        {
-            return $"Pack source alias '{alias}' is not declared. Run 'luna pack add source git {alias} <repository-url> --ref <ref>' first.";
-        }
-
-        var selectorAlreadyExists = manifest.ManagedFiles.Any(file =>
-            string.Equals(GetSelector(file), values.Selector, StringComparison.Ordinal)
-            && string.Equals(
-                GetSelectorSourceAlias(file),
-                values.SourceAlias,
-                StringComparison.Ordinal
-            )
-        );
-        if (selectorAlreadyExists)
-        {
-            return $"Managed selector '{values.Selector}' already exists.";
-        }
-
-        var managedFile = new PackManifest.PackManagedFile
-        {
-            Target = values.Target,
-            Strategy = values.Strategy,
-            Template = values.Template,
-            Condition = values.Condition,
-            Exclude = [.. values.Exclusions],
-            Flatten = values.Flatten,
-        };
-        SetSelector(managedFile, values.SelectorKind, values.Selector, values.SourceAlias);
-        manifest.ManagedFiles.Add(managedFile);
-        return null;
+        return command;
     }
 
     private Command CreateHookCommand(string projectDirectory, Option<string?> workspaceOption) =>
@@ -1037,55 +767,7 @@ internal sealed class PackAuthoringCommandHandler(
 
     private Command CreateRemoveCommand(string projectDirectory, Option<string?> workspaceOption)
     {
-        var selectorArgument = new Argument<string?>("selector")
-        {
-            Arity = ArgumentArity.ZeroOrOne,
-        };
-        var command = new Command("rm", "Remove pack content.") { selectorArgument };
-        command.Aliases.Add("remove");
-        command.SetAction(async parseResult =>
-        {
-            var selector = parseResult.GetValue(selectorArgument);
-            if (string.IsNullOrEmpty(selector))
-            {
-                return console.Fail("A managed selector is required.");
-            }
-
-            var normalizedResult = NormalizeSelector(
-                ResolveWorkspace(parseResult, projectDirectory, workspaceOption),
-                "glob",
-                selector
-            );
-            if (normalizedResult.Value is not { } normalized)
-            {
-                return console.Fail(normalizedResult.Error);
-            }
-
-            var result = await UpdateManifestAsync(
-                ResolveWorkspace(parseResult, projectDirectory, workspaceOption),
-                manifest =>
-                {
-                    var matches = manifest
-                        .ManagedFiles.Select((file, index) => (File: file, Index: index))
-                        .Where(item =>
-                            string.Equals(
-                                GetSelector(item.File),
-                                normalized,
-                                StringComparison.Ordinal
-                            )
-                        )
-                        .ToArray();
-                    if (matches.Length != 1)
-                    {
-                        return $"Managed selector '{normalized}' must match exactly one entry.";
-                    }
-
-                    manifest.ManagedFiles.RemoveAt(matches[0].Index);
-                    return null;
-                }
-            );
-            return ReportMutation(result, $"Removed managed selector '{normalized}'.");
-        });
+        var command = ManagedFileCommands.CreateRemoveCommand(projectDirectory, workspaceOption);
         command.Add(SourceCommands.CreateRemoveCommand(projectDirectory, workspaceOption));
         command.Add(CreateRemoveHookCommand(projectDirectory, workspaceOption));
         command.Add(CreateRemoveNamedCommand("reference", projectDirectory, workspaceOption));
@@ -1316,67 +998,6 @@ internal sealed class PackAuthoringCommandHandler(
     ) =>
         workspaceDirectoryResolver.Resolve(projectDirectory, parseResult.GetValue(workspaceOption));
 
-    private ManifestOperationResult<string> NormalizeSelector(
-        string workspace,
-        string kind,
-        string value
-    )
-    {
-        if (!string.Equals(kind, "glob", StringComparison.Ordinal))
-        {
-            return ProjectPath.NormalizeProjectRelativePath(fileSystem, workspace, value);
-        }
-
-        var normalized = ProjectPath.Normalize(value);
-        var isInvalidGlob =
-            normalized.Length == 0
-            || normalized.StartsWith('/')
-            || (normalized.Length >= 2 && char.IsAsciiLetter(normalized[0]) && normalized[1] == ':')
-            || normalized.Split('/').Contains("..", StringComparer.Ordinal);
-        if (isInvalidGlob)
-        {
-            return ManifestOperationResult<string>.Failure(
-                "Glob must be a non-empty pattern relative to the pack directory."
-            );
-        }
-
-        return ManifestOperationResult<string>.Success(normalized);
-    }
-
-    private static string? DeriveGlobTarget(string glob)
-    {
-        var segments = glob.Split('/');
-        var fixedSegments = segments.TakeWhile(segment =>
-            !segment.Contains('*') && !segment.Contains('?') && !segment.Contains('[')
-        );
-        var target = string.Join('/', fixedSegments);
-        return target.Length == 0 ? null : target;
-    }
-
-    private static ManifestOperationResult<PackManifest.PackManagedFileStrategy> ParseStrategy(
-        string? value
-    )
-    {
-        if (value is null)
-        {
-            return ManifestOperationResult<PackManifest.PackManagedFileStrategy>.Success(
-                PackManifest.PackManagedFileStrategy.CopyOverwrite
-            );
-        }
-
-        var parts = value.Split(':', 2);
-        if (parts.Length != 2)
-        {
-            return ManifestOperationResult<PackManifest.PackManagedFileStrategy>.Failure(
-                "Strategy must use <type>:<method>."
-            );
-        }
-
-        return ManifestOperationResult<PackManifest.PackManagedFileStrategy>.Success(
-            new PackManifest.PackManagedFileStrategy { Type = parts[0], Method = parts[1] }
-        );
-    }
-
     private static ManifestOperationResult<Dictionary<string, object>> ParseBindings(
         IEnumerable<string> values
     )
@@ -1571,60 +1192,5 @@ internal sealed class PackAuthoringCommandHandler(
                 hooks.PreUninstall = declarations;
                 break;
         }
-    }
-
-    private static string? GetSelector(PackManifest.PackManagedFile file) =>
-        PackManagedFileSelector.Create(file).Value?.Value
-        ?? file.Path
-        ?? file.Source
-        ?? file.Directory
-        ?? file.Glob;
-
-    private static string? GetSelectorSourceAlias(PackManifest.PackManagedFile file) =>
-        PackManagedFileSelector.Create(file).Value?.SourceAlias;
-
-    private static void SetSelector(
-        PackManifest.PackManagedFile file,
-        string kind,
-        string selector,
-        string? sourceAlias
-    )
-    {
-        file.Source = sourceAlias;
-        switch (kind)
-        {
-            case "file":
-                file.Path = selector;
-                break;
-            case "directory":
-                file.Directory = selector;
-                break;
-            case "glob":
-                file.Glob = selector;
-                break;
-        }
-    }
-
-    private static ManifestOperationResult<string> NormalizeExternalSelector(
-        string kind,
-        string value
-    )
-    {
-        var normalized = ProjectPath.Normalize(value);
-        var isInvalidExternalSelector =
-            normalized.Length == 0
-            || normalized.StartsWith('/')
-            || normalized.Split('/').Contains("..", StringComparer.Ordinal)
-            || (
-                normalized.Length >= 2 && char.IsAsciiLetter(normalized[0]) && normalized[1] == ':'
-            );
-        if (isInvalidExternalSelector)
-        {
-            return ManifestOperationResult<string>.Failure(
-                $"A {kind} selector must be a non-empty path relative to the external source root."
-            );
-        }
-
-        return ManifestOperationResult<string>.Success(normalized);
     }
 }
