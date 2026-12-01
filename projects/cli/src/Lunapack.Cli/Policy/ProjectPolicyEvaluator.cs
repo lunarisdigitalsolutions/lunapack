@@ -310,94 +310,12 @@ internal sealed class ProjectPolicyEvaluator(TimeProvider? timeProvider = null)
 
     private static ManifestOperationResult<NormalizedPolicySelector> NormalizeSelectorLocation(
         ProjectPolicy.SourceSelector selector
-    ) =>
-        selector.Type switch
-        {
-            "local" => NormalizeLocalSelector(selector),
-            "git" => NormalizeGitSelector(selector),
-            "oci" => NormalizeOciSelector(selector),
-            _ => ManifestOperationResult<NormalizedPolicySelector>.Failure(
+    )
+    {
+        return ProjectSourceKindMap.TryParse(selector.Type, out var kind)
+            ? ProjectSourcePolicyProviders.Default.Get(kind).NormalizeSelector(selector)
+            : ManifestOperationResult<NormalizedPolicySelector>.Failure(
                 $"Unsupported project policy source type '{selector.Type}'."
-            ),
-        };
-
-    private static ManifestOperationResult<NormalizedPolicySelector> NormalizeLocalSelector(
-        ProjectPolicy.SourceSelector selector
-    )
-    {
-        if (selector.Path is null)
-        {
-            return ManifestOperationResult<NormalizedPolicySelector>.Success(new(null, null));
-        }
-
-        var normalized = SourceIdentityNormalizer.NormalizeLocalSourcePath(selector.Path);
-        return normalized.Value is { } path
-            ? ManifestOperationResult<NormalizedPolicySelector>.Success(new(path, null))
-            : ManifestOperationResult<NormalizedPolicySelector>.Failure(
-                normalized.Error ?? "Unable to normalize project policy local source path."
-            );
-    }
-
-    private static ManifestOperationResult<NormalizedPolicySelector> NormalizeGitSelector(
-        ProjectPolicy.SourceSelector selector
-    )
-    {
-        string? repository = null;
-        if (selector.Url is not null)
-        {
-            var normalizedRepository = SourceIdentityNormalizer.NormalizeRepository(selector.Url);
-            if (normalizedRepository.Value is not { } location)
-            {
-                return ManifestOperationResult<NormalizedPolicySelector>.Failure(
-                    normalizedRepository.Error ?? "Unable to normalize project policy Git URL."
-                );
-            }
-
-            repository = location;
-        }
-
-        string? path = null;
-        if (selector.Path is not null)
-        {
-            var normalizedPath = SourceIdentityNormalizer.NormalizeBasePath(selector.Path);
-            if (normalizedPath.Value is not { } locationPath)
-            {
-                return ManifestOperationResult<NormalizedPolicySelector>.Failure(
-                    normalizedPath.Error ?? "Unable to normalize project policy Git path."
-                );
-            }
-
-            path = locationPath;
-        }
-
-        return ManifestOperationResult<NormalizedPolicySelector>.Success(
-            new NormalizedPolicySelector(repository, path)
-        );
-    }
-
-    private static ManifestOperationResult<NormalizedPolicySelector> NormalizeOciSelector(
-        ProjectPolicy.SourceSelector selector
-    )
-    {
-        if (selector.Url is { } url)
-        {
-            var location = SourceIdentityNormalizer.NormalizeOciLocation(url, selector.Path);
-            return location.Value is { } normalized
-                ? ManifestOperationResult<NormalizedPolicySelector>.Success(
-                    new NormalizedPolicySelector(normalized.Url, normalized.Path)
-                )
-                : ManifestOperationResult<NormalizedPolicySelector>.Failure(
-                    location.Error ?? "Unable to normalize project policy OCI location."
-                );
-        }
-
-        var normalizedPath = SourceIdentityNormalizer.NormalizeOciRepositoryPath(selector.Path);
-        return normalizedPath.Value is { } path
-            ? ManifestOperationResult<NormalizedPolicySelector>.Success(
-                new NormalizedPolicySelector(null, path)
-            )
-            : ManifestOperationResult<NormalizedPolicySelector>.Failure(
-                normalizedPath.Error ?? "Unable to normalize project policy OCI path."
             );
     }
 
@@ -499,6 +417,4 @@ internal sealed class ProjectPolicyEvaluator(TimeProvider? timeProvider = null)
         sources.Add(source);
         return ManifestOperationResult<bool>.Success(true);
     }
-
-    private sealed record NormalizedPolicySelector(string? Location, string? Path);
 }

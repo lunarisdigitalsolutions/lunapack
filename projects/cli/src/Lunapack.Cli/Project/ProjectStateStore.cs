@@ -901,42 +901,12 @@ internal sealed class ProjectStateStore(
         ProjectPolicy.SourceSelector selector
     )
     {
-        if (string.Equals(selector.Type, SourceFingerprint.LocalType, StringComparison.Ordinal))
-        {
-            var path = SourceIdentityNormalizer.NormalizeLocalSourcePath(selector.Path);
-            return path.Value is { } normalizedPath
-                ? selector with
-                {
-                    Path = normalizedPath,
-                }
-                : selector with
-                {
-                    Path = ProjectPath.NormalizeOptional(selector.Path),
-                };
-        }
-
-        if (string.Equals(selector.Type, SourceFingerprint.OciType, StringComparison.Ordinal))
-        {
-            if (selector.Url is { } url)
+        return ProjectSourceKindMap.TryParse(selector.Type, out var kind)
+            ? ProjectSourcePolicyProviders.Default.Get(kind).NormalizeStoredSelector(selector)
+            : selector with
             {
-                var location = SourceIdentityNormalizer.NormalizeOciLocation(url, selector.Path);
-                if (location.Value is { } normalized)
-                {
-                    return selector with { Path = normalized.Path, Url = normalized.Url };
-                }
-            }
-
-            var path = SourceIdentityNormalizer.NormalizeOciRepositoryPath(selector.Path);
-            if (path.Value is { } normalizedPath)
-            {
-                return selector with { Path = normalizedPath };
-            }
-        }
-
-        return selector with
-        {
-            Path = ProjectPath.NormalizeOptional(selector.Path),
-        };
+                Path = ProjectPath.NormalizeOptional(selector.Path),
+            };
     }
 
     private static ProjectLockFile NormalizeLockFile(ProjectLockFile lockFile) =>
