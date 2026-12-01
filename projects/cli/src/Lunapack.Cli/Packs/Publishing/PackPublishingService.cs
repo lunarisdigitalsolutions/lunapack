@@ -14,6 +14,7 @@ internal sealed class PackPublishingService(
     ConfiguredSourceIgnoreService? configuredSourceIgnoreService = null
 )
 {
+    private readonly ProjectSourceRegistry<IPackPublisher> _publisherRegistry = new(publishers);
     private readonly ConfiguredSourceIgnoreService _sourceIgnoreService =
         configuredSourceIgnoreService
         ?? new ConfiguredSourceIgnoreService(fileSystem, userSettingsStore);
@@ -61,8 +62,7 @@ internal sealed class PackPublishingService(
             );
         }
 
-        var publisher = publishers.FirstOrDefault(candidate => candidate.CanPublish(source));
-        if (publisher is null)
+        if (!_publisherRegistry.TryGet(source.Kind, out var publisher))
         {
             return Failure($"Pack source '{source.Name}' does not support publishing.");
         }

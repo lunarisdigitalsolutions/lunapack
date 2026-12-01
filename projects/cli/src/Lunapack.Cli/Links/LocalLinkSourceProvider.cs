@@ -9,8 +9,7 @@ namespace Lunapack.Cli.Links;
 
 internal sealed class LocalLinkSourceProvider(IFileSystem fileSystem) : ILinkSourceProvider
 {
-    public bool CanProvide(ProjectConfiguration.Source source) =>
-        source is ProjectConfiguration.LocalSource;
+    public ProjectSourceKind Kind => ProjectSourceKind.Local;
 
     public Task<ManifestOperationResult<LinkSourceListing>> ListAsync(
         string projectDirectory,

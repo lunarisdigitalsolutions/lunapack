@@ -15,6 +15,9 @@ internal sealed class LinkResolver(
     ConfiguredSourceIgnoreService? configuredSourceIgnoreService = null
 )
 {
+    private readonly ProjectSourceRegistry<ILinkSourceProvider> _sourceProviderRegistry = new(
+        sourceProviders
+    );
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
         configuredSourceIgnoreService;
 
@@ -185,13 +188,12 @@ internal sealed class LinkResolver(
             );
         }
 
-        var provider = sourceProviders.FirstOrDefault(candidate => candidate.CanProvide(source));
-        return provider is null
-            ? ManifestOperationResult<BoundLinkSource>.Failure(
-                $"Link '{linkName}' references source '{link.Source}' with an unsupported type."
-            )
-            : ManifestOperationResult<BoundLinkSource>.Success(
+        return _sourceProviderRegistry.TryGet(source.Kind, out var provider)
+            ? ManifestOperationResult<BoundLinkSource>.Success(
                 new BoundLinkSource(source, provider)
+            )
+            : ManifestOperationResult<BoundLinkSource>.Failure(
+                $"Link '{linkName}' references source '{link.Source}' with an unsupported type."
             );
     }
 

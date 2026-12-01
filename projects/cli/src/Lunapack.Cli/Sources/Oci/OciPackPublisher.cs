@@ -23,8 +23,7 @@ internal sealed class OciPackPublisher(
 {
     private static readonly TimeSpan _sourceMetadataTimeout = TimeSpan.FromSeconds(5);
 
-    public bool CanPublish(ProjectConfiguration.Source source) =>
-        source is ProjectConfiguration.OciSource;
+    public ProjectSourceKind Kind => ProjectSourceKind.Oci;
 
     public Task<ManifestOperationResult<PackPublicationResult>> PublishAsync(
         string projectDirectory,
