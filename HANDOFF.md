@@ -1,9 +1,11 @@
-# Provider Refactor Handoff
+# CLI Provider Refactor Handoff
 
 This document preserves the state of the CLI provider-boundary refactor for a
 maintainer or coding agent continuing on another machine. The draft pull
 request is
 [#127](https://github.com/lunarisdigitalsolutions/lunapack/pull/127).
+The paired execution plan is in [`plan.md`](plan.md) beside this temporary
+handoff. Delete both root files when the refactor is ready for final merge.
 
 ## Resume
 
@@ -16,10 +18,11 @@ git pull --ff-only
 git status --short
 ```
 
-Immediately before this document was committed, local and remote `HEAD` were
-both `85ba311720841e06c4a97b62b90d00b8e416022c`. Every implementation commit was
-already pushed and the worktree was clean. This document is committed and
-pushed separately so another machine can use the state below.
+Before moving this temporary handoff to the repository root, local and remote
+`HEAD` were both `aaf01da80478a1fdfb9fef22d0bd37924824b4a8`. Every
+implementation commit was already pushed and the worktree was clean. This
+root-level handoff and its paired `plan.md` are committed and pushed
+separately.
 
 ## Goal
 
@@ -103,12 +106,20 @@ outside this refactor. Do not broaden this branch to fix unrelated formatting.
 
 1. Review the pushed diff for regressions before marking the pull request
    ready. The attempted automated code-review invocation was interrupted.
-2. Replace the `TODO` in the pull request description with the correct
+2. Review folder structure and move provider implementations into meaningful
+   feature/provider subfolders where that improves navigation. For example,
+   put `GitProjectSourceCodec.cs` under `Sources/Git/` rather than leaving every
+   provider flat under `Sources/`. Group clear families such as Git, OCI,
+   cache, managed-file strategies, and authoring commands, but do not create a
+   folder for every single type.
+3. Replace the `TODO` in the pull request description with the correct
    `#123`-style issue reference.
-3. Update the pull request description after final review if validation evidence,
+4. Update the pull request description after final review if validation evidence,
    files, or scope changes.
-4. Mark the draft ready only after the review and any resulting fixes.
-5. Keep every follow-up as an atomic Conventional Commit and push immediately.
+5. Mark the draft ready only after the review and any resulting fixes.
+6. Delete `HANDOFF.md` and `plan.md` before final merge, unless the reviewer
+   explicitly wants them retained.
+7. Keep every follow-up as an atomic Conventional Commit and push immediately.
 
 ## Verification Before Handoff Completion
 

@@ -9,7 +9,6 @@ Use it when changing implementation, build configuration, schemas, or the
 - [External documentation standard](external-documentation-standard.md)
 - [Adding packages](package-management.md)
 - [Canonical project paths](path-handling.md)
-- [Provider refactor handoff](provider-refactor-handoff.md)
 - [Script safety](lifecycle-script-safety.md)
 - [Development threat model](threat-model.md)
 - [Release the CLI](release-cli.md)
