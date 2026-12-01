@@ -35,6 +35,15 @@ duplicate. Adding a Git or GitHub source resolves a supplied short ref through
 `git ls-remote` to its complete form and rejects an ambiguous match before the
 fingerprint or ref is persisted.
 
+Source-kind behavior is registered explicitly behind narrow capabilities in
+the composition root. Serialization, identity, catalog, diagnostics,
+publishing, links, policy, and command workflows select only the capability
+they own rather than sharing one universal provider. Registration uses
+compile-time-visible keys and concrete instances so Native AOT does not need
+assembly scanning, reflection, or dynamic activation. `SourceIdentityNormalizer`
+remains the shared identity facade even when provider-specific normalization is
+behind the registry.
+
 Git transport policy resolves `git.allow-insecure-transport` before each Git
 network operation. The default denies `http://` and `git://`; explicit opt-in
 allows only the configured insecure protocol and emits one sanitized warning
@@ -260,7 +269,9 @@ The cache location catalog owns the path contract for user-scoped project Git
 metadata, legacy project metadata, Git link content, and Luna's Git discovery,
 operation, link, and OCI temporary
 roots. Cache producers resolve those roots through shared authorities rather
-than rebuilding platform or temporary paths. Each producer also holds an
+than rebuilding platform or temporary paths. Kind-specific inventory entry
+shapes and display names are explicit cache-location definitions behind that
+catalog. Each producer also holds an
 exclusive operation lease for its entry from the first related access or
 workspace creation until final cleanup and disposal.
 
