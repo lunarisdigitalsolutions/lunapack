@@ -38,15 +38,7 @@ internal sealed class PackAuthoringCommandHandler(
     );
     private PackSourceAuthoringCommands SourceCommands => new(_context);
     private PackManagedFileAuthoringCommands ManagedFileCommands => new(_context);
-    private static readonly string[] _hooks =
-    [
-        "preInstall",
-        "postInstall",
-        "preUpdate",
-        "postUpdate",
-        "preUninstall",
-        "postUninstall",
-    ];
+    private PackHookAuthoringCommands HookCommands => new(_context);
 
     public Command CreateCommand(string projectDirectory, Option<string?> workspaceOption)
     {
@@ -201,7 +193,7 @@ internal sealed class PackAuthoringCommandHandler(
     {
         var command = new Command("add", "Add pack content.")
         {
-            CreateHookCommand(projectDirectory, workspaceOption),
+            HookCommands.CreateAddCommand(projectDirectory, workspaceOption),
             SourceCommands.CreateAddCommand(projectDirectory, workspaceOption),
             CreateReferenceCommand("reference", projectDirectory, workspaceOption, false),
             CreateTagCommand("tag", projectDirectory, workspaceOption, false),
@@ -217,245 +209,6 @@ internal sealed class PackAuthoringCommandHandler(
         }
 
         return command;
-    }
-
-    private Command CreateHookCommand(string projectDirectory, Option<string?> workspaceOption) =>
-        new("hook", "Add a lifecycle hook.")
-        {
-            CreateScriptCommand(projectDirectory, workspaceOption),
-            CreateInstructionCommand(projectDirectory, workspaceOption),
-        };
-
-    private Command CreateScriptCommand(string projectDirectory, Option<string?> workspaceOption)
-    {
-        return new Command("script", "Add a lifecycle script.")
-        {
-            CreateCommandScriptCommand(projectDirectory, workspaceOption),
-            CreateFileScriptCommand(projectDirectory, workspaceOption),
-        };
-    }
-
-    private Command CreateCommandScriptCommand(
-        string projectDirectory,
-        Option<string?> workspaceOption
-    )
-    {
-        var hookArgument = new Argument<string>("event");
-        hookArgument.CompletionSources.Add(_hooks);
-        var executableArgument = new Argument<string>("command");
-        var argumentsArgument = new Argument<string[]>("arguments")
-        {
-            Arity = ArgumentArity.ZeroOrMore,
-        };
-        var descriptionOption = new Option<string?>("--description", "-d");
-        var conditionOption = new Option<string?>("--condition", "-c")
-        {
-            Description = "Include the hook only when the parameter condition is true.",
-        };
-        var replaceOption = new Option<int?>("--replace")
-        {
-            Description = "One-based event position to replace.",
-        };
-        var command = new Command("command", "Add a command-form lifecycle script.")
-        {
-            hookArgument,
-            executableArgument,
-            argumentsArgument,
-            descriptionOption,
-            conditionOption,
-            replaceOption,
-        };
-        command.SetAction(async parseResult =>
-        {
-            var hook = parseResult.GetValue(hookArgument);
-            var executable = parseResult.GetValue(executableArgument);
-            if (hook is null || !IsHook(hook) || string.IsNullOrEmpty(executable))
-            {
-                return console.Fail("A supported hook and non-empty command are required.");
-            }
-
-            return await SetHookAsync(
-                ResolveWorkspace(parseResult, projectDirectory, workspaceOption),
-                hook,
-                new PackManifest.PackHook
-                {
-                    Type = "script",
-                    Command = executable,
-                    Arguments = [.. parseResult.GetValue(argumentsArgument) ?? []],
-                    Condition = parseResult.GetValue(conditionOption),
-                    Description = parseResult.GetValue(descriptionOption),
-                },
-                parseResult.GetValue(replaceOption)
-            );
-        });
-        return command;
-    }
-
-    private Command CreateFileScriptCommand(
-        string projectDirectory,
-        Option<string?> workspaceOption
-    )
-    {
-        var hookArgument = new Argument<string>("event");
-        hookArgument.CompletionSources.Add(_hooks);
-        var fileArgument = new Argument<string>("file");
-        var runnerArgument = new Argument<string>("runner");
-        var argumentsArgument = new Argument<string[]>("arguments")
-        {
-            Arity = ArgumentArity.ZeroOrMore,
-        };
-        var descriptionOption = new Option<string?>("--description", "-d");
-        var conditionOption = new Option<string?>("--condition", "-c")
-        {
-            Description = "Include the hook only when the parameter condition is true.",
-        };
-        var replaceOption = new Option<int?>("--replace")
-        {
-            Description = "One-based event position to replace.",
-        };
-        var command = new Command("file", "Add a file-form lifecycle script.")
-        {
-            hookArgument,
-            fileArgument,
-            runnerArgument,
-            argumentsArgument,
-            descriptionOption,
-            conditionOption,
-            replaceOption,
-        };
-        command.SetAction(async parseResult =>
-        {
-            var hook = parseResult.GetValue(hookArgument);
-            var runner = parseResult.GetValue(runnerArgument);
-            var workspace = ResolveWorkspace(parseResult, projectDirectory, workspaceOption);
-            var file = ProjectPath.NormalizeProjectRelativePath(
-                fileSystem,
-                workspace,
-                parseResult.GetValue(fileArgument) ?? string.Empty
-            );
-            if (
-                hook is null
-                || !IsHook(hook)
-                || string.IsNullOrEmpty(runner)
-                || file.Value is not { } normalizedFile
-            )
-            {
-                return console.Fail(file.Error ?? "A supported hook and runner are required.");
-            }
-
-            return await SetHookAsync(
-                workspace,
-                hook,
-                new PackManifest.PackHook
-                {
-                    Type = "script",
-                    File = normalizedFile,
-                    Runner = runner,
-                    Arguments = [.. parseResult.GetValue(argumentsArgument) ?? []],
-                    Condition = parseResult.GetValue(conditionOption),
-                    Description = parseResult.GetValue(descriptionOption),
-                },
-                parseResult.GetValue(replaceOption)
-            );
-        });
-        return command;
-    }
-
-    private Command CreateInstructionCommand(
-        string projectDirectory,
-        Option<string?> workspaceOption
-    )
-    {
-        var hookArgument = new Argument<string>("event");
-        hookArgument.CompletionSources.Add(_hooks);
-        var fileArgument = new Argument<string>("file");
-        var templatingOption = new Option<bool>("--templating")
-        {
-            Description = "Render instruction content with Scriban.",
-        };
-        var conditionOption = new Option<string?>("--condition", "-c")
-        {
-            Description = "Include the hook only when the parameter condition is true.",
-        };
-        var replaceOption = new Option<int?>("--replace")
-        {
-            Description = "One-based event position to replace.",
-        };
-        var command = new Command("instruction", "Add an instruction lifecycle hook.")
-        {
-            hookArgument,
-            fileArgument,
-            templatingOption,
-            conditionOption,
-            replaceOption,
-        };
-        command.SetAction(async parseResult =>
-        {
-            var hook = parseResult.GetValue(hookArgument);
-            var workspace = ResolveWorkspace(parseResult, projectDirectory, workspaceOption);
-            var file = ProjectPath.NormalizeProjectRelativePath(
-                fileSystem,
-                workspace,
-                parseResult.GetValue(fileArgument) ?? string.Empty
-            );
-            if (hook is null || !IsHook(hook) || file.Value is not { } normalizedFile)
-            {
-                return console.Fail(
-                    file.Error ?? "A supported hook and instruction file are required."
-                );
-            }
-
-            return await SetHookAsync(
-                workspace,
-                hook,
-                new PackManifest.PackHook
-                {
-                    Type = "instruction",
-                    File = normalizedFile,
-                    Condition = parseResult.GetValue(conditionOption),
-                    Templating = parseResult.GetValue(templatingOption),
-                },
-                parseResult.GetValue(replaceOption)
-            );
-        });
-        return command;
-    }
-
-    private async Task<int> SetHookAsync(
-        string workspace,
-        string hook,
-        PackManifest.PackHook declaration,
-        int? replacePosition
-    )
-    {
-        var result = await UpdateManifestAsync(
-            workspace,
-            manifest =>
-            {
-                manifest.Hooks ??= new PackManifest.PackHooks();
-                var declarations = GetHooks(manifest.Hooks, hook);
-                if (declarations is null)
-                {
-                    declarations = [];
-                    SetHooks(manifest.Hooks, hook, declarations);
-                }
-
-                if (replacePosition is not { } position)
-                {
-                    declarations.Add(declaration);
-                    return null;
-                }
-
-                if (position <= 0 || position > declarations.Count)
-                {
-                    return $"Lifecycle hook position '{position}' does not exist in '{hook}'.";
-                }
-
-                declarations[position - 1] = declaration;
-                return null;
-            }
-        );
-        return ReportMutation(result, $"Set lifecycle hook '{hook}'.");
     }
 
     private Command CreateSetCommand(string projectDirectory, Option<string?> workspaceOption)
@@ -504,7 +257,7 @@ internal sealed class PackAuthoringCommandHandler(
         var parameterOption = new Option<string[]>("--parameter", "-p");
         var conditionOption = new Option<string?>("--condition", "-c");
         var disabledHookOption = new Option<string[]>("--disable-hook");
-        disabledHookOption.CompletionSources.Add(_hooks);
+        disabledHookOption.CompletionSources.Add(PackHookAuthoringRules.Names);
         var remapDirectoryOption = new Option<string[]>("--remap-directory");
         var remapFileOption = new Option<string[]>("--remap-file");
         var replaceOption = new Option<bool>("--replace");
@@ -560,7 +313,7 @@ internal sealed class PackAuthoringCommandHandler(
             || !ManifestModelValidator.IsSemanticVersion(version)
             || bindings.Value is not { } parameters
             || remapping.Value is not { } parsedRemapping
-            || hooks.Any(hook => !IsHook(hook))
+            || hooks.Any(hook => !PackHookAuthoringRules.IsSupported(hook))
         )
         {
             return console.Fail(
@@ -769,42 +522,11 @@ internal sealed class PackAuthoringCommandHandler(
     {
         var command = ManagedFileCommands.CreateRemoveCommand(projectDirectory, workspaceOption);
         command.Add(SourceCommands.CreateRemoveCommand(projectDirectory, workspaceOption));
-        command.Add(CreateRemoveHookCommand(projectDirectory, workspaceOption));
+        command.Add(HookCommands.CreateRemoveCommand(projectDirectory, workspaceOption));
         command.Add(CreateRemoveNamedCommand("reference", projectDirectory, workspaceOption));
         command.Add(CreateRemoveNamedCommand("parameter", projectDirectory, workspaceOption));
         command.Add(CreateRemoveNamedCommand("metadata", projectDirectory, workspaceOption));
         command.Add(CreateTagCommand("tag", projectDirectory, workspaceOption, true));
-        return command;
-    }
-
-    private Command CreateRemoveHookCommand(
-        string projectDirectory,
-        Option<string?> workspaceOption
-    )
-    {
-        var hookArgument = new Argument<string>("event");
-        hookArgument.CompletionSources.Add(_hooks);
-        var positionArgument = new Argument<int>("position");
-        var command = new Command("hook", "Remove a positioned lifecycle hook.")
-        {
-            hookArgument,
-            positionArgument,
-        };
-        command.SetAction(async parseResult =>
-        {
-            var hook = parseResult.GetValue(hookArgument);
-            var position = parseResult.GetValue(positionArgument);
-            if (hook is null || !IsHook(hook))
-            {
-                return console.Fail("A supported lifecycle hook event is required.");
-            }
-
-            var result = await UpdateManifestAsync(
-                ResolveWorkspace(parseResult, projectDirectory, workspaceOption),
-                manifest => RemoveHook(manifest, hook, position)
-            );
-            return ReportMutation(result, $"Removed lifecycle hook '{hook}' position {position}.");
-        });
         return command;
     }
 
@@ -1125,72 +847,4 @@ internal sealed class PackAuthoringCommandHandler(
 
     private void RenderNextSteps(NextStepContext context, string? value = null) =>
         nextStepRenderer.Render(nextStepAdvisor.Recommend(context, value), "Next steps:");
-
-    private static bool IsHook(string? hook) => _hooks.Contains(hook, StringComparer.Ordinal);
-
-    private static string? RemoveHook(PackManifest manifest, string hook, int position)
-    {
-        if (manifest.Hooks is not { } hooks)
-        {
-            return $"Lifecycle hook position '{position}' does not exist in '{hook}'.";
-        }
-
-        var declarations = GetHooks(hooks, hook);
-        if (position <= 0 || declarations is null || position > declarations.Count)
-        {
-            return $"Lifecycle hook position '{position}' does not exist in '{hook}'.";
-        }
-
-        declarations.RemoveAt(position - 1);
-        if (declarations.Count == 0)
-        {
-            SetHooks(hooks, hook, null);
-        }
-
-        return null;
-    }
-
-    private static List<PackManifest.PackHook>? GetHooks(
-        PackManifest.PackHooks hooks,
-        string hook
-    ) =>
-        hook switch
-        {
-            "preInstall" => hooks.PreInstall,
-            "postInstall" => hooks.PostInstall,
-            "postUninstall" => hooks.PostUninstall,
-            "preUpdate" => hooks.PreUpdate,
-            "postUpdate" => hooks.PostUpdate,
-            "preUninstall" => hooks.PreUninstall,
-            _ => null,
-        };
-
-    private static void SetHooks(
-        PackManifest.PackHooks hooks,
-        string hook,
-        List<PackManifest.PackHook>? declarations
-    )
-    {
-        switch (hook)
-        {
-            case "preInstall":
-                hooks.PreInstall = declarations;
-                break;
-            case "postInstall":
-                hooks.PostInstall = declarations;
-                break;
-            case "postUninstall":
-                hooks.PostUninstall = declarations;
-                break;
-            case "preUpdate":
-                hooks.PreUpdate = declarations;
-                break;
-            case "postUpdate":
-                hooks.PostUpdate = declarations;
-                break;
-            case "preUninstall":
-                hooks.PreUninstall = declarations;
-                break;
-        }
-    }
 }
