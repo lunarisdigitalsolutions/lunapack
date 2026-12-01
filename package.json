@@ -20,7 +20,7 @@
     "@marp-team/marp-cli": "4.5.1",
     "husky": "9.1.7",
     "lint-staged": "17.6.1",
-    "markdownlint-cli": "0.50.0",
+    "markdownlint-cli": "0.50.1",
     "prettier": "3.10.1",
     "prettier-config-standard": "7.0.0"
   },
