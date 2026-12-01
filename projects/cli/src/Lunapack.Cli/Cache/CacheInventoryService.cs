@@ -78,7 +78,8 @@ internal sealed class CacheInventoryService
             var validatedEntry = CachePathGuard.ValidateEntry(
                 _fileSystem,
                 preview.Location.Root,
-                preview.Path
+                preview.Path,
+                preview.Location.RejectRootAliases
             );
             if (validatedEntry.Value is not { } entryPath)
             {
@@ -121,7 +122,11 @@ internal sealed class CacheInventoryService
         DateTimeOffset observedAtUtc
     )
     {
-        var validatedRoot = CachePathGuard.ValidateRoot(_fileSystem, location.Root);
+        var validatedRoot = CachePathGuard.ValidateRoot(
+            _fileSystem,
+            location.Root,
+            location.RejectRootAliases
+        );
         if (validatedRoot.Value is not { } root)
         {
             return new(
@@ -397,7 +402,12 @@ internal sealed class CacheInventoryService
         DateTimeOffset observedAtUtc
     )
     {
-        var validatedEntry = CachePathGuard.ValidateEntry(_fileSystem, location.Root, path);
+        var validatedEntry = CachePathGuard.ValidateEntry(
+            _fileSystem,
+            location.Root,
+            path,
+            location.RejectRootAliases
+        );
         if (validatedEntry.Value is not { } entryPath)
         {
             throw new IOException(validatedEntry.Error ?? "The cache entry is invalid.");

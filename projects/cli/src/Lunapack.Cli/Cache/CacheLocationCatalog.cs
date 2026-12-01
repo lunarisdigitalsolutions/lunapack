@@ -42,7 +42,9 @@ internal static class CacheLocationCatalog
             LinkSourceCacheRoot.Resolve(fileSystem),
             fileSystem.Path.GetTempPath(),
             gitSourceCache.GetCacheDirectory(projectDirectory),
-            gitSourceCache.GetLegacyCacheDirectory(projectDirectory)
+            gitSourceCache.GetLegacyCacheDirectory(projectDirectory),
+            gitSourceCache.SettingsDirectory,
+            gitSourceCache.GetCacheCollectionDirectory()
         );
 
     public static IReadOnlyList<CacheLocation> Resolve(
@@ -51,7 +53,9 @@ internal static class CacheLocationCatalog
         string gitLinkCacheRoot,
         string temporaryRoot,
         string projectGitCacheRoot,
-        string legacyProjectGitCacheRoot
+        string legacyProjectGitCacheRoot,
+        string settingsDirectory,
+        string coordinationRoot
     )
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
@@ -60,15 +64,24 @@ internal static class CacheLocationCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(temporaryRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectGitCacheRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(legacyProjectGitCacheRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(settingsDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(coordinationRoot);
 
         return
         [
             new(CacheLocationKind.GitLinkContent, gitLinkCacheRoot),
-            new(CacheLocationKind.ProjectGitMetadata, projectGitCacheRoot),
+            new(
+                CacheLocationKind.ProjectGitMetadata,
+                projectGitCacheRoot,
+                coordinationRoot,
+                settingsDirectory
+            ),
             new(
                 CacheLocationKind.LegacyProjectGitMetadata,
                 legacyProjectGitCacheRoot,
-                projectGitCacheRoot
+                coordinationRoot,
+                settingsDirectory,
+                RejectRootAliases: true
             ),
             new(
                 CacheLocationKind.GitDiscovery,

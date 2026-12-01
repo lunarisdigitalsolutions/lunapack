@@ -68,44 +68,21 @@ internal sealed class GitSourceCache
             return ManifestOperationResult<bool>.Success(false);
         }
 
+        var legacyRoot = CachePathGuard.ValidateRoot(
+            _fileSystem,
+            GetLegacyCacheDirectory(projectDirectory),
+            rejectRootAliases: true
+        );
+        if (!legacyRoot.IsSuccess)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                legacyRoot.Error ?? "The legacy Git source cache path is unsafe."
+            );
+        }
+
         try
         {
-            if (_fileSystem.File.GetAttributes(legacyPath).HasFlag(FileAttributes.ReparsePoint))
-            {
-                _fileSystem.File.Delete(legacyPath);
-                DeleteLegacyDirectoryIfEmpty(projectDirectory);
-                return ManifestOperationResult<bool>.Success(true);
-            }
-
-            var identity = GitSourceCacheIdentity.Create(source);
-            var currentPath = GetCachePath(projectDirectory, identity);
-            if (!_fileSystem.File.Exists(currentPath))
-            {
-                var legacy = LoadAtPath(projectDirectory, identity, legacyPath, limits);
-                if (!legacy.IsSuccess)
-                {
-                    return ManifestOperationResult<bool>.Failure(
-                        legacy.Error ?? "Unable to read the legacy Git source cache.",
-                        legacy.ErrorKind
-                    );
-                }
-
-                if (legacy.Value is { } entry)
-                {
-                    var saved = Save(projectDirectory, entry, limits);
-                    if (!saved.IsSuccess)
-                    {
-                        return ManifestOperationResult<bool>.Failure(
-                            saved.Error ?? "Unable to migrate the legacy Git source cache.",
-                            saved.ErrorKind
-                        );
-                    }
-                }
-            }
-
-            _fileSystem.File.Delete(legacyPath);
-            DeleteLegacyDirectoryIfEmpty(projectDirectory);
-            return ManifestOperationResult<bool>.Success(true);
+            return MigrateLegacyEntry(projectDirectory, source, legacyPath, limits);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -113,6 +90,79 @@ internal sealed class GitSourceCache
                 $"Unable to migrate the legacy Git source cache: {exception.Message}"
             );
         }
+    }
+
+    private ManifestOperationResult<bool> MigrateLegacyEntry(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        string legacyPath,
+        ResourceLimits limits
+    )
+    {
+        if (_fileSystem.File.GetAttributes(legacyPath).HasFlag(FileAttributes.ReparsePoint))
+        {
+            _fileSystem.File.Delete(legacyPath);
+            DeleteLegacyDirectoryIfEmpty(projectDirectory);
+            return ManifestOperationResult<bool>.Success(true);
+        }
+
+        var identity = GitSourceCacheIdentity.Create(source);
+        var currentPath = GetCachePath(projectDirectory, identity);
+        if (_fileSystem.File.Exists(currentPath))
+        {
+            var current = LoadAtPath(
+                projectDirectory,
+                identity,
+                currentPath,
+                limits,
+                propagateReadFailure: true
+            );
+            if (!current.IsSuccess)
+            {
+                return ManifestOperationResult<bool>.Failure(
+                    current.Error ?? "Unable to validate the current Git source cache.",
+                    current.ErrorKind
+                );
+            }
+
+            if (current.Value is not null)
+            {
+                _fileSystem.File.Delete(legacyPath);
+                DeleteLegacyDirectoryIfEmpty(projectDirectory);
+                return ManifestOperationResult<bool>.Success(true);
+            }
+        }
+
+        var legacy = LoadAtPath(
+            projectDirectory,
+            identity,
+            legacyPath,
+            limits,
+            propagateReadFailure: true
+        );
+        if (!legacy.IsSuccess)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                legacy.Error ?? "Unable to read the legacy Git source cache.",
+                legacy.ErrorKind
+            );
+        }
+
+        if (legacy.Value is { } entry)
+        {
+            var saved = Save(projectDirectory, entry, limits);
+            if (!saved.IsSuccess)
+            {
+                return ManifestOperationResult<bool>.Failure(
+                    saved.Error ?? "Unable to migrate the legacy Git source cache.",
+                    saved.ErrorKind
+                );
+            }
+        }
+
+        _fileSystem.File.Delete(legacyPath);
+        DeleteLegacyDirectoryIfEmpty(projectDirectory);
+        return ManifestOperationResult<bool>.Success(true);
     }
 
     public ManifestOperationResult<bool> PrepareCache(string projectDirectory)
@@ -150,7 +200,8 @@ internal sealed class GitSourceCache
         string projectDirectory,
         GitSourceCacheIdentity identity,
         string cachePath,
-        ResourceLimits limits
+        ResourceLimits limits,
+        bool propagateReadFailure = false
     )
     {
         if (!_fileSystem.File.Exists(cachePath))
@@ -183,8 +234,15 @@ internal sealed class GitSourceCache
                 ? ManifestOperationResult<GitSourceCacheEntry?>.Success(null)
                 : ManifestOperationResult<GitSourceCacheEntry?>.Success(entry);
         }
-        catch (Exception exception)
-            when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return propagateReadFailure
+                ? ManifestOperationResult<GitSourceCacheEntry?>.Failure(
+                    $"Unable to read Git source cache '{cachePath}': {exception.Message}"
+                )
+                : ManifestOperationResult<GitSourceCacheEntry?>.Success(null);
+        }
+        catch (JsonException)
         {
             return ManifestOperationResult<GitSourceCacheEntry?>.Success(null);
         }
@@ -288,6 +346,11 @@ internal sealed class GitSourceCache
 
     internal string GetCacheDirectory(string projectDirectory) =>
         _userCacheRoot.Resolve(projectDirectory, "git-sources");
+
+    internal string SettingsDirectory => _userCacheRoot.SettingsDirectory;
+
+    internal string GetCacheCollectionDirectory() =>
+        _fileSystem.Path.Combine(SettingsDirectory, "cache", "git-sources");
 
     internal string GetLegacyCachePath(
         string projectDirectory,

@@ -11,7 +11,12 @@ internal sealed class CacheEntryRemover(
 {
     public ManifestOperationResult<bool> Remove(CacheLocation location, string path)
     {
-        var validated = CachePathGuard.ValidateEntry(fileSystem, location.Root, path);
+        var validated = CachePathGuard.ValidateEntry(
+            fileSystem,
+            location.Root,
+            path,
+            location.RejectRootAliases
+        );
         if (validated.Value is not { } entryPath)
         {
             return ManifestOperationResult<bool>.Failure(

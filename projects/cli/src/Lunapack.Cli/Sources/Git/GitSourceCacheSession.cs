@@ -43,7 +43,9 @@ internal sealed class GitSourceCacheSession : IDisposable
                 fileSystem,
                 new(
                     CacheLocationKind.ProjectGitMetadata,
-                    cache.GetCacheDirectory(projectDirectory)
+                    cache.GetCacheDirectory(projectDirectory),
+                    cache.GetCacheCollectionDirectory(),
+                    cache.SettingsDirectory
                 ),
                 cache.GetCachePath(projectDirectory, source),
                 cancellationToken
@@ -56,7 +58,9 @@ internal sealed class GitSourceCacheSession : IDisposable
                     new(
                         CacheLocationKind.LegacyProjectGitMetadata,
                         cache.GetLegacyCacheDirectory(projectDirectory),
-                        cache.GetCacheDirectory(projectDirectory)
+                        cache.GetCacheCollectionDirectory(),
+                        cache.SettingsDirectory,
+                        RejectRootAliases: true
                     ),
                     legacyPath,
                     cancellationToken

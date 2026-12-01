@@ -6,7 +6,11 @@ namespace Lunapack.Cli.Cache;
 
 internal static class CachePathGuard
 {
-    public static ManifestOperationResult<string> ValidateRoot(IFileSystem fileSystem, string root)
+    public static ManifestOperationResult<string> ValidateRoot(
+        IFileSystem fileSystem,
+        string root,
+        bool rejectRootAliases = false
+    )
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
@@ -26,7 +30,17 @@ internal static class CachePathGuard
                 );
             }
 
-            var fullRoot = ResolvePhysicalRoot(fileSystem, fileSystem.Path.GetFullPath(root));
+            var lexicalRoot = fileSystem.Path.GetFullPath(root);
+            if (rejectRootAliases)
+            {
+                var aliasError = ValidateRootDescendants(fileSystem, lexicalRoot);
+                if (aliasError is not null)
+                {
+                    return ManifestOperationResult<string>.Failure(aliasError);
+                }
+            }
+
+            var fullRoot = ResolvePhysicalRoot(fileSystem, lexicalRoot);
             if (FileSystemEntryExists(fileSystem, fullRoot))
             {
                 var attributes = fileSystem.File.GetAttributes(fullRoot);
@@ -57,11 +71,12 @@ internal static class CachePathGuard
     public static ManifestOperationResult<string> ValidateEntry(
         IFileSystem fileSystem,
         string root,
-        string entryPath
+        string entryPath,
+        bool rejectRootAliases = false
     )
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
-        var validatedRoot = ValidateRoot(fileSystem, root);
+        var validatedRoot = ValidateRoot(fileSystem, root, rejectRootAliases);
         if (validatedRoot.Value is not { } fullRoot)
         {
             return ManifestOperationResult<string>.Failure(
@@ -140,6 +155,31 @@ internal static class CachePathGuard
 
     private static bool FileSystemEntryExists(IFileSystem fileSystem, string path) =>
         fileSystem.File.Exists(path) || fileSystem.Directory.Exists(path);
+
+    private static string? ValidateRootDescendants(IFileSystem fileSystem, string root)
+    {
+        var current = root;
+        for (var index = 0; index < 2; index++)
+        {
+            if (
+                FileSystemEntryExists(fileSystem, current)
+                && fileSystem.File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint)
+            )
+            {
+                return $"Cache location '{root}' crosses a link or reparse point at '{current}'.";
+            }
+
+            var parent = fileSystem.Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent))
+            {
+                break;
+            }
+
+            current = parent;
+        }
+
+        return null;
+    }
 
     private static string ResolvePhysicalRoot(IFileSystem fileSystem, string fullRoot)
     {

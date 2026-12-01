@@ -71,7 +71,12 @@ internal sealed class CacheCleanupService(
             );
         }
 
-        var validated = CachePathGuard.ValidateEntry(fileSystem, entry.Location.Root, entry.Path);
+        var validated = CachePathGuard.ValidateEntry(
+            fileSystem,
+            entry.Location.Root,
+            entry.Path,
+            entry.Location.RejectRootAliases
+        );
         if (validated.Value is not { } entryPath)
         {
             return ManifestOperationResult<CacheEntryRemovalStatus>.Failure(

@@ -50,7 +50,9 @@ public sealed class CacheLocationCatalogTests
             gitLinkCacheRoot,
             temporaryRoot,
             projectGitCacheRoot,
-            legacyProjectGitCacheRoot
+            legacyProjectGitCacheRoot,
+            fileSystem.Path.Combine(userProfile, ".lunapack"),
+            fileSystem.Path.Combine(userProfile, ".lunapack", "cache", "git-sources")
         );
 
         await Assert.That(locations.Count).IsEqualTo(7);
@@ -69,7 +71,7 @@ public sealed class CacheLocationCatalogTests
                     .Single(location => location.Kind == CacheLocationKind.LegacyProjectGitMetadata)
                     .CoordinationRoot
             )
-            .IsEqualTo(projectGitCacheRoot);
+            .IsEqualTo(fileSystem.Path.Combine(userProfile, ".lunapack", "cache", "git-sources"));
         await Assert
             .That(GetRoot(locations, CacheLocationKind.GitDiscovery))
             .IsEqualTo(
@@ -102,7 +104,9 @@ public sealed class CacheLocationCatalogTests
             @"C:\cache\sources",
             temporaryRoot,
             @"C:\profile\.lunapack\cache\git-sources\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            GitSourceCache.GetLegacyCacheDirectory(fileSystem, projectDirectory)
+            GitSourceCache.GetLegacyCacheDirectory(fileSystem, projectDirectory),
+            @"C:\profile\.lunapack",
+            @"C:\profile\.lunapack\cache\git-sources"
         );
 
         await Assert

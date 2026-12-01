@@ -44,6 +44,43 @@ public sealed class CachePathGuardSecurityTests
     }
 
     [Test]
+    public async Task ValidateLegacyRoot_WhenProjectLunaStateIsLinked_RejectsAlias()
+    {
+        var temporaryRoot = CreateTemporaryRoot();
+        var projectRoot = Path.Combine(temporaryRoot, "project");
+        var outsideRoot = Path.Combine(temporaryRoot, "outside");
+        var legacyLunaRoot = Path.Combine(projectRoot, ".lunapack");
+        Directory.CreateDirectory(projectRoot);
+        Directory.CreateDirectory(outsideRoot);
+
+        try
+        {
+            try
+            {
+                Directory.CreateSymbolicLink(legacyLunaRoot, outsideRoot);
+            }
+            catch (Exception exception)
+                when (exception is IOException or UnauthorizedAccessException)
+            {
+                Skip.Test($"Directory symbolic links are unavailable: {exception.Message}");
+            }
+
+            var result = CachePathGuard.ValidateRoot(
+                new FileSystem(),
+                Path.Combine(legacyLunaRoot, "git-sources"),
+                rejectRootAliases: true
+            );
+
+            await Assert.That(result.IsSuccess).IsFalse();
+            await Assert.That(result.Error).Contains("link or reparse point");
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
     public async Task ResolveRoot_WhenRootHasAlias_UsesOnePhysicalLeaseIdentity()
     {
         var temporaryRoot = CreateTemporaryRoot();

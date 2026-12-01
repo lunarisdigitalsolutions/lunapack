@@ -2,6 +2,7 @@ using System.IO.Abstractions;
 using System.Security.Cryptography;
 using System.Text;
 using Lunapack.Cli.Application.Paths;
+using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.Cache;
 
@@ -62,7 +63,7 @@ internal sealed class CacheEntryLease : IDisposable
                     return Failed("The cache lease directory could not be identified.");
                 }
 
-                fileSystem.Directory.CreateDirectory(coordinationDirectory);
+                EnsureCoordinationDirectory(fileSystem, location, coordinationDirectory);
             }
             else if (!fileSystem.File.Exists(bucketPath))
             {
@@ -120,13 +121,22 @@ internal sealed class CacheEntryLease : IDisposable
 
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
 
-        var validatedRoot = CachePathGuard.ValidateRoot(fileSystem, location.Root);
+        var validatedRoot = CachePathGuard.ValidateRoot(
+            fileSystem,
+            location.Root,
+            location.RejectRootAliases
+        );
         if (validatedRoot.Value is not { } root)
         {
             throw new IOException(validatedRoot.Error);
         }
 
-        var validatedEntry = CachePathGuard.ValidateEntry(fileSystem, location.Root, entryPath);
+        var validatedEntry = CachePathGuard.ValidateEntry(
+            fileSystem,
+            location.Root,
+            entryPath,
+            location.RejectRootAliases
+        );
         if (validatedEntry.Value is not { } entry)
         {
             throw new IOException(validatedEntry.Error);
@@ -147,7 +157,11 @@ internal sealed class CacheEntryLease : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(location);
-        var validatedRoot = CachePathGuard.ValidateRoot(fileSystem, location.Root);
+        var validatedRoot = CachePathGuard.ValidateRoot(
+            fileSystem,
+            location.Root,
+            location.RejectRootAliases
+        );
         if (validatedRoot.Value is not { } root)
         {
             throw new IOException(validatedRoot.Error);
@@ -191,6 +205,69 @@ internal sealed class CacheEntryLease : IDisposable
     {
         var error = exception.HResult & 0xffff;
         return error is 11 or 32 or 33 or 35;
+    }
+
+    private static void EnsureCoordinationDirectory(
+        IFileSystem fileSystem,
+        CacheLocation location,
+        string coordinationDirectory
+    )
+    {
+        if (location.CoordinationSecurityRoot is not { } securityRoot)
+        {
+            fileSystem.Directory.CreateDirectory(coordinationDirectory);
+            return;
+        }
+
+        var fullSecurityRoot = fileSystem.Path.GetFullPath(securityRoot);
+        var fullCoordinationDirectory = fileSystem.Path.GetFullPath(coordinationDirectory);
+        var relative = ProjectPath.Normalize(
+            fileSystem.Path.GetRelativePath(fullSecurityRoot, fullCoordinationDirectory)
+        );
+        if (
+            string.Equals(relative, ".", StringComparison.Ordinal)
+            || fileSystem.Path.IsPathRooted(relative)
+            || string.Equals(relative, "..", StringComparison.Ordinal)
+            || relative.StartsWith("../", StringComparison.Ordinal)
+        )
+        {
+            throw new IOException("Cache coordination directory escapes the user profile.");
+        }
+
+        var current = fullSecurityRoot;
+        EnsurePrivateDirectory(fileSystem, current);
+        foreach (var segment in relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = fileSystem.Path.Combine(current, segment);
+            EnsurePrivateDirectory(fileSystem, current);
+        }
+    }
+
+    private static void EnsurePrivateDirectory(IFileSystem fileSystem, string path)
+    {
+        var created = !fileSystem.Directory.Exists(path);
+        if (created)
+        {
+            fileSystem.Directory.CreateDirectory(path);
+        }
+
+        if (fileSystem is FileSystem)
+        {
+            if (!created)
+            {
+                var error = UserSettingsPathSecurity.ValidateExisting(
+                    fileSystem,
+                    path,
+                    directory: true
+                );
+                if (error is not null)
+                {
+                    throw new IOException(error);
+                }
+            }
+
+            UserSettingsPathSecurity.Apply(path, directory: true);
+        }
     }
 
     private static CacheEntryLeaseAttempt Failed(string message) =>
