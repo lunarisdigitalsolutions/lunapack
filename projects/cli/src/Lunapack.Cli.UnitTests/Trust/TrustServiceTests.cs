@@ -201,6 +201,60 @@ public sealed class TrustServiceTests
     }
 
     [Test]
+    public async Task TrustSources_WhenSourceIsOci_FormatsIdentityAndPersistsTrust()
+    {
+        using var workspace = new TestWorkspace();
+        var confirmer = new AcceptingTrustConfirmer();
+        var state = new ProjectState
+        {
+            Configuration = new ProjectConfiguration
+            {
+                SchemaVersion = 1,
+                Sources =
+                [
+                    new ProjectConfiguration.OciSource
+                    {
+                        Name = "private",
+                        Url = "https://registry.example.test",
+                        Path = "packs",
+                    },
+                ],
+            },
+            LockFile = new ProjectLockFile { SchemaVersion = 1 },
+        };
+        await workspace.StateStore.SaveAsync(workspace.Path, state);
+        var service = new TrustService(
+            workspace.FileSystem,
+            workspace.StateStore,
+            CreateSettingsStore(workspace),
+            confirmer
+        );
+
+        var trusted = await service.TrustSourcesAsync(
+            workspace.Path,
+            ["private"],
+            TrustScope.LocalUser
+        );
+        var listing = await service.ListAsync(workspace.Path, TrustScope.LocalUser);
+        var output = TrustOutputFormatter.Format(listing.RequireValue());
+
+        await Assert.That(trusted.IsSuccess).IsTrue().Because(trusted.Error ?? string.Empty);
+        await Assert
+            .That(confirmer.Warning)
+            .Contains("oci(url=https://registry.example.test, path=packs)");
+        await Assert
+            .That(
+                output.Any(line =>
+                    line.Contains(
+                        "identity: oci(url=https://registry.example.test, path=packs)",
+                        StringComparison.Ordinal
+                    )
+                )
+            )
+            .IsTrue();
+    }
+
+    [Test]
     public async Task TrustSources_WhenAnySourceUnknown_WritesNothingAndDoesNotConfirm()
     {
         using var workspace = new TestWorkspace();
