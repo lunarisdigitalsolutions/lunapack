@@ -10,6 +10,7 @@ using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Git;
+using Lunapack.Cli.Trust;
 using Lunapack.Cli.UnitTests.TestSupport;
 
 namespace Lunapack.Cli.UnitTests.Sources.Git;
@@ -158,6 +159,125 @@ public sealed class GitSourceTransportTests
     }
 
     [Test]
+    public async Task Cache_WhenSaved_StoresMetadataOutsideProjectDirectory()
+    {
+        var fileSystem = new MockFileSystem();
+        var projectDirectory = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "project");
+        fileSystem.Directory.CreateDirectory(projectDirectory);
+        var settingsStore = new UserSettingsStore(
+            fileSystem,
+            fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "profile")
+        );
+        var cache = new GitSourceCache(fileSystem, settingsStore);
+        var entry = new GitSourceCacheEntry
+        {
+            Source = GitSourceCacheIdentity.Create(CreateSource()),
+            ResolvedCommit = Commit,
+            DefaultBranch = "main",
+        };
+
+        var saved = cache.Save(projectDirectory, entry);
+        var cacheDirectory = cache.GetCacheDirectory(projectDirectory);
+
+        await Assert.That(saved.IsSuccess).IsTrue();
+        await Assert
+            .That(
+                cacheDirectory.StartsWith(settingsStore.SettingsDirectory, StringComparison.Ordinal)
+            )
+            .IsTrue();
+        await Assert
+            .That(
+                fileSystem.Directory.Exists(fileSystem.Path.Combine(projectDirectory, ".lunapack"))
+            )
+            .IsFalse();
+    }
+
+    [Test]
+    public async Task Cache_WhenLegacyProjectEntryExists_MigratesItToUserCache()
+    {
+        var fileSystem = new MockFileSystem();
+        var projectDirectory = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "project");
+        fileSystem.Directory.CreateDirectory(projectDirectory);
+        var settingsStore = new UserSettingsStore(
+            fileSystem,
+            fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "profile")
+        );
+        var cache = new GitSourceCache(fileSystem, settingsStore);
+        var source = CreateSource();
+        var entry = new GitSourceCacheEntry
+        {
+            Source = GitSourceCacheIdentity.Create(source),
+            ResolvedCommit = Commit,
+            DefaultBranch = "main",
+        };
+        await Assert.That(cache.Save(projectDirectory, entry).IsSuccess).IsTrue();
+        var userCachePath = cache.GetCachePath(projectDirectory, source);
+        var legacyPath = cache.GetLegacyCachePath(projectDirectory, source);
+        fileSystem.Directory.CreateDirectory(
+            GitSourceCache.GetLegacyCacheDirectory(fileSystem, projectDirectory)
+        );
+        fileSystem.File.Move(userCachePath, legacyPath);
+
+        var migrated = cache.MigrateLegacy(projectDirectory, source);
+        var loaded = cache.Load(projectDirectory, source);
+
+        await Assert.That(migrated.IsSuccess).IsTrue();
+        await Assert.That(migrated.Value).IsTrue();
+        await Assert.That(fileSystem.File.Exists(userCachePath)).IsTrue();
+        await Assert.That(fileSystem.File.Exists(legacyPath)).IsFalse();
+        await Assert
+            .That(
+                fileSystem.Directory.Exists(
+                    GitSourceCache.GetLegacyCacheDirectory(fileSystem, projectDirectory)
+                )
+            )
+            .IsFalse();
+        await Assert
+            .That(
+                fileSystem.Directory.Exists(fileSystem.Path.Combine(projectDirectory, ".lunapack"))
+            )
+            .IsFalse();
+        await Assert.That(loaded.Value?.ResolvedCommit).IsEqualTo(Commit);
+    }
+
+    [Test]
+    public async Task Cache_WhenCurrentEntryIsInvalid_UsesValidLegacyReplacement()
+    {
+        var fileSystem = new MockFileSystem();
+        var projectDirectory = fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "project");
+        fileSystem.Directory.CreateDirectory(projectDirectory);
+        var cache = new GitSourceCache(
+            fileSystem,
+            new UserSettingsStore(
+                fileSystem,
+                fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "profile")
+            )
+        );
+        var source = CreateSource();
+        var entry = new GitSourceCacheEntry
+        {
+            Source = GitSourceCacheIdentity.Create(source),
+            ResolvedCommit = Commit,
+            DefaultBranch = "main",
+        };
+        await Assert.That(cache.Save(projectDirectory, entry).IsSuccess).IsTrue();
+        var userCachePath = cache.GetCachePath(projectDirectory, source);
+        var legacyPath = cache.GetLegacyCachePath(projectDirectory, source);
+        fileSystem.Directory.CreateDirectory(
+            GitSourceCache.GetLegacyCacheDirectory(fileSystem, projectDirectory)
+        );
+        fileSystem.File.Move(userCachePath, legacyPath);
+        fileSystem.File.WriteAllText(userCachePath, "not json");
+
+        var migrated = cache.MigrateLegacy(projectDirectory, source);
+        var loaded = cache.Load(projectDirectory, source);
+
+        await Assert.That(migrated.IsSuccess).IsTrue();
+        await Assert.That(loaded.Value?.ResolvedCommit).IsEqualTo(Commit);
+        await Assert.That(fileSystem.File.Exists(legacyPath)).IsFalse();
+    }
+
+    [Test]
     public async Task Cache_WhenParameterHasMultipleDefaults_PreservesDefaults()
     {
         var fileSystem = new MockFileSystem();
@@ -211,7 +331,7 @@ public sealed class GitSourceTransportTests
             ResolvedCommit = Commit,
         };
         await Assert.That(cache.Save(@"C:\project", entry).IsSuccess).IsTrue();
-        var cacheDirectory = fileSystem.Path.Combine(@"C:\project", ".lunapack", "git-sources");
+        var cacheDirectory = cache.GetCacheDirectory(@"C:\project");
         var cacheFile = fileSystem.Directory.GetFiles(cacheDirectory).Single();
         fileSystem.File.WriteAllText(cacheFile, "not json");
 
@@ -592,7 +712,7 @@ public sealed class GitSourceTransportTests
             workspace.FileSystem,
             processRunner,
             new GitRefResolver(processRunner),
-            new GitSourceCache(workspace.FileSystem),
+            new GitSourceCache(workspace.FileSystem, workspace.UserSettingsStore),
             TestConsole.Create(),
             TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
         );

@@ -8,7 +8,6 @@ on:
       - ready_for_review
       - synchronize
       - labeled
-      - unlabeled
     branches:
       - main
     paths:
@@ -24,7 +23,7 @@ permissions:
 jobs:
   build-linux:
     name: ${{ matrix.runtimeIdentifier }}
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && github.event.action != 'labeled' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -58,7 +57,20 @@ jobs:
 
   build-macos:
     name: ${{ matrix.runtimeIdentifier }}
-    if: ${{ !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci-macos') }}
+    if: >-
+      ${{
+        !github.event.pull_request.draft &&
+        (
+          (
+            github.event.action == 'labeled' &&
+            github.event.label.name == 'ci-macos'
+          ) ||
+          (
+            github.event.action != 'labeled' &&
+            contains(github.event.pull_request.labels.*.name, 'ci-macos')
+          )
+        )
+      }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -92,7 +104,20 @@ jobs:
 
   build-windows:
     name: win-x64
-    if: ${{ !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci-windows') }}
+    if: >-
+      ${{
+        !github.event.pull_request.draft &&
+        (
+          (
+            github.event.action == 'labeled' &&
+            github.event.label.name == 'ci-windows'
+          ) ||
+          (
+            github.event.action != 'labeled' &&
+            contains(github.event.pull_request.labels.*.name, 'ci-windows')
+          )
+        )
+      }}
     runs-on: windows-2025
     timeout-minutes: 45
     permissions:

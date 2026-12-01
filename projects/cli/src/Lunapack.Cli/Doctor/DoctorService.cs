@@ -45,7 +45,12 @@ internal sealed class DoctorService(
             project.Configuration,
             checks
         );
-        AddCacheChecks(projectDirectory, project.Configuration, checks);
+        AddCacheChecks(
+            projectDirectory,
+            project.Configuration,
+            userState.SettingsDirectory,
+            checks
+        );
 
         if (checkNetwork && project.State is { } state)
         {
@@ -222,7 +227,7 @@ internal sealed class DoctorService(
                     "Set a valid absolute LUNAPACK_USER_PROFILE or repair the current user profile."
                 )
             );
-            return new UserInspection(null, null);
+            return new UserInspection(null, null, null);
         }
 
         var settings = await settingsStore.LoadAsync();
@@ -267,13 +272,15 @@ internal sealed class DoctorService(
         );
         return new UserInspection(
             settings.IsSuccess ? settingsStore : null,
-            settings.IsSuccess && ignore.IsSuccess ? ignore.Value : null
+            settings.IsSuccess && ignore.IsSuccess ? ignore.Value : null,
+            settingsStore.SettingsDirectory
         );
     }
 
     private void AddCacheChecks(
         string projectDirectory,
         ProjectConfiguration? configuration,
+        string? settingsDirectory,
         List<DoctorCheckResult> checks
     )
     {
@@ -327,12 +334,49 @@ internal sealed class DoctorService(
             AddDirectoryCheck("Source cache", sourceCacheRoot, requiresSourceCache, checks);
         }
 
-        AddDirectoryCheck(
-            "Project Git cache",
-            fileSystem.Path.Combine(projectDirectory, ".lunapack", "git-sources"),
-            requiresProjectCache,
-            checks
-        );
+        AddProjectCacheCheck(settingsDirectory, projectDirectory, requiresProjectCache, checks);
+    }
+
+    private void AddProjectCacheCheck(
+        string? settingsDirectory,
+        string projectDirectory,
+        bool required,
+        List<DoctorCheckResult> checks
+    )
+    {
+        if (settingsDirectory is null)
+        {
+            return;
+        }
+
+        try
+        {
+            AddDirectoryCheck(
+                "Project Git cache",
+                new GitSourceCache(fileSystem, settingsDirectory).GetCacheDirectory(
+                    projectDirectory
+                ),
+                required,
+                checks
+            );
+        }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+            )
+        {
+            checks.Add(
+                new DoctorCheckResult(
+                    "Project Git cache",
+                    required ? DoctorCheckStatus.Fail : DoctorCheckStatus.Info,
+                    "The project Git cache path could not be resolved.",
+                    $"Set a valid absolute LUNAPACK_USER_PROFILE. {exception.Message}"
+                )
+            );
+        }
     }
 
     private void AddDirectoryCheck(
@@ -606,6 +650,7 @@ internal sealed class DoctorService(
 
     private sealed record UserInspection(
         UserSettingsStore? SettingsStore,
-        ConfiguredSourceIgnoreService.SourceIgnoreContext? IgnoreContext
+        ConfiguredSourceIgnoreService.SourceIgnoreContext? IgnoreContext,
+        string? SettingsDirectory
     );
 }

@@ -35,7 +35,8 @@ make an otherwise equivalent URL a different source. A URL that identifies a
 different repository is still rejected.
 
 Git must be available on the process path. LunaPack caches discovered Git metadata
-under the workspace `.lunapack` directory and never stores Git credentials there.
+under `<profile>/.lunapack/cache/git-sources/<project-sha256>` and never stores
+Git credentials there.
 Online lifecycle operations resolve the configured ref or remote HEAD and reload
 the manifest from that commit instead of trusting cached manifest content. The
 cache can still support explicitly cached catalog presentation, but it does not

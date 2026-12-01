@@ -1,26 +1,17 @@
-using System.IO.Abstractions;
-using Lunapack.Cli.Packs.Planning;
-using Lunapack.Cli.Sources.Git;
+using Lunapack.Cli.Cache;
 
 namespace Lunapack.Cli.Packs.ExternalSources;
 
 internal sealed class ExternalSourceMaterialization(
-    IFileSystem fileSystem,
     ExternalContentRoots roots,
-    string? workspace,
-    IOperationSnapshotSecurity snapshotSecurity
+    LunapackTemporaryWorkspace workspace
 ) : IAsyncDisposable
 {
     public ExternalContentRoots Roots { get; } = roots;
 
     public ValueTask DisposeAsync()
     {
-        if (workspace is not null)
-        {
-            snapshotSecurity.PrepareForDelete(fileSystem, workspace);
-        }
-
-        GitTemporaryWorkspace.Delete(fileSystem, workspace);
+        workspace.Dispose();
         return ValueTask.CompletedTask;
     }
 }

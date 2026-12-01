@@ -6,6 +6,7 @@ using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Audit;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Catalog.Commands;
 using Lunapack.Cli.Doctor;
@@ -40,7 +41,8 @@ internal sealed class CliApplication(
     UserSettingsStore? userSettingsStore = null,
     IGitProcessRunner? gitProcessRunner = null,
     CompletionScriptInstallerResolver? completionScriptInstallerResolver = null,
-    IDoctorService? doctorService = null
+    IDoctorService? doctorService = null,
+    CacheCommandHandler? cacheCommandHandler = null
 )
 {
     public async Task<int> RunAsync(
@@ -72,15 +74,15 @@ internal sealed class CliApplication(
             streams.CommandOutput,
             streams.DiagnosticOutput
         );
-        var doctorExitCode = await TryRunDoctorAsync(
+        var stateIndependentExitCode = await TryRunStateIndependentAsync(
             args,
             projectDirectory,
             console,
             invocationConfiguration
         );
-        if (doctorExitCode is not null)
+        if (stateIndependentExitCode is not null)
         {
-            return doctorExitCode.Value;
+            return stateIndependentExitCode.Value;
         }
 
         var nextStepRenderer = new NextStepRenderer(console);
@@ -128,6 +130,23 @@ internal sealed class CliApplication(
         DebugUnlessSbom(console, streams, completionMessage);
 
         return commandExitCode;
+    }
+
+    private async Task<int?> TryRunStateIndependentAsync(
+        string[] args,
+        string projectDirectory,
+        CliConsole console,
+        InvocationConfiguration invocationConfiguration
+    )
+    {
+        var doctorExitCode = await TryRunDoctorAsync(
+            args,
+            projectDirectory,
+            console,
+            invocationConfiguration
+        );
+        return doctorExitCode
+            ?? await TryRunCacheAsync(args, projectDirectory, console, invocationConfiguration);
     }
 
     private static InvocationBootstrap CreateInvocationBootstrap(
@@ -335,6 +354,7 @@ internal sealed class CliApplication(
         ConfigureRootAction(rootCommand, services, projectDirectory, workspaceOption, console);
         AddPreferenceCommands(rootCommand, services, projectDirectory, workspaceOption, console);
         AddDoctorCommand(rootCommand, projectDirectory, workspaceOption, console);
+        AddCacheCommand(rootCommand, projectDirectory, workspaceOption, console);
 
         AddProjectCommands(
             rootCommand,
@@ -435,6 +455,76 @@ internal sealed class CliApplication(
 
     private DoctorCommandHandler CreateDoctorCommandHandler(CliConsole console) =>
         new(CreateDoctorService(console), new WorkspaceDirectoryResolver(fileSystem), console);
+
+    private async Task<int?> TryRunCacheAsync(
+        string[] args,
+        string projectDirectory,
+        CliConsole console,
+        InvocationConfiguration invocationConfiguration
+    )
+    {
+        if (
+            !CliOutputFormatOption.TryGetCommand(args, out var command)
+            || !string.Equals(command, "cache", StringComparison.Ordinal)
+        )
+        {
+            return null;
+        }
+
+        var rootCommand = new RootCommand("Manage LunaPack packs.");
+        var workspaceOption = CreateWorkspaceOption();
+        rootCommand.Options.Add(workspaceOption);
+        rootCommand.Options.Add(CreateLogLevelOption());
+        rootCommand.Options.Add(CreateSuppressNextStepsOption());
+        rootCommand.Add(
+            CreateCacheCommandHandler(console).CreateCommand(projectDirectory, workspaceOption)
+        );
+        var parseResult = rootCommand.Parse(args);
+        return await parseResult.InvokeAsync(invocationConfiguration);
+    }
+
+    private void AddCacheCommand(
+        RootCommand rootCommand,
+        string projectDirectory,
+        Option<string?> workspaceOption,
+        CliConsole console
+    ) =>
+        rootCommand.Add(
+            CreateCacheCommandHandler(console).CreateCommand(projectDirectory, workspaceOption)
+        );
+
+    private CacheCommandHandler CreateCacheCommandHandler(CliConsole console)
+    {
+        if (cacheCommandHandler is not null)
+        {
+            return cacheCommandHandler;
+        }
+
+        var inventoryService = CreateCacheInventoryService();
+        return new(
+            inventoryService,
+            CreateCacheCleanupService(inventoryService),
+            new WorkspaceDirectoryResolver(fileSystem),
+            console
+        );
+    }
+
+    private CacheInventoryService CreateCacheInventoryService()
+    {
+        var settingsStore = userSettingsStore ?? new UserSettingsStore(fileSystem);
+        return new(
+            fileSystem,
+            TimeProvider.System,
+            gitSourceCache: new GitSourceCache(fileSystem, settingsStore)
+        );
+    }
+
+    private CacheCleanupService CreateCacheCleanupService(CacheInventoryService inventoryService) =>
+        new(
+            fileSystem,
+            inventoryService,
+            new CacheEntryRemover(fileSystem, new OperationSnapshotSecurity())
+        );
 
     private IDoctorService CreateDoctorService(CliConsole console)
     {

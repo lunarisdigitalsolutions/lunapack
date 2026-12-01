@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Sources.Git;
 
 namespace Lunapack.Cli.Links;
@@ -8,11 +9,13 @@ namespace Lunapack.Cli.Links;
 internal sealed class LinkOperationWorkspace : IDisposable
 {
     private readonly IFileSystem _fileSystem;
+    private readonly LunapackTemporaryWorkspace _workspace;
 
-    private LinkOperationWorkspace(IFileSystem fileSystem, string directory)
+    private LinkOperationWorkspace(IFileSystem fileSystem, LunapackTemporaryWorkspace workspace)
     {
         _fileSystem = fileSystem;
-        Directory = directory;
+        _workspace = workspace;
+        Directory = workspace.Path;
     }
 
     public string Directory { get; }
@@ -21,14 +24,23 @@ internal sealed class LinkOperationWorkspace : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
 
-        var directory = fileSystem.Path.Combine(
-            fileSystem.Path.GetTempPath(),
-            "lunapack",
-            "links",
-            Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture)
+        var path = LunapackTemporaryPaths.CreateLinksWorkspace(fileSystem);
+        var workspace = LunapackTemporaryWorkspace.Create(
+            fileSystem,
+            CacheLocationKind.Links,
+            path,
+            cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath)
         );
-        fileSystem.Directory.CreateDirectory(directory);
-        return new LinkOperationWorkspace(fileSystem, directory);
+        try
+        {
+            fileSystem.Directory.CreateDirectory(path);
+            return new LinkOperationWorkspace(fileSystem, workspace);
+        }
+        catch
+        {
+            workspace.Dispose();
+            throw;
+        }
     }
 
     public async Task<ManifestOperationResult<string>> WriteAsync(
@@ -101,5 +113,5 @@ internal sealed class LinkOperationWorkspace : IDisposable
 
     public byte[] Read(string snapshotPath) => _fileSystem.File.ReadAllBytes(snapshotPath);
 
-    public void Dispose() => GitTemporaryWorkspace.Delete(_fileSystem, Directory);
+    public void Dispose() => _workspace.Dispose();
 }

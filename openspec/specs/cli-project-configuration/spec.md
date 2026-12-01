@@ -375,22 +375,22 @@ repository components rather than silently changing repository identity.
   or no path
 - **THEN** Luna persists the canonical path or omits the empty path
 
-### Requirement: Ignore project-local Luna state on initialization
+### Requirement: Keep cache state out of project initialization
 
-`luna init` SHALL ensure the project-root `.gitignore` excludes `/.lunapack/`.
-It SHALL preserve existing entries, avoid duplicate rules, and report a failure
-if it cannot update the ignore file.
+`luna init` SHALL create only the Luna project and lock documents. It SHALL NOT
+create or modify the project-root `.gitignore` for generated cache state because
+Luna-owned Git metadata is stored in the canonical user profile.
 
 #### Scenario: Initialize without a gitignore
 
 - **WHEN** `luna init` runs in a project without a root `.gitignore`
-- **THEN** the new `.gitignore` contains `/.lunapack/`
+- **THEN** Luna creates project state without creating `.gitignore`
 
 #### Scenario: Preserve an existing gitignore
 
 - **WHEN** `luna init` runs with an existing `.gitignore`
-- **THEN** existing entries remain unchanged and `/.lunapack/` appears exactly
-  once after initialization, including repeated runs
+- **THEN** Luna leaves every existing entry unchanged and does not add a
+  `/.lunapack/` rule
 
 ### Requirement: Preserve local state across source rename
 

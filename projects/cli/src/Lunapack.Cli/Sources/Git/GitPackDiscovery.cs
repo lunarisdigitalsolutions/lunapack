@@ -3,6 +3,7 @@ using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Project;
@@ -60,6 +61,22 @@ internal sealed class GitPackDiscovery(
             );
         }
 
+        var cacheSession = GitSourceCacheSession.Open(
+            fileSystem,
+            cache,
+            projectDirectory,
+            source,
+            effectiveResourceLimits,
+            cancellationToken
+        );
+        if (cacheSession.Value is not { } session)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                cacheSession.Error ?? "Unable to prepare the Git source cache."
+            );
+        }
+        using var cacheSessionScope = session;
+
         var authorization = await transportPolicy.AuthorizeAsync(
             projectDirectory,
             source.Url,
@@ -100,28 +117,47 @@ internal sealed class GitPackDiscovery(
             );
         }
 
+        return PersistDiscoveredCatalog(
+            projectDirectory,
+            source,
+            sourceOrder,
+            resolvedSource,
+            packs,
+            effectiveResourceLimits
+        );
+    }
+
+    private ManifestOperationResult<IReadOnlyList<CatalogPack>> PersistDiscoveredCatalog(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        int sourceOrder,
+        GitSourceResolution resolution,
+        List<GitCachedPack> packs,
+        ResourceLimits resourceLimits
+    )
+    {
         var newEntry = new GitSourceCacheEntry
         {
             Source = GitSourceCacheIdentity.Create(source),
-            ResolvedCommit = resolvedSource.ResolvedCommit,
-            DefaultBranch = resolvedSource.DefaultBranch,
+            ResolvedCommit = resolution.ResolvedCommit,
+            DefaultBranch = resolution.DefaultBranch,
             Packs = packs,
         };
-        var currentEntry = cache.Load(projectDirectory, source, effectiveResourceLimits);
+        var currentEntry = cache.Load(projectDirectory, source, resourceLimits);
         if (
             currentEntry.Value is { } cachedEntry
             && GitSourceCache.AreEquivalent(cachedEntry, newEntry)
         )
         {
             return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(
-                CreateCatalog(source, sourceOrder, resolvedSource.ResolvedCommit, packs)
+                CreateCatalog(source, sourceOrder, resolution.ResolvedCommit, packs)
             );
         }
 
-        var saved = cache.Save(projectDirectory, newEntry, effectiveResourceLimits);
+        var saved = cache.Save(projectDirectory, newEntry, resourceLimits);
         return saved.IsSuccess
             ? ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(
-                CreateCatalog(source, sourceOrder, resolvedSource.ResolvedCommit, packs)
+                CreateCatalog(source, sourceOrder, resolution.ResolvedCommit, packs)
             )
             : ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
                 saved.Error ?? "Unable to persist Git source cache."
@@ -174,6 +210,21 @@ internal sealed class GitPackDiscovery(
         ResourceLimits? resourceLimits = null
     )
     {
+        var cacheSession = GitSourceCacheSession.Open(
+            fileSystem,
+            cache,
+            projectDirectory,
+            source,
+            resourceLimits
+        );
+        if (cacheSession.Value is not { } session)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                cacheSession.Error ?? "Unable to prepare the Git source cache."
+            );
+        }
+        using var cacheSessionScope = session;
+
         var loadedCache = cache.Load(projectDirectory, source, resourceLimits);
         return loadedCache.Value is { } entry
             ? ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(
@@ -190,20 +241,22 @@ internal sealed class GitPackDiscovery(
         CancellationToken cancellationToken
     )
     {
-        var workspace = fileSystem.Path.Combine(
-            Path.GetTempPath(),
-            "lunapack",
-            "git-sources",
-            "temporary",
-            Guid.NewGuid().ToString("N")
-        );
+        var workspacePath = LunapackTemporaryPaths.CreateGitDiscoveryWorkspace(fileSystem);
+        LunapackTemporaryWorkspace? workspace = null;
         var timeout = TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds);
         try
         {
+            workspace = LunapackTemporaryWorkspace.Create(
+                fileSystem,
+                CacheLocationKind.GitDiscovery,
+                workspacePath,
+                cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath),
+                cancellationToken
+            );
             var preparationFailure = await PrepareWorkspaceAsync(
                 source,
                 resolvedCommit,
-                workspace,
+                workspacePath,
                 timeout,
                 transportMode,
                 cancellationToken
@@ -216,7 +269,7 @@ internal sealed class GitPackDiscovery(
             var listed = await ListRepositoryPathsAsync(
                 source,
                 resolvedCommit,
-                workspace,
+                workspacePath,
                 timeout,
                 resourceLimits,
                 transportMode,
@@ -243,7 +296,7 @@ internal sealed class GitPackDiscovery(
             var packs = await DiscoverPacksAsync(
                 source,
                 resolvedCommit,
-                workspace,
+                workspacePath,
                 timeout,
                 repositoryPaths,
                 resourceLimits,
@@ -258,7 +311,7 @@ internal sealed class GitPackDiscovery(
         }
         finally
         {
-            GitTemporaryWorkspace.Delete(fileSystem, workspace);
+            workspace?.Dispose();
         }
     }
 

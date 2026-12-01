@@ -143,7 +143,8 @@ const sidebars = {
                   items: [
                     'cli/commands/audit',
                     'cli/commands/sbom',
-                    'cli/commands/hooks'
+                    'cli/commands/hooks',
+                    'cli/commands/cache'
                   ]
                 }
               ]

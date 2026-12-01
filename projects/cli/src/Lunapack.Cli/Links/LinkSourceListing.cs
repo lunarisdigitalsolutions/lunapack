@@ -1,3 +1,4 @@
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Git;
 
@@ -22,5 +23,17 @@ internal sealed record LinkSourceListing(
 
     public Action? Cleanup { get; init; }
 
-    public void Dispose() => Cleanup?.Invoke();
+    public CacheEntryLease? CacheLease { get; init; }
+
+    public void Dispose()
+    {
+        try
+        {
+            Cleanup?.Invoke();
+        }
+        finally
+        {
+            CacheLease?.Dispose();
+        }
+    }
 }

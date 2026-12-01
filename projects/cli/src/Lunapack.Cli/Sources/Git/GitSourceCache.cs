@@ -8,14 +8,16 @@ using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Project;
+using Lunapack.Cli.Trust;
 using NuGet.Versioning;
 
 namespace Lunapack.Cli.Sources.Git;
 
-internal sealed class GitSourceCache(IFileSystem fileSystem)
+internal sealed class GitSourceCache
 {
     public const int CacheVersion = 1;
 
@@ -24,6 +26,22 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
+
+    private readonly IFileSystem _fileSystem;
+    private readonly UserProjectCacheRoot _userCacheRoot;
+
+    public GitSourceCache(IFileSystem fileSystem)
+        : this(fileSystem, new UserSettingsStore(fileSystem).SettingsDirectory) { }
+
+    public GitSourceCache(IFileSystem fileSystem, UserSettingsStore userSettingsStore)
+        : this(fileSystem, userSettingsStore.SettingsDirectory) { }
+
+    public GitSourceCache(IFileSystem fileSystem, string settingsDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        _fileSystem = fileSystem;
+        _userCacheRoot = new UserProjectCacheRoot(fileSystem, settingsDirectory);
+    }
 
     public ManifestOperationResult<GitSourceCacheEntry?> Load(
         string projectDirectory,
@@ -34,7 +52,159 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
         var limits = resourceLimits ?? ResourceLimits.Default;
         var identity = GitSourceCacheIdentity.Create(source);
         var cachePath = GetCachePath(projectDirectory, identity);
-        if (!fileSystem.File.Exists(cachePath))
+        return LoadAtPath(projectDirectory, identity, cachePath, limits);
+    }
+
+    public ManifestOperationResult<bool> MigrateLegacy(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        ResourceLimits? resourceLimits = null
+    )
+    {
+        var limits = resourceLimits ?? ResourceLimits.Default;
+        var legacyPath = GetLegacyCachePath(projectDirectory, source);
+        if (!_fileSystem.File.Exists(legacyPath))
+        {
+            return ManifestOperationResult<bool>.Success(false);
+        }
+
+        var legacyRoot = CachePathGuard.ValidateRoot(
+            _fileSystem,
+            GetLegacyCacheDirectory(projectDirectory),
+            rejectRootAliases: true
+        );
+        if (!legacyRoot.IsSuccess)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                legacyRoot.Error ?? "The legacy Git source cache path is unsafe."
+            );
+        }
+
+        try
+        {
+            return MigrateLegacyEntry(projectDirectory, source, legacyPath, limits);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                $"Unable to migrate the legacy Git source cache: {exception.Message}"
+            );
+        }
+    }
+
+    private ManifestOperationResult<bool> MigrateLegacyEntry(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        string legacyPath,
+        ResourceLimits limits
+    )
+    {
+        if (_fileSystem.File.GetAttributes(legacyPath).HasFlag(FileAttributes.ReparsePoint))
+        {
+            _fileSystem.File.Delete(legacyPath);
+            DeleteLegacyDirectoryIfEmpty(projectDirectory);
+            return ManifestOperationResult<bool>.Success(true);
+        }
+
+        var identity = GitSourceCacheIdentity.Create(source);
+        var currentPath = GetCachePath(projectDirectory, identity);
+        if (_fileSystem.File.Exists(currentPath))
+        {
+            var current = LoadAtPath(
+                projectDirectory,
+                identity,
+                currentPath,
+                limits,
+                propagateReadFailure: true
+            );
+            if (!current.IsSuccess)
+            {
+                return ManifestOperationResult<bool>.Failure(
+                    current.Error ?? "Unable to validate the current Git source cache.",
+                    current.ErrorKind
+                );
+            }
+
+            if (current.Value is not null)
+            {
+                _fileSystem.File.Delete(legacyPath);
+                DeleteLegacyDirectoryIfEmpty(projectDirectory);
+                return ManifestOperationResult<bool>.Success(true);
+            }
+        }
+
+        var legacy = LoadAtPath(
+            projectDirectory,
+            identity,
+            legacyPath,
+            limits,
+            propagateReadFailure: true
+        );
+        if (!legacy.IsSuccess)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                legacy.Error ?? "Unable to read the legacy Git source cache.",
+                legacy.ErrorKind
+            );
+        }
+
+        if (legacy.Value is { } entry)
+        {
+            var saved = Save(projectDirectory, entry, limits);
+            if (!saved.IsSuccess)
+            {
+                return ManifestOperationResult<bool>.Failure(
+                    saved.Error ?? "Unable to migrate the legacy Git source cache.",
+                    saved.ErrorKind
+                );
+            }
+        }
+
+        _fileSystem.File.Delete(legacyPath);
+        DeleteLegacyDirectoryIfEmpty(projectDirectory);
+        return ManifestOperationResult<bool>.Success(true);
+    }
+
+    public ManifestOperationResult<bool> PrepareCache(string projectDirectory)
+    {
+        try
+        {
+            var cacheDirectory = GetCacheDirectory(projectDirectory);
+            var relative = _fileSystem.Path.GetRelativePath(
+                _userCacheRoot.SettingsDirectory,
+                cacheDirectory
+            );
+            var current = _userCacheRoot.SettingsDirectory;
+            EnsurePrivateDirectory(current);
+            foreach (
+                var segment in ProjectPath
+                    .Normalize(relative)
+                    .Split('/', StringSplitOptions.RemoveEmptyEntries)
+            )
+            {
+                current = _fileSystem.Path.Combine(current, segment);
+                EnsurePrivateDirectory(current);
+            }
+
+            return ManifestOperationResult<bool>.Success(true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                $"Unable to prepare the user Git source cache: {exception.Message}"
+            );
+        }
+    }
+
+    private ManifestOperationResult<GitSourceCacheEntry?> LoadAtPath(
+        string projectDirectory,
+        GitSourceCacheIdentity identity,
+        string cachePath,
+        ResourceLimits limits,
+        bool propagateReadFailure = false
+    )
+    {
+        if (!_fileSystem.File.Exists(cachePath))
         {
             return ManifestOperationResult<GitSourceCacheEntry?>.Success(null);
         }
@@ -42,7 +212,7 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
         try
         {
             var read = BoundedFileReader.ReadBytes(
-                fileSystem,
+                _fileSystem,
                 cachePath,
                 limits.LockFileBytes,
                 "Git source cache"
@@ -64,8 +234,15 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
                 ? ManifestOperationResult<GitSourceCacheEntry?>.Success(null)
                 : ManifestOperationResult<GitSourceCacheEntry?>.Success(entry);
         }
-        catch (Exception exception)
-            when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return propagateReadFailure
+                ? ManifestOperationResult<GitSourceCacheEntry?>.Failure(
+                    $"Unable to read Git source cache '{cachePath}': {exception.Message}"
+                )
+                : ManifestOperationResult<GitSourceCacheEntry?>.Success(null);
+        }
+        catch (JsonException)
         {
             return ManifestOperationResult<GitSourceCacheEntry?>.Success(null);
         }
@@ -105,11 +282,18 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
             }
         }
 
-        var cacheDirectory = GetCacheDirectory(projectDirectory);
-        var cachePath = GetCachePath(projectDirectory, accountedEntry.Source);
-        var temporaryPath = $"{cachePath}.{Guid.NewGuid():N}.tmp";
+        string? temporaryPath = null;
         try
         {
+            var prepared = PrepareCache(projectDirectory);
+            if (!prepared.IsSuccess)
+            {
+                return prepared;
+            }
+
+            var cacheDirectory = GetCacheDirectory(projectDirectory);
+            var cachePath = GetCachePath(projectDirectory, accountedEntry.Source);
+            temporaryPath = $"{cachePath}.{Guid.NewGuid():N}.tmp";
             var content = JsonSerializer.Serialize(
                 accountedEntry,
                 LunapackJsonContext.Default.GitSourceCacheEntry
@@ -123,9 +307,9 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
                 );
             }
 
-            fileSystem.Directory.CreateDirectory(cacheDirectory);
-            fileSystem.File.WriteAllText(temporaryPath, content);
-            fileSystem.File.Move(temporaryPath, cachePath, overwrite: true);
+            _fileSystem.Directory.CreateDirectory(cacheDirectory);
+            _fileSystem.File.WriteAllText(temporaryPath, content);
+            _fileSystem.File.Move(temporaryPath, cachePath, overwrite: true);
             return ManifestOperationResult<bool>.Success(true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -136,9 +320,9 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
         }
         finally
         {
-            if (fileSystem.File.Exists(temporaryPath))
+            if (temporaryPath is not null && _fileSystem.File.Exists(temporaryPath))
             {
-                fileSystem.File.Delete(temporaryPath);
+                _fileSystem.File.Delete(temporaryPath);
             }
         }
     }
@@ -160,8 +344,30 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
         return JsonNode.DeepEquals(leftNode, rightNode);
     }
 
-    private string GetCacheDirectory(string projectDirectory) =>
-        fileSystem.Path.Combine(projectDirectory, ".lunapack", "git-sources");
+    internal string GetCacheDirectory(string projectDirectory) =>
+        _userCacheRoot.Resolve(projectDirectory, "git-sources");
+
+    internal string SettingsDirectory => _userCacheRoot.SettingsDirectory;
+
+    internal string GetCacheCollectionDirectory() =>
+        _fileSystem.Path.Combine(SettingsDirectory, "cache", "git-sources");
+
+    internal string GetLegacyCachePath(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source
+    ) =>
+        _fileSystem.Path.Combine(
+            GetLegacyCacheDirectory(projectDirectory),
+            $"{GetFileName(GitSourceCacheIdentity.Create(source))}.json"
+        );
+
+    internal string GetLegacyCacheDirectory(string projectDirectory) =>
+        GetLegacyCacheDirectory(_fileSystem, projectDirectory);
+
+    internal static string GetLegacyCacheDirectory(
+        IFileSystem fileSystem,
+        string projectDirectory
+    ) => fileSystem.Path.Combine(projectDirectory, ".lunapack", "git-sources");
 
     private bool IsValidEntry(
         string projectDirectory,
@@ -225,7 +431,7 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
         }
 
         var normalizedPath = ProjectPath.NormalizeProjectRelativePath(
-            fileSystem,
+            _fileSystem,
             projectDirectory,
             pack.PackPath
         );
@@ -252,11 +458,78 @@ internal sealed class GitSourceCache(IFileSystem fileSystem)
             .SerializeToUtf8Bytes(manifest, LunapackJsonContext.Default.PackManifest)
             .LongLength;
 
+    internal string GetCachePath(string projectDirectory, ProjectConfiguration.GitSource source) =>
+        GetCachePath(projectDirectory, GitSourceCacheIdentity.Create(source));
+
     private string GetCachePath(string projectDirectory, GitSourceCacheIdentity identity) =>
-        fileSystem.Path.Combine(
+        _fileSystem.Path.Combine(
             GetCacheDirectory(projectDirectory),
             $"{GetFileName(identity)}.json"
         );
+
+    private void DeleteLegacyDirectoryIfEmpty(string projectDirectory)
+    {
+        var legacyDirectory = GetLegacyCacheDirectory(projectDirectory);
+        if (
+            _fileSystem.Directory.Exists(legacyDirectory)
+            && !_fileSystem
+                .Directory.EnumerateFileSystemEntries(
+                    legacyDirectory,
+                    "*",
+                    SearchOption.TopDirectoryOnly
+                )
+                .Any()
+        )
+        {
+            _fileSystem.Directory.Delete(legacyDirectory);
+            var legacyRoot = _fileSystem.Path.GetDirectoryName(legacyDirectory);
+            if (
+                !string.IsNullOrEmpty(legacyRoot)
+                && _fileSystem.Directory.Exists(legacyRoot)
+                && !_fileSystem
+                    .Directory.EnumerateFileSystemEntries(
+                        legacyRoot,
+                        "*",
+                        SearchOption.TopDirectoryOnly
+                    )
+                    .Any()
+            )
+            {
+                _fileSystem.Directory.Delete(legacyRoot);
+            }
+        }
+    }
+
+    private void EnsurePrivateDirectory(string directory)
+    {
+        if (_fileSystem.Directory.Exists(directory))
+        {
+            if (_fileSystem is FileSystem)
+            {
+                var error = UserSettingsPathSecurity.ValidateExisting(
+                    _fileSystem,
+                    directory,
+                    directory: true
+                );
+                if (error is not null)
+                {
+                    throw new IOException(error);
+                }
+            }
+
+            return;
+        }
+
+        if (!_fileSystem.Directory.Exists(directory))
+        {
+            _fileSystem.Directory.CreateDirectory(directory);
+        }
+
+        if (_fileSystem is FileSystem)
+        {
+            UserSettingsPathSecurity.Apply(directory, directory: true);
+        }
+    }
 
     private static string GetFileName(GitSourceCacheIdentity identity) =>
         Convert

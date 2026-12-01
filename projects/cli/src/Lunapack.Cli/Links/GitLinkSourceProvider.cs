@@ -1,8 +1,8 @@
-using System.Globalization;
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Git;
@@ -90,11 +90,46 @@ internal sealed class GitLinkSourceProvider(
             Url = gitSource.Url,
         };
 
-        var limits = resourceLimits ?? ResourceLimits.Default;
-        var cached = cache.LoadMetadata(identity, resolvedRef.ResolvedCommit, limits);
-        return cached is null
+        return await ListAtResolvedCommitAsync(
+            effectiveSource,
+            identity,
+            provenance,
+            resourceLimits ?? ResourceLimits.Default,
+            transportMode,
+            cancellationToken
+        );
+    }
+
+    private async Task<ManifestOperationResult<LinkSourceListing>> ListAtResolvedCommitAsync(
+        ProjectConfiguration.GitSource source,
+        ConfiguredSourceIdentity identity,
+        GitSourceProvenance provenance,
+        ResourceLimits limits,
+        GitTransportMode transportMode,
+        CancellationToken cancellationToken
+    )
+    {
+        CacheEntryLease cacheLease;
+        try
+        {
+            cacheLease = CacheEntryLease.Acquire(
+                fileSystem,
+                new(CacheLocationKind.GitLinkContent, cache.CacheRoot),
+                cache.GetCommitDirectory(identity, provenance.ResolvedCommit),
+                cancellationToken
+            );
+        }
+        catch (IOException exception)
+        {
+            return ManifestOperationResult<LinkSourceListing>.Failure(
+                $"Unable to acquire the Git link cache lease: {exception.Message}"
+            );
+        }
+
+        var cached = cache.LoadMetadata(identity, provenance.ResolvedCommit, limits);
+        var result = cached is null
             ? await ListFromGitAsync(
-                effectiveSource,
+                source,
                 identity,
                 provenance,
                 limits,
@@ -105,13 +140,28 @@ internal sealed class GitLinkSourceProvider(
                 CreateListing(
                     identity,
                     provenance,
-                    string.Empty,
+                    repository: string.Empty,
                     cached.Tree,
                     transportMode,
-                    effectiveSource.Name,
-                    null
+                    source.Name,
+                    cleanup: null,
+                    cacheLease
                 )
             );
+        if (result.Value is not { } listing)
+        {
+            cacheLease.Dispose();
+            return result;
+        }
+
+        return listing.CacheLease is null
+            ? ManifestOperationResult<LinkSourceListing>.Success(
+                listing with
+                {
+                    CacheLease = cacheLease,
+                }
+            )
+            : result;
     }
 
     public Task<ManifestOperationResult<IReadOnlyDictionary<string, string>>> MaterializeAsync(
@@ -214,6 +264,49 @@ internal sealed class GitLinkSourceProvider(
     )
     {
         var repository = CreateRepositoryDirectory();
+        var workspace = LunapackTemporaryWorkspace.Create(
+            fileSystem,
+            CacheLocationKind.Links,
+            repository,
+            cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath),
+            cancellationToken
+        );
+        var transferred = false;
+        try
+        {
+            var result = await CreateGitListingAsync(
+                source,
+                identity,
+                provenance,
+                resourceLimits,
+                transportMode,
+                repository,
+                workspace,
+                cancellationToken
+            );
+            transferred = result.Value is not null;
+            return result;
+        }
+        finally
+        {
+            if (!transferred)
+            {
+                workspace.Dispose();
+            }
+        }
+    }
+
+    private async Task<ManifestOperationResult<LinkSourceListing>> CreateGitListingAsync(
+        ProjectConfiguration.GitSource source,
+        ConfiguredSourceIdentity identity,
+        GitSourceProvenance provenance,
+        ResourceLimits resourceLimits,
+        GitTransportMode transportMode,
+        string repository,
+        LunapackTemporaryWorkspace workspace,
+        CancellationToken cancellationToken
+    )
+    {
         var fetched = await FetchAsync(
             repository,
             source.Url,
@@ -225,7 +318,6 @@ internal sealed class GitLinkSourceProvider(
         );
         if (!fetched.IsSuccess)
         {
-            GitTemporaryWorkspace.Delete(fileSystem, repository);
             return ManifestOperationResult<LinkSourceListing>.Failure(
                 fetched.Error ?? "Unable to fetch the Git link source."
             );
@@ -245,7 +337,6 @@ internal sealed class GitLinkSourceProvider(
         );
         if (listed.Value is not { } output)
         {
-            GitTemporaryWorkspace.Delete(fileSystem, repository);
             return ManifestOperationResult<LinkSourceListing>.Failure(
                 GitSourceFailureFormatter.Format(
                     source.Name,
@@ -256,7 +347,6 @@ internal sealed class GitLinkSourceProvider(
         }
         if (output.StandardOutputTruncated)
         {
-            GitTemporaryWorkspace.Delete(fileSystem, repository);
             return ManifestOperationResult<LinkSourceListing>.Failure(
                 "Git link tree output was truncated; the source cannot be resolved safely."
             );
@@ -272,25 +362,21 @@ internal sealed class GitLinkSourceProvider(
             },
             resourceLimits
         );
-        if (!persisted.IsSuccess)
-        {
-            GitTemporaryWorkspace.Delete(fileSystem, repository);
-            return ManifestOperationResult<LinkSourceListing>.Failure(
+        return persisted.IsSuccess
+            ? ManifestOperationResult<LinkSourceListing>.Success(
+                CreateListing(
+                    identity,
+                    provenance,
+                    repository,
+                    tree,
+                    transportMode,
+                    source.Name,
+                    workspace.Dispose
+                )
+            )
+            : ManifestOperationResult<LinkSourceListing>.Failure(
                 persisted.Error ?? "Unable to persist Git link cache metadata."
             );
-        }
-
-        return ManifestOperationResult<LinkSourceListing>.Success(
-            CreateListing(
-                identity,
-                provenance,
-                repository,
-                tree,
-                transportMode,
-                source.Name,
-                () => GitTemporaryWorkspace.Delete(fileSystem, repository)
-            )
-        );
     }
 
     private async Task<ManifestOperationResult<bool>> FetchAsync(
@@ -364,9 +450,17 @@ internal sealed class GitLinkSourceProvider(
         var repository = listing.RootDirectory;
         var createdRepository = repository.Length == 0;
         var materializationListing = listing;
+        LunapackTemporaryWorkspace? workspace = null;
         if (createdRepository)
         {
             repository = CreateRepositoryDirectory();
+            workspace = LunapackTemporaryWorkspace.Create(
+                fileSystem,
+                CacheLocationKind.Links,
+                repository,
+                cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath),
+                cancellationToken
+            );
             materializationListing = listing with { RootDirectory = repository };
         }
 
@@ -409,10 +503,7 @@ internal sealed class GitLinkSourceProvider(
         }
         finally
         {
-            if (createdRepository)
-            {
-                GitTemporaryWorkspace.Delete(fileSystem, repository);
-            }
+            workspace?.Dispose();
         }
     }
 
@@ -541,7 +632,8 @@ internal sealed class GitLinkSourceProvider(
         IReadOnlyList<GitLinkCacheEntry> tree,
         GitTransportMode transportMode,
         string sourceName,
-        Action? cleanup
+        Action? cleanup,
+        CacheEntryLease? cacheLease = null
     ) =>
         new(identity, provenance, repository, [.. tree.Select(entry => entry.Path)])
         {
@@ -553,6 +645,7 @@ internal sealed class GitLinkSourceProvider(
             TransportMode = transportMode,
             SourceName = sourceName,
             Cleanup = cleanup,
+            CacheLease = cacheLease,
         };
 
     internal static IReadOnlyList<GitLinkCacheEntry> ParseTree(string output, string? basePath)
@@ -597,10 +690,5 @@ internal sealed class GitLinkSourceProvider(
         TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds);
 
     private string CreateRepositoryDirectory() =>
-        fileSystem.Path.Combine(
-            fileSystem.Path.GetTempPath(),
-            "lunapack",
-            "links",
-            Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture)
-        );
+        LunapackTemporaryPaths.CreateLinksWorkspace(fileSystem);
 }

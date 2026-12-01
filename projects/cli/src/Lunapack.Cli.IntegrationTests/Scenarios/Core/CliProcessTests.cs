@@ -1,5 +1,8 @@
+using System.IO.Abstractions;
 using System.Text;
 using System.Text.Json;
+using Lunapack.Cli.Sources.Git;
+using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Core;
 
@@ -183,17 +186,11 @@ public sealed class CliProcessTests
 
         await InitializeAndAddSampleSourceAsync(workspace.Path);
         var managedFilePath = Path.Combine(workspace.Path, ".gitignore");
-        await Assert
-            .That(File.ReadAllText(managedFilePath).ReplaceLineEndings("\n"))
-            .IsEqualTo("/.lunapack/\n");
+        await Assert.That(File.Exists(managedFilePath)).IsFalse();
         var install = await CliProcess.InvokeAsync(workspace.Path, "install", "dotnet-gitignore");
 
         await Assert.That(install.ExitCode).IsEqualTo(0);
         await Assert.That(File.Exists(managedFilePath)).IsTrue();
-        await Assert
-            .That(File.ReadAllText(managedFilePath).ReplaceLineEndings("\n"))
-            .Contains("/.lunapack/\n");
-
         var uninstall = await CliProcess.InvokeAsync(
             workspace.Path,
             "uninstall",
@@ -201,9 +198,12 @@ public sealed class CliProcessTests
         );
 
         await Assert.That(uninstall.ExitCode).IsEqualTo(0);
-        await Assert
-            .That(File.ReadAllText(managedFilePath).ReplaceLineEndings("\n"))
-            .IsEqualTo("/.lunapack/\n");
+        if (File.Exists(managedFilePath))
+        {
+            await Assert
+                .That(File.ReadAllText(managedFilePath).ReplaceLineEndings("\n"))
+                .DoesNotContain("/.lunapack/");
+        }
     }
 
     [Test]
@@ -1019,9 +1019,20 @@ public sealed class CliProcessTests
             "packs"
         );
         var initialDiscover = await CliProcess.InvokeAsync(workspace.Path, "discover");
-        var cacheFilePath = Directory
-            .GetFiles(Path.Combine(workspace.Path, ".lunapack", "git-sources"))
-            .Single();
+        var fileSystem = new FileSystem();
+        var settings = new UserSettingsStore(
+            fileSystem,
+            Path.Combine(workspace.Path, ".lunapack-test-profile")
+        );
+        var cache = new GitSourceCache(fileSystem, settings);
+        var cacheDirectory = cache.GetCacheDirectory(workspace.Path);
+        var cacheFilePath = Directory.GetFiles(cacheDirectory).Single();
+        await Assert
+            .That(cacheDirectory)
+            .StartsWith(settings.SettingsDirectory + Path.DirectorySeparatorChar);
+        await Assert
+            .That(Directory.Exists(Path.Combine(workspace.Path, ".lunapack", "git-sources")))
+            .IsFalse();
         var expectedCacheTimestamp = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(cacheFilePath, expectedCacheTimestamp);
 
@@ -1063,6 +1074,43 @@ public sealed class CliProcessTests
         await Assert.That(refreshedDiscover.ExitCode).IsEqualTo(0);
         await Assert.That(refreshedDiscover.StandardOutput).Contains("example");
         await Assert.That(refreshedDiscover.StandardOutput).Contains("2.0.0");
+    }
+
+    [Test]
+    public async Task Discover_WhenLegacyGitCacheExists_MigratesToUserProfile()
+    {
+        using var workspace = new TestWorkspace();
+        using var repository = await CreateGitPackSourceAsync();
+        await CliProcess.InvokeAsync(workspace.Path, "init");
+        await CliProcess.InvokeAsync(
+            workspace.Path,
+            "sources",
+            "add",
+            "git",
+            "git",
+            repository.Path,
+            "--path",
+            "packs"
+        );
+        await CliProcess.InvokeAsync(workspace.Path, "discover");
+        var fileSystem = new FileSystem();
+        var settings = new UserSettingsStore(
+            fileSystem,
+            Path.Combine(workspace.Path, ".lunapack-test-profile")
+        );
+        var cache = new GitSourceCache(fileSystem, settings);
+        var userCacheFile = Directory.GetFiles(cache.GetCacheDirectory(workspace.Path)).Single();
+        var legacyRoot = GitSourceCache.GetLegacyCacheDirectory(fileSystem, workspace.Path);
+        Directory.CreateDirectory(legacyRoot);
+        var legacyFile = Path.Combine(legacyRoot, Path.GetFileName(userCacheFile));
+        File.Move(userCacheFile, legacyFile);
+
+        var migrated = await CliProcess.InvokeAsync(workspace.Path, "discover");
+
+        await Assert.That(migrated.ExitCode).IsEqualTo(0);
+        await Assert.That(File.Exists(userCacheFile)).IsTrue();
+        await Assert.That(File.Exists(legacyFile)).IsFalse();
+        await Assert.That(Directory.Exists(Path.Combine(workspace.Path, ".lunapack"))).IsFalse();
     }
 
     [Test]
