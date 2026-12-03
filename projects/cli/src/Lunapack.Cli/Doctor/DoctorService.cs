@@ -295,7 +295,7 @@ internal sealed class DoctorService(
         string sourceCacheRoot;
         try
         {
-            sourceCacheRoot = LinkSourceCacheRoot.Resolve(fileSystem);
+            sourceCacheRoot = LinkSourceCacheRoot.ResolveEntriesRoot(fileSystem);
         }
         catch (Exception exception)
             when (exception

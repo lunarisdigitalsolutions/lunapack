@@ -303,7 +303,8 @@ public sealed class OperationPackSnapshotterTests
     {
         public void ApplyDirectory(string path) { }
 
-        public void ApplyFile(string path) { }
+        public Stream CreateFile(IFileSystem fileSystem, string path) =>
+            fileSystem.File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
 
         public void MakeReadOnly(IFileSystem fileSystem, string root) { }
 

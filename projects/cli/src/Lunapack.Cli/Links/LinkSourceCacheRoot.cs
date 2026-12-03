@@ -48,6 +48,16 @@ internal static class LinkSourceCacheRoot
         };
     }
 
+    public static string ResolveEntriesRoot(IFileSystem fileSystem, string cacheRoot)
+    {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheRoot);
+        return fileSystem.Path.Combine(cacheRoot, "entries");
+    }
+
+    public static string ResolveEntriesRoot(IFileSystem fileSystem) =>
+        ResolveEntriesRoot(fileSystem, Resolve(fileSystem));
+
     private static LinkCachePlatform CurrentPlatform()
     {
         if (OperatingSystem.IsWindows())

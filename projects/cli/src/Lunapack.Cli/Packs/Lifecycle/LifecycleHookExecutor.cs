@@ -740,10 +740,7 @@ internal sealed class LifecycleHookExecutor(
 
     private void PrepareResultPath(string resultPath)
     {
-        fileSystem
-            .File.Open(resultPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)
-            .Dispose();
-        UserSettingsPathSecurity.Apply(resultPath, directory: false);
+        UserSettingsPathSecurity.CreatePrivateFile(fileSystem, resultPath).Dispose();
     }
 
     private async Task RequestAbortAsync(string controlPath)

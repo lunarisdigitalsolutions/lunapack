@@ -36,17 +36,17 @@ configured source.
 
 ## Managed locations
 
-| Content                              | Location                                                          |
-| ------------------------------------ | ----------------------------------------------------------------- |
-| Git link content, Windows            | `%LOCALAPPDATA%\LunaPack\cache\sources`                           |
-| Git link content, Linux              | `$XDG_CACHE_HOME/lunapack/sources` or `~/.cache/lunapack/sources` |
-| Git link content, macOS              | `~/Library/Caches/LunaPack/sources`                               |
-| Current project Git catalog metadata | `<profile>/.lunapack/cache/git-sources/<project-sha256>`          |
-| Legacy project Git catalog metadata  | `<workspace>/.lunapack/git-sources`                               |
-| Git discovery workspaces             | `<system-temp>/lunapack/git-sources/temporary`                    |
-| Pack and external-source workspaces  | `<system-temp>/lunapack/operations`                               |
-| Link workspaces                      | `<system-temp>/lunapack/links`                                    |
-| OCI workspaces                       | `<system-temp>/lunapack/oci`                                      |
+| Content                              | Location                                                                                      |
+| ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Git link content, Windows            | `%LOCALAPPDATA%\LunaPack\cache\sources\entries`                                               |
+| Git link content, Linux              | `$XDG_CACHE_HOME/lunapack/sources/entries` or `~/.cache/lunapack/sources/entries`             |
+| Git link content, macOS              | `~/Library/Caches/LunaPack/sources/entries`                                                   |
+| Current project Git catalog metadata | `<profile>/.lunapack/cache/git-sources/<project-sha256>`                                      |
+| Legacy project Git catalog metadata  | `<workspace>/.lunapack/git-sources`                                                           |
+| Git discovery workspaces             | `<profile>/.lunapack/cache/tmp/git`                                                           |
+| Pack and external-source workspaces  | `<profile>/.lunapack/cache/tmp/ops`                                                           |
+| Link workspaces                      | `<profile>/.lunapack/cache/tmp/links`                                                         |
+| OCI workspaces                       | `<profile>/.lunapack/cache/tmp/oci`                                                           |
 
 Only recognized entry names below those roots are managed. The roots and
 unrecognized children remain untouched. Luna never accepts a custom deletion

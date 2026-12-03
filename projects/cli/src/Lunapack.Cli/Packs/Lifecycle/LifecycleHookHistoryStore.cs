@@ -112,7 +112,7 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
 
         try
         {
-            var pathError = ValidateExistingPaths(includeLock: false);
+            var pathError = ValidateExistingPaths(includeLock: false, hardenDirectory: true);
             if (pathError is not null)
             {
                 return ManifestOperationResult<bool>.Failure(pathError);
@@ -256,8 +256,14 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
                 );
             }
 
-            fileSystem.File.WriteAllText(temporaryPath, content, _utf8);
-            UserSettingsPathSecurity.Apply(temporaryPath, directory: false);
+            using (
+                var stream = UserSettingsPathSecurity.CreatePrivateFile(fileSystem, temporaryPath)
+            )
+            using (var writer = new StreamWriter(stream, _utf8, bufferSize: 1024, leaveOpen: false))
+            {
+                writer.Write(content);
+            }
+
             fileSystem.File.Move(temporaryPath, HistoryPath, overwrite: true);
             return ManifestOperationResult<bool>.Success(true);
         }
@@ -282,7 +288,6 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
         {
             try
             {
-                var existed = fileSystem.File.Exists(lockPath);
                 if (fileSystem.Directory.Exists(lockPath))
                 {
                     return ManifestOperationResult<Stream>.Failure(
@@ -290,43 +295,30 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
                     );
                 }
 
-                if (existed)
+                if (fileSystem.File.Exists(lockPath))
                 {
-                    var pathError = UserSettingsPathSecurity.ValidateExisting(
+                    var pathError = UserSettingsPathSecurity.ValidatePrivateFileForUse(
                         fileSystem,
-                        lockPath,
-                        directory: false
+                        lockPath
                     );
                     if (pathError is not null)
                     {
                         return ManifestOperationResult<Stream>.Failure(pathError);
                     }
+
+                    return ManifestOperationResult<Stream>.Success(
+                        fileSystem.File.Open(
+                            lockPath,
+                            FileMode.Open,
+                            FileAccess.ReadWrite,
+                            FileShare.None
+                        )
+                    );
                 }
 
-                var stream = fileSystem.File.Open(
-                    lockPath,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None
+                return ManifestOperationResult<Stream>.Success(
+                    UserSettingsPathSecurity.CreatePrivateFile(fileSystem, lockPath, FileShare.None)
                 );
-                var transferOwnership = false;
-                try
-                {
-                    if (!existed)
-                    {
-                        UserSettingsPathSecurity.Apply(lockPath, directory: false);
-                    }
-
-                    transferOwnership = true;
-                    return ManifestOperationResult<Stream>.Success(stream);
-                }
-                finally
-                {
-                    if (!transferOwnership)
-                    {
-                        stream.Dispose();
-                    }
-                }
             }
             catch (IOException exception)
             {
@@ -346,7 +338,7 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
         );
     }
 
-    private string? ValidateExistingPaths(bool includeLock)
+    private string? ValidateExistingPaths(bool includeLock, bool hardenDirectory = false)
     {
         if (fileSystem.File.Exists(_settingsDirectory))
         {
@@ -358,11 +350,17 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
             return null;
         }
 
-        var directoryError = UserSettingsPathSecurity.ValidateExisting(
-            fileSystem,
-            _settingsDirectory,
-            directory: true
-        );
+        var directoryError = hardenDirectory
+            ? UserSettingsPathSecurity.HardenExisting(
+                fileSystem,
+                _settingsDirectory,
+                directory: true
+            )
+            : UserSettingsPathSecurity.ValidateExisting(
+                fileSystem,
+                _settingsDirectory,
+                directory: true
+            );
         if (directoryError is not null)
         {
             return directoryError;
@@ -373,13 +371,17 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
             return $"Lifecycle hook history path '{HistoryPath}' must be a regular file.";
         }
 
-        if (
-            fileSystem.File.Exists(HistoryPath)
-            && UserSettingsPathSecurity.ValidateExisting(fileSystem, HistoryPath, directory: false)
-                is { } historyError
-        )
+        if (fileSystem.File.Exists(HistoryPath))
         {
-            return historyError;
+            var historyError = UserSettingsPathSecurity.ValidateExisting(
+                fileSystem,
+                HistoryPath,
+                directory: false
+            );
+            if (historyError is not null)
+            {
+                return historyError;
+            }
         }
 
         if (!includeLock)
@@ -393,25 +395,17 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
             return $"Lifecycle hook history lock path '{lockPath}' must be a regular file.";
         }
 
-        return fileSystem.File.Exists(lockPath)
-            ? UserSettingsPathSecurity.ValidateExisting(fileSystem, lockPath, directory: false)
-            : null;
+        if (!fileSystem.File.Exists(lockPath))
+        {
+            return null;
+        }
+
+        return UserSettingsPathSecurity.ValidatePrivateFileForUse(fileSystem, lockPath);
     }
 
     private void EnsureSettingsDirectory()
     {
-        if (fileSystem.Directory.Exists(_settingsDirectory))
-        {
-            return;
-        }
-
-        fileSystem.Directory.CreateDirectory(_settingsDirectory);
-        UserSettingsPathSecurity.Apply(_settingsDirectory, directory: true);
-        var error = UserSettingsPathSecurity.ValidateExisting(
-            fileSystem,
-            _settingsDirectory,
-            directory: true
-        );
+        var error = UserSettingsPathSecurity.EnsurePrivateDirectory(fileSystem, _settingsDirectory);
         if (error is not null)
         {
             throw new IOException(error);

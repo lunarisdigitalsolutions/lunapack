@@ -881,31 +881,35 @@ public sealed class LinkProcessTests
     private static string? GetCachedCommit(string metadataPath) =>
         Path.GetFileName(Path.GetDirectoryName(metadataPath));
 
-    private static string GetGitLinkCacheRoot() =>
-        OperatingSystem.IsWindows()
-            ? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "LunaPack",
-                "cache",
-                "sources"
-            )
-        : OperatingSystem.IsMacOS()
-            ? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                "Library",
-                "Caches",
-                "LunaPack",
-                "sources"
-            )
-        : Path.Combine(
-            Environment.GetEnvironmentVariable("XDG_CACHE_HOME")
-                ?? Path.Combine(
+    private static string GetGitLinkCacheRoot()
+    {
+        var baseRoot =
+            OperatingSystem.IsWindows()
+                ? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "LunaPack",
+                    "cache",
+                    "sources"
+                )
+            : OperatingSystem.IsMacOS()
+                ? Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                    ".cache"
-                ),
-            "lunapack",
-            "sources"
-        );
+                    "Library",
+                    "Caches",
+                    "LunaPack",
+                    "sources"
+                )
+            : Path.Combine(
+                Environment.GetEnvironmentVariable("XDG_CACHE_HOME")
+                    ?? Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        ".cache"
+                    ),
+                "lunapack",
+                "sources"
+            );
+        return Path.Combine(baseRoot, "entries");
+    }
 
     private static async Task InitializeGitRepositoryAsync(string repositoryPath, string message)
     {

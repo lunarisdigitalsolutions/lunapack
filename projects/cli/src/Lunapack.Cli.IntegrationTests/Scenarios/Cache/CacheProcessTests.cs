@@ -58,18 +58,31 @@ public sealed class CacheProcessTests
     public async Task Cache_WhenAnotherProcessHoldsLease_ReportsActiveWorkspace()
     {
         using var workspace = new TestWorkspace();
-        var tempRoot = Path.GetTempPath();
+        var fileSystem = new FileSystem();
+        var settingsDirectory = Path.Combine(workspace.Path, ".lunapack-test-profile", ".lunapack");
+        var coordinationRoot = LunapackTemporaryPaths.GetTemporaryRoot(
+            fileSystem,
+            settingsDirectory
+        );
+        var operationsRoot = LunapackTemporaryPaths.GetOperationsRoot(
+            fileSystem,
+            settingsDirectory
+        );
         var operation = CreateTemporaryEntry(
-            tempRoot,
-            "operations",
-            "0123456789abcdef0123456789abcdef",
+            fileSystem,
+            settingsDirectory,
+            operationsRoot,
+            Guid.NewGuid().ToString("N"),
             TimeSpan.FromDays(8)
         );
         var location = new CacheLocation(
             CacheLocationKind.Operations,
-            Path.Combine(tempRoot, "lunapack", "operations")
+            operationsRoot,
+            coordinationRoot,
+            settingsDirectory,
+            RejectRootAliases: true
         );
-        using var lease = CacheEntryLease.Acquire(new FileSystem(), location, operation);
+        using var lease = CacheEntryLease.Acquire(fileSystem, location, operation);
 
         var active = await CliProcess.InvokeAsync(workspace.Path, "cache", "info");
 
@@ -81,19 +94,29 @@ public sealed class CacheProcessTests
     }
 
     private static string CreateTemporaryEntry(
-        string temporaryRoot,
-        string category,
+        FileSystem fileSystem,
+        string securityRoot,
+        string operationsRoot,
         string name,
         TimeSpan age
     )
     {
-        var entryPath = Path.Combine(temporaryRoot, "lunapack", category, name);
-        var filePath = Path.Combine(entryPath, "content.bin");
-        Directory.CreateDirectory(entryPath);
-        File.WriteAllText(filePath, "content");
+        var entryPath = fileSystem.Path.Combine(operationsRoot, name);
+        var error = UserSettingsPathSecurity.EnsurePrivateDirectoryTree(
+            fileSystem,
+            securityRoot,
+            entryPath
+        );
+        if (error is not null)
+        {
+            throw new IOException(error);
+        }
+
+        var filePath = fileSystem.Path.Combine(entryPath, "content.bin");
+        fileSystem.File.WriteAllText(filePath, "content");
         var timestamp = DateTime.UtcNow - age;
-        Directory.SetLastWriteTimeUtc(entryPath, timestamp);
-        File.SetLastWriteTimeUtc(filePath, timestamp);
+        fileSystem.Directory.SetLastWriteTimeUtc(entryPath, timestamp);
+        fileSystem.File.SetLastWriteTimeUtc(filePath, timestamp);
         return entryPath;
     }
 }

@@ -308,7 +308,7 @@ internal sealed class GitSourceCache
             }
 
             _fileSystem.Directory.CreateDirectory(cacheDirectory);
-            _fileSystem.File.WriteAllText(temporaryPath, content);
+            WritePrivateFile(temporaryPath, content);
             _fileSystem.File.Move(temporaryPath, cachePath, overwrite: true);
             return ManifestOperationResult<bool>.Success(true);
         }
@@ -324,6 +324,22 @@ internal sealed class GitSourceCache
             {
                 _fileSystem.File.Delete(temporaryPath);
             }
+        }
+    }
+
+    private void WritePrivateFile(string path, string content)
+    {
+        using (var stream = UserSettingsPathSecurity.CreatePrivateFile(_fileSystem, path))
+        using (
+            var writer = new StreamWriter(
+                stream,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                bufferSize: 1024,
+                leaveOpen: false
+            )
+        )
+        {
+            writer.Write(content);
         }
     }
 
@@ -502,32 +518,10 @@ internal sealed class GitSourceCache
 
     private void EnsurePrivateDirectory(string directory)
     {
-        if (_fileSystem.Directory.Exists(directory))
+        var error = UserSettingsPathSecurity.EnsurePrivateDirectory(_fileSystem, directory);
+        if (error is not null)
         {
-            if (_fileSystem is FileSystem)
-            {
-                var error = UserSettingsPathSecurity.ValidateExisting(
-                    _fileSystem,
-                    directory,
-                    directory: true
-                );
-                if (error is not null)
-                {
-                    throw new IOException(error);
-                }
-            }
-
-            return;
-        }
-
-        if (!_fileSystem.Directory.Exists(directory))
-        {
-            _fileSystem.Directory.CreateDirectory(directory);
-        }
-
-        if (_fileSystem is FileSystem)
-        {
-            UserSettingsPathSecurity.Apply(directory, directory: true);
+            throw new IOException(error);
         }
     }
 

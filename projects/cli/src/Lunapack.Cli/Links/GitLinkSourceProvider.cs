@@ -113,7 +113,7 @@ internal sealed class GitLinkSourceProvider(
         {
             cacheLease = CacheEntryLease.Acquire(
                 fileSystem,
-                new(CacheLocationKind.GitLinkContent, cache.CacheRoot),
+                CacheLocationCatalog.ResolveGitLink(cache.CacheRoot),
                 cache.GetCommitDirectory(identity, provenance.ResolvedCommit),
                 cancellationToken
             );

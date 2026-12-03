@@ -65,16 +65,18 @@ internal sealed class CacheEntryLease : IDisposable
 
                 EnsureCoordinationDirectory(fileSystem, location, coordinationDirectory);
             }
-            else if (!fileSystem.File.Exists(bucketPath))
+            else if (
+                !fileSystem.File.Exists(bucketPath) && !fileSystem.Directory.Exists(bucketPath)
+            )
             {
                 return new(CacheEntryLeaseStatus.Inactive);
             }
 
-            var stream = fileSystem.File.Open(
+            var stream = OpenBucket(
+                fileSystem,
                 bucketPath,
-                createIfMissing ? FileMode.OpenOrCreate : FileMode.Open,
-                FileAccess.ReadWrite,
-                FileShare.None
+                createIfMissing,
+                location.CoordinationSecurityRoot is not null
             );
             return new(CacheEntryLeaseStatus.Acquired, new CacheEntryLease(stream), Error: null);
         }
@@ -91,6 +93,50 @@ internal sealed class CacheEntryLease : IDisposable
             )
         {
             return Failed($"Unable to acquire a cache entry lease: {exception.Message}");
+        }
+    }
+
+    private static Stream OpenBucket(
+        IFileSystem fileSystem,
+        string bucketPath,
+        bool createIfMissing,
+        bool requirePrivateFile
+    )
+    {
+        while (true)
+        {
+            if (fileSystem.Directory.Exists(bucketPath) || fileSystem.File.Exists(bucketPath))
+            {
+                var pathError = requirePrivateFile
+                    ? UserSettingsPathSecurity.ValidatePrivateFileForUse(fileSystem, bucketPath)
+                    : UserSettingsPathSecurity.ValidateFileForUse(fileSystem, bucketPath);
+                if (pathError is not null)
+                {
+                    throw new IOException(pathError);
+                }
+
+                return fileSystem.File.Open(
+                    bucketPath,
+                    FileMode.Open,
+                    FileAccess.ReadWrite,
+                    FileShare.None
+                );
+            }
+
+            if (!createIfMissing)
+            {
+                throw new FileNotFoundException("The cache lease file does not exist.", bucketPath);
+            }
+
+            try
+            {
+                return UserSettingsPathSecurity.CreatePrivateFile(fileSystem, bucketPath);
+            }
+            catch (IOException)
+                when (fileSystem.File.Exists(bucketPath) || fileSystem.Directory.Exists(bucketPath))
+            {
+                // Another producer won the CreateNew race. Validate and open its inode.
+            }
         }
     }
 
@@ -219,54 +265,14 @@ internal sealed class CacheEntryLease : IDisposable
             return;
         }
 
-        var fullSecurityRoot = fileSystem.Path.GetFullPath(securityRoot);
-        var fullCoordinationDirectory = fileSystem.Path.GetFullPath(coordinationDirectory);
-        var relative = ProjectPath.Normalize(
-            fileSystem.Path.GetRelativePath(fullSecurityRoot, fullCoordinationDirectory)
+        var error = UserSettingsPathSecurity.EnsurePrivateDirectoryTree(
+            fileSystem,
+            securityRoot,
+            coordinationDirectory
         );
-        if (
-            string.Equals(relative, ".", StringComparison.Ordinal)
-            || fileSystem.Path.IsPathRooted(relative)
-            || string.Equals(relative, "..", StringComparison.Ordinal)
-            || relative.StartsWith("../", StringComparison.Ordinal)
-        )
+        if (error is not null)
         {
-            throw new IOException("Cache coordination directory escapes the user profile.");
-        }
-
-        var current = fullSecurityRoot;
-        EnsurePrivateDirectory(fileSystem, current);
-        foreach (var segment in relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
-        {
-            current = fileSystem.Path.Combine(current, segment);
-            EnsurePrivateDirectory(fileSystem, current);
-        }
-    }
-
-    private static void EnsurePrivateDirectory(IFileSystem fileSystem, string path)
-    {
-        var created = !fileSystem.Directory.Exists(path);
-        if (created)
-        {
-            fileSystem.Directory.CreateDirectory(path);
-        }
-
-        if (fileSystem is FileSystem)
-        {
-            if (!created)
-            {
-                var error = UserSettingsPathSecurity.ValidateExisting(
-                    fileSystem,
-                    path,
-                    directory: true
-                );
-                if (error is not null)
-                {
-                    throw new IOException(error);
-                }
-            }
-
-            UserSettingsPathSecurity.Apply(path, directory: true);
+            throw new IOException(error);
         }
     }
 
