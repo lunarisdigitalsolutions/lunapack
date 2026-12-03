@@ -3,6 +3,7 @@ using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Project;
+using Lunapack.Cli.Sources;
 using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.Sources.Commands;
@@ -44,7 +45,11 @@ internal sealed class SourceCommandHandler(
             Description = "Unique name for the pack source.",
         };
         var command = new Command("add", "Add a pack source.");
-        foreach (var provider in sourceAddCommandProviders ?? [])
+        var providerRegistry = new ProjectSourceRegistry<ISourceAddCommandProvider>(
+            sourceAddCommandProviders ?? []
+        );
+        var providers = providerRegistry.GetRequired(ProjectSourceKindMap.SupportedKinds);
+        foreach (var provider in providers)
         {
             foreach (
                 var child in provider.CreateCommands(

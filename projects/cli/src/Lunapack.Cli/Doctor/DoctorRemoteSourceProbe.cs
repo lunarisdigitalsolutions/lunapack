@@ -17,7 +17,8 @@ internal sealed class DoctorRemoteSourceProbe : IDoctorRemoteSourceProbe
         IGitProcessRunner gitProcessRunner,
         IOciRegistryAvailabilityClient ociRegistryClient,
         ISourceCredentialStore credentialStore,
-        bool? canReadStoredCredentials = null
+        bool? canReadStoredCredentials = null,
+        IEnumerable<IDoctorRemoteSourceProvider>? providers = null
     )
     {
         _git = new GitDoctorRemoteSourceProvider(gitProcessRunner);
@@ -27,11 +28,11 @@ internal sealed class DoctorRemoteSourceProbe : IDoctorRemoteSourceProbe
             credentialStore,
             canReadStoredCredentials
         );
-        _providers = new([_git, _oci]);
+        _providers = new(providers ?? [_git, _oci]);
     }
 
     public bool CanProbe(ProjectConfiguration.Source source) =>
-        source.Kind is ProjectSourceKind.Git or ProjectSourceKind.Oci;
+        _providers.TryGet(source.Kind, out _);
 
     public Task<DoctorRemoteProbeResult> ProbeAsync(
         string projectDirectory,

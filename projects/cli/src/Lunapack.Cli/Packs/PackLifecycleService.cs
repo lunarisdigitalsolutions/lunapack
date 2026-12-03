@@ -3394,14 +3394,20 @@ internal sealed class PackLifecycleService(
 
     private static ManagedFileRemovalKind? GetRemovalKind(ProjectLockFile.ManagedFile managedFile)
     {
-        return
-            managedFile.Strategy is { } strategy
-            && ManagedFileStrategies.Default.TryGet(
-                strategy.Type,
-                strategy.Method,
-                out var registered
-            )
-            ? registered.RemovalKind
+        if (managedFile.Strategy is not { } strategy)
+        {
+            return ManagedFileRemovalKind.Delete;
+        }
+
+        if (
+            ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out var registered)
+        )
+        {
+            return registered.RemovalKind;
+        }
+
+        return string.Equals(strategy.Type, "merge", StringComparison.Ordinal)
+            ? null
             : ManagedFileRemovalKind.Delete;
     }
 

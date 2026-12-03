@@ -30,11 +30,5 @@ internal static class ProjectSourcePresentation
         _providers.Get(source).FormatDetails(source);
 
     public static string GetSourceType(ProjectConfiguration.Source source) =>
-        source.Kind switch
-        {
-            ProjectSourceKind.Local => ProjectConfigurationSourceTypes.Local,
-            ProjectSourceKind.Git => ProjectConfigurationSourceTypes.Git,
-            ProjectSourceKind.Oci => ProjectConfigurationSourceTypes.Oci,
-            _ => throw new ArgumentOutOfRangeException(nameof(source)),
-        };
+        ProjectSourceKindMap.GetType(source.Kind);
 }

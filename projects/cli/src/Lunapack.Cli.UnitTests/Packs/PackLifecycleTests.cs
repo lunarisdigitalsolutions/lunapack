@@ -2040,6 +2040,34 @@ public sealed class PackLifecycleTests
     }
 
     [Test]
+    public async Task Uninstall_WhenLockUsesUnregisteredMergeMethod_RetainsTarget()
+    {
+        using var workspace = new TestWorkspace();
+        var sourcePath = CreatePackSource(
+            workspace.Path,
+            "id: dotnet-gitignore\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/dotnet.gitignore\n    target: .gitignore\n    strategy:\n      type: merge\n      method: lines\n"
+        );
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await workspace.Application.RunAsync(["install", "dotnet-gitignore"], workspace.Path);
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+        state.LockFile.Packs.Single().ManagedFiles.Single().Strategy =
+            new ProjectLockFile.ManagedFileStrategy { Type = "merge", Method = "future" };
+        var saved = await workspace.StateStore.SaveAsync(workspace.Path, state);
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["uninstall", "dotnet-gitignore"],
+            workspace.Path
+        );
+        var updatedState = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+
+        await Assert.That(saved.IsSuccess).IsTrue();
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, ".gitignore"))).IsTrue();
+        await Assert.That(updatedState.Configuration.Packs).IsEmpty();
+        await Assert.That(updatedState.LockFile.Packs).IsEmpty();
+    }
+
+    [Test]
     public async Task Uninstall_WhenPackInstalledAtDestination_RemovesEffectiveTarget()
     {
         using var workspace = new TestWorkspace();

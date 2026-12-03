@@ -48,6 +48,13 @@ internal sealed class ProjectSourceRegistry<TCapability>
                 $"No source capability is registered for '{kind}'."
             );
 
+    public IReadOnlyList<TCapability> GetRequired(IEnumerable<ProjectSourceKind> kinds)
+    {
+        ArgumentNullException.ThrowIfNull(kinds);
+
+        return [.. kinds.Select(Get)];
+    }
+
     public bool TryGet(ProjectSourceKind kind, [NotNullWhen(true)] out TCapability? capability) =>
         _capabilities.TryGetValue(kind, out capability);
 }
