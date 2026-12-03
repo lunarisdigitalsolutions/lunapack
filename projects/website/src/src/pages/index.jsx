@@ -22,19 +22,18 @@ import { useState } from 'react'
 
 import styles from './index.module.css'
 
-const reviewedLunaPackCommit = '0bd590910e6e66f3eb45f02d0a7d55458cbd11ef'
-
-const skillInstallCommand = `npx --yes skills@1.9.0 add lunarisdigitalsolutions/lunapack@${reviewedLunaPackCommit} --skill luna-cli --copy`
+const skillInstallCommand =
+  'npx --yes skills add lunarisdigitalsolutions/lunapack --skill luna-cli --copy'
 
 const quickStartCommand = `luna init
-luna sources add github lunapack lunarisdigitalsolutions/lunapack --ref ${reviewedLunaPackCommit} --path projects/packs
+luna sources add github lunapack lunarisdigitalsolutions/lunapack --ref main --path projects/packs
 luna discover
-luna install dotnet-project@1.0.0 --dry-run --scripts skip --skip-instructions
+luna install dotnet-project --dry-run --scripts skip --skip-instructions
 
 # Apply only after reviewing the plan
-luna install dotnet-project@1.0.0 --scripts skip --skip-instructions
+luna install dotnet-project --scripts skip --skip-instructions
 luna outdated
-luna update dotnet-project@1.0.0 --dry-run --scripts skip --skip-instructions`
+luna update dotnet-project --dry-run --scripts skip --skip-instructions`
 
 const authorCommand = `mkdir my-packs
 mkdir my-packs/example-my-pack
@@ -151,14 +150,7 @@ const featuredPacks = [
 
 export default function Home() {
   const [copied, setCopied] = useState(false)
-  const [skillCommandCopied, setSkillCommandCopied] = useState(false)
   const [authorCommandCopied, setAuthorCommandCopied] = useState(false)
-
-  async function copySkillCommand() {
-    await navigator.clipboard.writeText(skillInstallCommand)
-    setSkillCommandCopied(true)
-    window.setTimeout(() => setSkillCommandCopied(false), 2000)
-  }
 
   async function copyInstallationCommand() {
     await navigator.clipboard.writeText(quickStartCommand)
@@ -174,88 +166,86 @@ export default function Home() {
 
   return (
     <Layout
-      title='Agent-guided engineering foundations'
-      description='Find, review, and maintain reusable engineering packs with your coding agent or the Luna CLI.'
+      title='Versioned engineering foundations'
+      description='Versioned engineering foundations for real projects.'
     >
       <main className={styles.home}>
         <section className={styles.hero}>
           <div className={styles.heroInner}>
             <div className={styles.heroCopy}>
               <div className={styles.eyebrow}>
-                Agent-guided engineering foundations
+                LunaPack for engineering foundations
               </div>
               <h1>Start new projects without recreating the setup.</h1>
               <p className={styles.heroLead}>
-                Use Luna directly, or add the Luna CLI skill to your coding
-                agent and ask it to find, evaluate, and preview the right
-                versioned pack before anything changes.
+                LunaPack uses the Luna CLI to install reusable, versioned packs
+                so your team can start with its standards instead of copying
+                another repository.
               </p>
               <div className={styles.heroActions}>
                 <Link
                   className='button button--primary'
-                  to='/developer/luna-cli-skill'
+                  to='/developer/installation'
                 >
-                  Install the agent skill{' '}
+                  Install Luna
                   <ArrowRight aria-hidden='true' size={18} />
                 </Link>
                 <Link
                   className='button button--secondary'
-                  to='/developer/installation'
+                  to='https://github.com/lunarisdigitalsolutions/lunapack/tree/main/projects/packs'
                 >
-                  Install Luna
+                  Browse packs
                 </Link>
               </div>
               <dl className={styles.heroFacts}>
                 <div>
-                  <dt>Interface</dt>
-                  <dd>Agent or CLI</dd>
+                  <dt>Problem</dt>
+                  <dd>Setup drifts</dd>
                 </div>
                 <div>
-                  <dt>Result</dt>
-                  <dd>The right pack</dd>
+                  <dt>Answer</dt>
+                  <dd>Versioned packs</dd>
                 </div>
                 <div>
-                  <dt>Control</dt>
-                  <dd>Preview first</dd>
+                  <dt>Start</dt>
+                  <dd>Preview and update</dd>
                 </div>
               </dl>
             </div>
             <div
               className={styles.heroVisual}
-              aria-label='Agent-assisted LunaPack workflow'
+              aria-label='Example LunaPack workflow'
             >
               <div className={styles.terminalHeader}>
-                <span>coding agent · luna-cli</span>
-                <span className={styles.terminalStatus}>preview first</span>
+                <span>new project, shared setup</span>
+                <span className={styles.terminalStatus}>ready to use</span>
               </div>
               <div className={styles.terminalBody}>
                 <div className={styles.terminalLine}>
-                  <span className={styles.prompt}>you</span> Find a safe .NET
-                  project foundation.
+                  <span className={styles.prompt}>$</span> luna init
                 </div>
                 <div className={styles.terminalOutput}>
-                  Inspecting source identity, releases, and managed targets…
+                  Created lunapack.yml
                 </div>
                 <div className={styles.terminalLine}>
-                  <span className={styles.prompt}>$</span> luna discover
+                  <span className={styles.prompt}>$</span> luna sources add
+                  github lunapack lunarisdigitalsolutions/lunapack --ref main
+                  --path projects/packs
                 </div>
                 <div className={styles.packageList}>
                   <span>
-                    <Search aria-hidden='true' size={16} /> matched
-                    dotnet-project
+                    <GitBranch aria-hidden='true' size={16} /> source connected
                   </span>
                   <span>
-                    <GitBranch aria-hidden='true' size={16} /> exact source
-                    available for review
+                    <Search aria-hidden='true' size={16} /> packs available
                   </span>
                 </div>
                 <div className={styles.terminalLine}>
                   <span className={styles.prompt}>$</span> luna install
-                  dotnet-project@1.0.0 --dry-run --scripts skip
-                  --skip-instructions
+                  dotnet-project
                 </div>
                 <div className={styles.terminalOutput}>
-                  No project files changed. Approve the exact plan to continue.
+                  Preview before changing the project with --dry-run.
                 </div>
               </div>
             </div>
@@ -292,13 +282,10 @@ export default function Home() {
                 <div className={styles.agentSkillActions}>
                   <Link
                     className='button button--primary'
-                    to='/developer/installation#install-the-agent-skill'
+                    to='/developer/luna-cli-skill'
                   >
                     Install for your agent
                     <ArrowRight aria-hidden='true' size={18} />
-                  </Link>
-                  <Link to='/developer/luna-cli-skill'>
-                    Compare Skills CLI, Claude, and APM
                   </Link>
                 </div>
                 <p className={styles.agentSkillSupport}>
@@ -309,24 +296,7 @@ export default function Home() {
               </div>
               <div className={styles.skillPanel}>
                 <div className={styles.commandPanelHeader}>
-                  <span>install luna-cli</span>
-                  <button
-                    className={styles.copyButton}
-                    type='button'
-                    onClick={copySkillCommand}
-                    aria-label={
-                      skillCommandCopied
-                        ? 'Skill install command copied'
-                        : 'Copy skill install command'
-                    }
-                    title={skillCommandCopied ? 'Copied' : 'Copy command'}
-                  >
-                    {skillCommandCopied ? (
-                      <Check aria-hidden='true' size={18} />
-                    ) : (
-                      <Copy aria-hidden='true' size={18} />
-                    )}
-                  </button>
+                  <span>install luna agent skill</span>
                 </div>
                 <pre>
                   <code>{skillInstallCommand}</code>
@@ -474,8 +444,7 @@ export default function Home() {
                 </p>
                 <p className={styles.installationLink}>
                   <Link to='/developer/installation'>
-                    Install the CLI or the agent skill{' '}
-                    <ArrowRight aria-hidden='true' size={18} />
+                    Install Luna <ArrowRight aria-hidden='true' size={18} />
                   </Link>
                 </p>
               </div>
@@ -667,7 +636,7 @@ export default function Home() {
             </div>
             <Link
               className='button button--secondary'
-              to='/developer/installation#install-the-agent-skill'
+              to='/developer/luna-cli-skill'
             >
               Install the agent skill{' '}
               <ArrowRight aria-hidden='true' size={18} />
