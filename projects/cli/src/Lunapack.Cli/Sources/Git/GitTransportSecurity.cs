@@ -223,21 +223,35 @@ internal sealed class GitTransportSecurity(
             ("http.followRedirects", "false"),
             ("http.sslVerify", "true"),
         };
-        foreach (var (setting, expectedValue) in expectedSettings)
+        // The probes are independent read-only config lookups, so run them concurrently.
+        var results = await Task.WhenAll(
+            expectedSettings.Select(setting =>
+                probe(
+                    new GitSecurityProbeRequest(
+                        workingDirectory is null
+                            ? ["config", "--get-urlmatch", setting.Item1, configUrl]
+                            :
+                            [
+                                "-C",
+                                workingDirectory,
+                                "config",
+                                "--get-urlmatch",
+                                setting.Item1,
+                                configUrl,
+                            ],
+                        timeout,
+                        transportMode,
+                        configUrl
+                    ),
+                    operationCancellation,
+                    callerCancellation
+                )
+            )
+        );
+        for (var index = 0; index < expectedSettings.Length; index++)
         {
-            var result = await probe(
-                new GitSecurityProbeRequest(
-                    workingDirectory is null
-                        ? ["config", "--get-urlmatch", setting, configUrl]
-                        : ["-C", workingDirectory, "config", "--get-urlmatch", setting, configUrl],
-                    timeout,
-                    transportMode,
-                    configUrl
-                ),
-                operationCancellation,
-                callerCancellation
-            );
-            var output = result.Value;
+            var expectedValue = expectedSettings[index].Item2;
+            var output = results[index].Value;
             if (
                 output is null
                 || output.StandardOutputTruncated

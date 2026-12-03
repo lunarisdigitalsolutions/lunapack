@@ -1,18 +1,68 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Project;
 
 namespace Lunapack.Cli.Sources.Git;
 
-internal sealed partial class GitRefResolver(IGitProcessRunner processRunner)
+internal sealed partial class GitRefResolver(
+    IGitProcessRunner processRunner,
+    bool memoizeResolutions = false
+)
 {
     private const int DefaultTimeoutSeconds = 300;
 
+    private readonly ConcurrentDictionary<
+        (string Url, string? Ref, string? CachedDefaultBranch, GitTransportMode TransportMode),
+        GitSourceResolution
+    > _resolutions = new();
+
+    /// <summary>
+    /// Resolves the source ref. When memoization is enabled, successful resolutions are reused
+    /// for the lifetime of this resolver so one CLI invocation observes one commit per source.
+    /// </summary>
     public async Task<ManifestOperationResult<GitSourceResolution>> ResolveAsync(
         ProjectConfiguration.GitSource source,
         string? cachedDefaultBranch,
         CancellationToken cancellationToken,
         GitTransportMode transportMode = GitTransportMode.SecureOnly
+    )
+    {
+        if (!memoizeResolutions)
+        {
+            return await ResolveUncachedAsync(
+                source,
+                cachedDefaultBranch,
+                transportMode,
+                cancellationToken
+            );
+        }
+
+        var key = (source.Url, source.Ref, cachedDefaultBranch, transportMode);
+        if (_resolutions.TryGetValue(key, out var memoized))
+        {
+            return ManifestOperationResult<GitSourceResolution>.Success(memoized);
+        }
+
+        var result = await ResolveUncachedAsync(
+            source,
+            cachedDefaultBranch,
+            transportMode,
+            cancellationToken
+        );
+        if (result.IsSuccess && result.Value is { } resolution)
+        {
+            _resolutions.TryAdd(key, resolution);
+        }
+
+        return result;
+    }
+
+    private async Task<ManifestOperationResult<GitSourceResolution>> ResolveUncachedAsync(
+        ProjectConfiguration.GitSource source,
+        string? cachedDefaultBranch,
+        GitTransportMode transportMode,
+        CancellationToken cancellationToken
     )
     {
         var repository = SourceIdentityNormalizer.NormalizeRepository(source.Url);

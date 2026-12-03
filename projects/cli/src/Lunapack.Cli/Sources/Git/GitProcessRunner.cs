@@ -276,7 +276,7 @@ internal sealed class GitProcessRunner : IGitProcessRunner
     )
     {
         var workingDirectory = GitTransportSecurity.GetGitWorkingDirectory(arguments);
-        var effectiveRepository = await ResolveEffectiveRepositoryIfNeededAsync(
+        var effectiveRepository = await ResolveVerifiedRepositoryAsync(
             repositoryUrl,
             timeout,
             transportMode,
@@ -309,21 +309,6 @@ internal sealed class GitProcessRunner : IGitProcessRunner
             if (configurationError is not null)
             {
                 return ManifestOperationResult<GitProcessOutput>.Failure(configurationError);
-            }
-
-            var verification = await _transportSecurity.VerifySecureHttpsAsync(
-                timeout,
-                transportMode,
-                effectiveRepositoryUrl,
-                workingDirectory,
-                operationCancellation,
-                callerCancellation
-            );
-            if (!verification.IsSuccess)
-            {
-                return ManifestOperationResult<GitProcessOutput>.Failure(
-                    verification.Error ?? "Unable to verify secure Git HTTPS settings."
-                );
             }
 
             var checkoutVerification = await _checkoutFilterGuard.VerifyAsync(
@@ -369,6 +354,65 @@ internal sealed class GitProcessRunner : IGitProcessRunner
                 null,
                 Math.Max(MaximumDiagnosticCharacters, GetCaptureCharacters(byteLimit)),
                 _gitTextEncoding
+            );
+    }
+
+    private async Task<ManifestOperationResult<string?>> ResolveVerifiedRepositoryAsync(
+        string? repositoryUrl,
+        TimeSpan timeout,
+        GitTransportMode transportMode,
+        string? workingDirectory,
+        CancellationToken operationCancellation,
+        CancellationToken callerCancellation
+    )
+    {
+        // Verify the configured URL while its effective URL is still being resolved. The
+        // speculative result is only used when Git does not rewrite the URL.
+        var speculativeVerification = _isGitExecutable
+            ? _transportSecurity.VerifySecureHttpsAsync(
+                timeout,
+                transportMode,
+                repositoryUrl,
+                workingDirectory,
+                operationCancellation,
+                callerCancellation
+            )
+            : null;
+        var effectiveRepository = await ResolveEffectiveRepositoryIfNeededAsync(
+            repositoryUrl,
+            timeout,
+            transportMode,
+            workingDirectory,
+            operationCancellation,
+            callerCancellation
+        );
+        var speculativeResult = speculativeVerification is null
+            ? null
+            : await speculativeVerification;
+        if (!effectiveRepository.IsSuccess || speculativeResult is null)
+        {
+            return effectiveRepository;
+        }
+
+        var effectiveRepositoryUrl = effectiveRepository.Value;
+        var verification = string.Equals(
+            effectiveRepositoryUrl,
+            repositoryUrl,
+            StringComparison.Ordinal
+        )
+            ? speculativeResult
+            : await _transportSecurity.VerifySecureHttpsAsync(
+                timeout,
+                transportMode,
+                effectiveRepositoryUrl,
+                workingDirectory,
+                operationCancellation,
+                callerCancellation
+            );
+        return verification.IsSuccess
+            ? effectiveRepository
+            : ManifestOperationResult<string?>.Failure(
+                verification.Error ?? "Unable to verify secure Git HTTPS settings."
             );
     }
 

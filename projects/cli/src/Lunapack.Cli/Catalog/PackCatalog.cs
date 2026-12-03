@@ -66,7 +66,7 @@ internal sealed class PackCatalog : IDisposable
         _gitPackDiscovery = new GitPackDiscovery(
             fileSystem,
             effectiveProcessRunner,
-            new GitRefResolver(effectiveProcessRunner),
+            new GitRefResolver(effectiveProcessRunner, memoizeResolutions: true),
             new GitSourceCache(fileSystem, effectiveUserSettingsStore),
             console,
             effectiveTransportPolicy
