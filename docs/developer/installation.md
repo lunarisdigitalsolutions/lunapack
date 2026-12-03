@@ -1,9 +1,65 @@
-# Install Luna
+# Install LunaPack
 
-Luna is the LunaPack command-line interface. Install it from a GitHub Release,
-npm, or NuGet.
+Choose how you want to work with packs:
 
-## GitHub Release
+- **Agent skill:** ask a coding agent to find, compare, preview, install, and
+  maintain LunaPack packs.
+- **Luna CLI:** run the same workflows directly from a terminal.
+
+The `luna-cli` skill guides an agent; it does not contain or install the `luna`
+executable. For a complete agent workflow, install Luna from one of the methods
+below and make sure `luna --version` works in the project environment. You can
+then let the agent run Luna instead of typing its commands yourself.
+
+## Install the agent skill
+
+Run this from the project where the agent should be able to use LunaPack:
+
+```powershell
+npx --yes skills@1.9.0 add `
+  lunarisdigitalsolutions/lunapack `
+  --skill luna-cli `
+  --copy `
+  --yes
+```
+
+The Skills CLI detects compatible agents and installs the selected copy in each
+agent's expected project directory. For Claude Code, select its destination
+explicitly so the skill is written under `.claude/skills` rather than relying
+on `.agents/skills`:
+
+```powershell
+npx --yes skills@1.9.0 add `
+  lunarisdigitalsolutions/lunapack `
+  --skill luna-cli `
+  --agent claude-code `
+  --copy `
+  --yes
+```
+
+Microsoft APM can install the same canonical skill directory directly. This
+route is also verified for Claude Code:
+
+```powershell
+apm install `
+  "lunarisdigitalsolutions/lunapack/projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli#main" `
+  --target claude
+```
+
+APM uses `.claude/skills/luna-cli` for Claude. To deploy the same dependency to
+Claude and Copilot, use `--target claude,copilot`; Copilot receives the copy
+under `.agents/skills/luna-cli`.
+
+Review the generated lock file after either install. For exact source pins,
+ownership checks, APM usage, updates, and safe removal, see [Install the Luna
+CLI skill](luna-cli-skill.md).
+
+## Install the Luna CLI
+
+Install one of the following distributions, then confirm that `luna` is
+available to both your shell and coding agent.
+
+### GitHub Release
 
 Download the archive for your operating system, extract it, and add the
 contained executable to your process path.
@@ -16,7 +72,7 @@ contained executable to your process path.
 
 Verify downloaded archives with the release `SHA256SUMS.txt` file.
 
-## npm
+### npm
 
 ```powershell
 npm install --global @lunarisdigitalsolutions/lunapack
@@ -25,7 +81,7 @@ npm install --global @lunarisdigitalsolutions/lunapack
 The entry package installs the matching native payload through npm optional
 dependencies.
 
-## .NET Tool
+### .NET Tool
 
 ```powershell
 dotnet tool install --global Lunaris.Lunapack.Luna
@@ -34,7 +90,7 @@ dotnet tool install --global Lunaris.Lunapack.Luna
 The .NET SDK automatically installs the self-contained package matching your
 supported operating system and architecture.
 
-## Docker
+### Docker
 
 Run the Linux x64 image from GitHub Container Registry with the project mounted
 at `/workspace`:
@@ -46,6 +102,16 @@ docker run --rm --volume "${PWD}:/workspace" ghcr.io/lunarisdigitalsolutions/lun
 The image runs as a non-root user. On Linux, pass
 `--user "$(id -u):$(id -g)"` when generated files must use the invoking user's
 host ownership. Luna reads and writes only through the mounted project path.
+
+## Verify the installation
+
+Confirm the executable is available before starting a project or invoking the
+agent workflow:
+
+```powershell
+luna --version
+luna --help
+```
 
 ## Update Luna
 
@@ -59,12 +125,6 @@ docker pull ghcr.io/lunarisdigitalsolutions/lunapack:latest
 
 For reproducible automation, pin an exact package or image version instead of
 using `latest`.
-
-Confirm the executable is available before starting a project:
-
-```powershell
-luna --help
-```
 
 ## Enable Tab Completion
 

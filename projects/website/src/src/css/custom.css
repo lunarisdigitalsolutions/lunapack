@@ -89,9 +89,16 @@ code {
   color: var(--color-text-light);
 }
 
+.footer a:has(> .footer__logo) {
+  display: block;
+  width: min(600px, 100%);
+}
+
 .footer__logo {
+  display: block;
+  height: auto;
   margin-top: 1rem;
-  max-width: none;
+  width: 100%;
 }
 
 .plugin-id-cliChangelog .theme-doc-markdown h2 {
