@@ -3,6 +3,7 @@ using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Packs.Authoring.Commands;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Sources.Git;
 

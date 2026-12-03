@@ -1,4 +1,5 @@
 using System.IO.Abstractions;
+using Lunapack.Cli.Cache.Locations;
 
 namespace Lunapack.Cli.Cache;
 
