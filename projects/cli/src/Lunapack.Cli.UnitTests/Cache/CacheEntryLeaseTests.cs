@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Abstractions;
 using Lunapack.Cli.Cache;
+using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.UnitTests.Cache;
 
@@ -129,8 +130,11 @@ public sealed class CacheEntryLeaseTests : IDisposable
                 }
             }
         );
-        fileSystem.Directory.CreateDirectory(path);
 
+        await Assert.That(fileSystem.Directory.Exists(path)).IsTrue();
+        await Assert
+            .That(UserSettingsPathSecurity.ValidateExisting(fileSystem, path, directory: true))
+            .IsNull();
         using var active = CacheEntryLease.Probe(fileSystem, location, path);
         await Assert.That(active.Status).IsEqualTo(CacheEntryLeaseStatus.Active);
 

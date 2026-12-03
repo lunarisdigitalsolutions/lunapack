@@ -138,7 +138,7 @@ internal sealed class UserSettingsStore
         }
         try
         {
-            var pathError = _sidecarFile.ValidateExistingPaths();
+            var pathError = _sidecarFile.PrepareForWrite();
             if (pathError is not null)
             {
                 return Result(ManifestOperationResult<bool>.Failure(pathError));

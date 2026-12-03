@@ -1,6 +1,7 @@
 using System.IO.Abstractions.TestingHelpers;
 using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Links;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
@@ -15,9 +16,9 @@ public sealed class GitLinkSourceTests
     private const string AgentBlobId = "9f2f8e0b0e4b8d1f5f2b1a0c3d4e5f60718293a4";
 
     [Test]
-    [Arguments("Windows", null, new[] { "LunaPack", "cache", "sources" })]
-    [Arguments("MacOs", null, new[] { "Library", "Caches", "LunaPack", "sources" })]
-    [Arguments("Linux", null, new[] { ".cache", "lunapack", "sources" })]
+    [Arguments("Windows", null, new[] { "LunaPack", "cache", "sources-v2" })]
+    [Arguments("MacOs", null, new[] { "Library", "Caches", "LunaPack", "sources-v2" })]
+    [Arguments("Linux", null, new[] { ".cache", "lunapack", "sources-v2" })]
     public async Task Resolve_WhenPlatformIsKnown_UsesUserCacheLayout(
         string platformName,
         string? xdgCacheHome,
@@ -51,7 +52,7 @@ public sealed class GitLinkSourceTests
             "/cache"
         );
 
-        await Assert.That(cacheRoot).IsEqualTo(Path.Combine("/cache", "lunapack", "sources"));
+        await Assert.That(cacheRoot).IsEqualTo(Path.Combine("/cache", "lunapack", "sources-v2"));
     }
 
     [Test]
@@ -418,14 +419,12 @@ public sealed class GitLinkSourceTests
             CancellationToken.None
         );
 
+        var operationPath = runner.Invocations.Single(arguments =>
+            arguments.Contains("fetch", StringComparer.Ordinal)
+        )[1];
+
         await Assert.That(listing.IsSuccess).IsFalse();
-        await Assert
-            .That(
-                fileSystem.Directory.Exists(
-                    fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "lunapack", "links")
-                )
-            )
-            .IsFalse();
+        await Assert.That(fileSystem.Directory.Exists(operationPath)).IsFalse();
     }
 
     private static GitLinkSourceProvider CreateProvider(

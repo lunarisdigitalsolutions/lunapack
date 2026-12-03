@@ -1,4 +1,5 @@
 using System.IO.Abstractions;
+using System.Text;
 
 namespace Lunapack.Cli.Trust;
 
@@ -26,7 +27,11 @@ internal sealed class UserSidecarFile
 
     public bool Exists() => _fileSystem.File.Exists(SettingsPath);
 
-    public string? ValidateExistingPaths()
+    public string? ValidateExistingPaths() => ValidateExistingPaths(hardenDirectory: false);
+
+    public string? PrepareForWrite() => ValidateExistingPaths(hardenDirectory: true);
+
+    private string? ValidateExistingPaths(bool hardenDirectory)
     {
         if (_fileSystem.File.Exists(SettingsDirectory))
         {
@@ -35,11 +40,17 @@ internal sealed class UserSidecarFile
 
         if (_fileSystem.Directory.Exists(SettingsDirectory))
         {
-            var directoryError = UserSettingsPathSecurity.ValidateExisting(
-                _fileSystem,
-                SettingsDirectory,
-                directory: true
-            );
+            var directoryError = hardenDirectory
+                ? UserSettingsPathSecurity.HardenExisting(
+                    _fileSystem,
+                    SettingsDirectory,
+                    directory: true
+                )
+                : UserSettingsPathSecurity.ValidateExisting(
+                    _fileSystem,
+                    SettingsDirectory,
+                    directory: true
+                );
             if (directoryError is not null)
             {
                 return directoryError;
@@ -51,9 +62,16 @@ internal sealed class UserSidecarFile
             return $"{_description} path '{SettingsPath}' must be a regular file.";
         }
 
-        return _fileSystem.File.Exists(SettingsPath)
-            ? UserSettingsPathSecurity.ValidateExisting(_fileSystem, SettingsPath, directory: false)
-            : null;
+        if (!_fileSystem.File.Exists(SettingsPath))
+        {
+            return null;
+        }
+
+        return UserSettingsPathSecurity.ValidateExisting(
+            _fileSystem,
+            SettingsPath,
+            directory: false
+        );
     }
 
     public string ReadAllText() => _fileSystem.File.ReadAllText(SettingsPath);
@@ -67,8 +85,21 @@ internal sealed class UserSidecarFile
         try
         {
             EnsureSettingsDirectory();
-            _fileSystem.File.WriteAllText(temporaryPath, content);
-            UserSettingsPathSecurity.Apply(temporaryPath, directory: false);
+            using (
+                var stream = UserSettingsPathSecurity.CreatePrivateFile(_fileSystem, temporaryPath)
+            )
+            using (
+                var writer = new StreamWriter(
+                    stream,
+                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                    bufferSize: 1024,
+                    leaveOpen: false
+                )
+            )
+            {
+                writer.Write(content);
+            }
+
             _fileSystem.File.Move(temporaryPath, SettingsPath, overwrite: true);
         }
         finally
@@ -82,10 +113,10 @@ internal sealed class UserSidecarFile
 
     private void EnsureSettingsDirectory()
     {
-        if (!_fileSystem.Directory.Exists(SettingsDirectory))
+        var error = UserSettingsPathSecurity.EnsurePrivateDirectory(_fileSystem, SettingsDirectory);
+        if (error is not null)
         {
-            _fileSystem.Directory.CreateDirectory(SettingsDirectory);
-            UserSettingsPathSecurity.Apply(SettingsDirectory, directory: true);
+            throw new IOException(error);
         }
     }
 }

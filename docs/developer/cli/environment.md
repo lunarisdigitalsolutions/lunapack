@@ -87,16 +87,17 @@ registries do not invoke Azure Identity.
 | `XDG_CACHE_HOME` | Linux     | `~/.cache` | Selects base for Git link cache. |
 
 Linux Git link content is stored below
-`$XDG_CACHE_HOME/lunapack/sources`, or `~/.cache/lunapack/sources` when the
-variable is empty. Windows uses `%LOCALAPPDATA%\LunaPack\cache\sources`; macOS
-uses `~/Library/Caches/LunaPack/sources`. `LUNAPACK_USER_PROFILE` does not move
-these caches.
+`$XDG_CACHE_HOME/lunapack/sources-v2`, or `~/.cache/lunapack/sources-v2` when
+the variable is empty. Windows uses `%LOCALAPPDATA%\LunaPack\cache\sources-v2`;
+macOS uses `~/Library/Caches/LunaPack/sources-v2`. `LUNAPACK_USER_PROFILE` does
+not move these caches.
 
 Ordinary Git pack sources use a project-scoped metadata cache below
 `<profile>/.lunapack/cache/git-sources/<project-sha256>`, outside the
 repository. They do not keep persistent repository clones there. Discovery and
-pack materialization use best-effort-cleaned system temporary directories; OCI
-content is not kept in a persistent cache. Legacy
+pack materialization use best-effort-cleaned private roots below
+`<profile>/.lunapack/cache/tmp-v2`; OCI content is not kept in a
+persistent cache. Legacy
 `<workspace>/.lunapack/git-sources` entries are migrated and removed on use. See
 [Understand Git source behavior](../advanced/git-source-behavior.md) for cache
 contents, temporary paths, and default-branch reuse.

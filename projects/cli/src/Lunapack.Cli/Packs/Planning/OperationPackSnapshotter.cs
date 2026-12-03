@@ -156,14 +156,7 @@ internal sealed class OperationPackSnapshotter(
         }
 
         using (var source = fileSystem.File.OpenRead(sourcePath))
-        using (
-            var destination = fileSystem.File.Open(
-                destinationPath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None
-            )
-        )
+        using (var destination = snapshotSecurity.CreateFile(fileSystem, destinationPath))
         {
             var buffer = new byte[81_920];
             while (true)
@@ -184,7 +177,6 @@ internal sealed class OperationPackSnapshotter(
             }
         }
 
-        snapshotSecurity.ApplyFile(destinationPath);
         return ManifestOperationResult<bool>.Success(true);
     }
 

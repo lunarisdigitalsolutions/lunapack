@@ -1,32 +1,47 @@
 using System.IO.Abstractions;
+using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.Cache;
 
 internal static class LunapackTemporaryPaths
 {
-    public static string GetGitDiscoveryRoot(IFileSystem fileSystem) =>
-        GetGitDiscoveryRoot(fileSystem, fileSystem.Path.GetTempPath());
+    private const string TemporaryGeneration = "tmp-v2";
 
-    public static string GetGitDiscoveryRoot(IFileSystem fileSystem, string temporaryRoot) =>
-        fileSystem.Path.Combine(temporaryRoot, "lunapack", "git-sources", "temporary");
+    public static string GetSecurityRoot(IFileSystem fileSystem) =>
+        GetSecurityRoot(fileSystem, new UserSettingsStore(fileSystem).SettingsDirectory);
+
+    public static string GetSecurityRoot(IFileSystem fileSystem, string settingsDirectory) =>
+        fileSystem.Path.GetFullPath(settingsDirectory);
+
+    public static string GetTemporaryRoot(IFileSystem fileSystem) =>
+        GetTemporaryRoot(fileSystem, GetSecurityRoot(fileSystem));
+
+    public static string GetTemporaryRoot(IFileSystem fileSystem, string settingsDirectory) =>
+        fileSystem.Path.Combine(settingsDirectory, "cache", TemporaryGeneration);
+
+    public static string GetGitDiscoveryRoot(IFileSystem fileSystem) =>
+        GetGitDiscoveryRoot(fileSystem, GetSecurityRoot(fileSystem));
+
+    public static string GetGitDiscoveryRoot(IFileSystem fileSystem, string settingsDirectory) =>
+        fileSystem.Path.Combine(GetTemporaryRoot(fileSystem, settingsDirectory), "git");
 
     public static string GetOperationsRoot(IFileSystem fileSystem) =>
-        GetOperationsRoot(fileSystem, fileSystem.Path.GetTempPath());
+        GetOperationsRoot(fileSystem, GetSecurityRoot(fileSystem));
 
-    public static string GetOperationsRoot(IFileSystem fileSystem, string temporaryRoot) =>
-        fileSystem.Path.Combine(temporaryRoot, "lunapack", "operations");
+    public static string GetOperationsRoot(IFileSystem fileSystem, string settingsDirectory) =>
+        fileSystem.Path.Combine(GetTemporaryRoot(fileSystem, settingsDirectory), "ops");
 
     public static string GetLinksRoot(IFileSystem fileSystem) =>
-        GetLinksRoot(fileSystem, fileSystem.Path.GetTempPath());
+        GetLinksRoot(fileSystem, GetSecurityRoot(fileSystem));
 
-    public static string GetLinksRoot(IFileSystem fileSystem, string temporaryRoot) =>
-        fileSystem.Path.Combine(temporaryRoot, "lunapack", "links");
+    public static string GetLinksRoot(IFileSystem fileSystem, string settingsDirectory) =>
+        fileSystem.Path.Combine(GetTemporaryRoot(fileSystem, settingsDirectory), "links");
 
     public static string GetOciRoot(IFileSystem fileSystem) =>
-        GetOciRoot(fileSystem, fileSystem.Path.GetTempPath());
+        GetOciRoot(fileSystem, GetSecurityRoot(fileSystem));
 
-    public static string GetOciRoot(IFileSystem fileSystem, string temporaryRoot) =>
-        fileSystem.Path.Combine(temporaryRoot, "lunapack", "oci");
+    public static string GetOciRoot(IFileSystem fileSystem, string settingsDirectory) =>
+        fileSystem.Path.Combine(GetTemporaryRoot(fileSystem, settingsDirectory), "oci");
 
     public static string CreateGitDiscoveryWorkspace(IFileSystem fileSystem) =>
         CreateWorkspace(fileSystem, GetGitDiscoveryRoot(fileSystem));

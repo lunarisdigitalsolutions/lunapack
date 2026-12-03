@@ -278,6 +278,9 @@ public sealed class CachePathGuardSecurityTests
             var secured = new DirectoryInfo(scenario.InheritedDirectory).GetAccessControl();
             await Assert.That(secured.AreAccessRulesProtected).IsTrue();
             await Assert
+                .That(secured.GetOwner(typeof(SecurityIdentifier)))
+                .IsEqualTo(scenario.UserSid);
+            await Assert
                 .That(
                     secured
                         .GetAccessRules(
@@ -289,6 +292,159 @@ public sealed class CachePathGuardSecurityTests
                         .All(rule => rule.IdentityReference.Equals(scenario.UserSid))
                 )
                 .IsTrue();
+            await AssertPrivateWindowsFileAsync(
+                CacheEntryLease.GetBucketPath(
+                    new FileSystem(),
+                    scenario.Location,
+                    scenario.EntryPath
+                ),
+                scenario.UserSid
+            );
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task Acquire_WhenBucketInheritsCurrentUserAcl_PreservesAcl()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        try
+        {
+            var scenario = CreateInheritingLeaseScenario(temporaryRoot);
+            var bucketPath = CreateInheritedBucket(new FileSystem(), scenario);
+            var bucketSecurity = new FileInfo(bucketPath).GetAccessControl();
+            await Assert.That(bucketSecurity.AreAccessRulesProtected).IsFalse();
+            await Assert
+                .That(
+                    bucketSecurity
+                        .GetAccessRules(
+                            includeExplicit: true,
+                            includeInherited: true,
+                            typeof(SecurityIdentifier)
+                        )
+                        .OfType<FileSystemAccessRule>()
+                        .Any(rule =>
+                            rule.IdentityReference.Equals(scenario.UserSid)
+                            && rule.AccessControlType == AccessControlType.Allow
+                        )
+                )
+                .IsTrue();
+            var securityBefore = bucketSecurity.GetSecurityDescriptorSddlForm(
+                AccessControlSections.All
+            );
+
+            using var attempt = CacheEntryLease.TryAcquire(
+                new FileSystem(),
+                scenario.Location,
+                scenario.EntryPath,
+                createIfMissing: true
+            );
+
+            await Assert.That(attempt.Status).IsEqualTo(CacheEntryLeaseStatus.Acquired);
+            await Assert
+                .That(
+                    new FileInfo(bucketPath)
+                        .GetAccessControl()
+                        .GetSecurityDescriptorSddlForm(AccessControlSections.All)
+                )
+                .IsEqualTo(securityBefore);
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task Acquire_WhenBucketHasForeignExplicitAllow_RejectsPath()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        try
+        {
+            var scenario = CreateInheritingLeaseScenario(temporaryRoot);
+            var bucketPath = CreateInheritedBucket(new FileSystem(), scenario);
+            var security = new FileInfo(bucketPath).GetAccessControl();
+            security.AddAccessRule(
+                new FileSystemAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                    FileSystemRights.Read,
+                    AccessControlType.Allow
+                )
+            );
+            new FileInfo(bucketPath).SetAccessControl(security);
+
+            using var attempt = CacheEntryLease.TryAcquire(
+                new FileSystem(),
+                scenario.Location,
+                scenario.EntryPath,
+                createIfMissing: true
+            );
+
+            await Assert.That(attempt.Status).IsEqualTo(CacheEntryLeaseStatus.Failed);
+            await Assert.That(attempt.Error).Contains("grants access to another identity");
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task Acquire_WhenUnscopedBucketHasForeignExplicitAllow_PreservesAcl()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        try
+        {
+            var scenario = CreateInheritingLeaseScenario(temporaryRoot);
+            var bucketPath = CreateInheritedBucket(new FileSystem(), scenario);
+            var security = new FileInfo(bucketPath).GetAccessControl();
+            security.AddAccessRule(
+                new FileSystemAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                    FileSystemRights.Read,
+                    AccessControlType.Allow
+                )
+            );
+            new FileInfo(bucketPath).SetAccessControl(security);
+            var securityBefore = security.GetSecurityDescriptorSddlForm(AccessControlSections.All);
+            var unscopedLocation = scenario.Location with { CoordinationSecurityRoot = null };
+
+            using var attempt = CacheEntryLease.TryAcquire(
+                new FileSystem(),
+                unscopedLocation,
+                scenario.EntryPath,
+                createIfMissing: true
+            );
+
+            await Assert.That(attempt.Status).IsEqualTo(CacheEntryLeaseStatus.Acquired);
+            await Assert
+                .That(
+                    new FileInfo(bucketPath)
+                        .GetAccessControl()
+                        .GetSecurityDescriptorSddlForm(AccessControlSections.All)
+                )
+                .IsEqualTo(securityBefore);
         }
         finally
         {
@@ -325,6 +481,26 @@ public sealed class CachePathGuardSecurityTests
             var inheritedDirectory = Directory
                 .CreateDirectory(Path.Combine(securityRoot, "inherited"))
                 .FullName;
+            var inheritedSecurity = new DirectoryInfo(inheritedDirectory).GetAccessControl();
+            using var windowsIdentity = WindowsIdentity.GetCurrent();
+            var userSid =
+                windowsIdentity.User
+                ?? throw new InvalidOperationException("The current Windows user has no SID.");
+            inheritedSecurity.SetOwner(userSid);
+            inheritedSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: true);
+            new DirectoryInfo(inheritedDirectory).SetAccessControl(inheritedSecurity);
+            var effectiveRules = inheritedSecurity
+                .GetAccessRules(
+                    includeExplicit: true,
+                    includeInherited: true,
+                    typeof(SecurityIdentifier)
+                )
+                .OfType<FileSystemAccessRule>()
+                .ToList();
+            await Assert.That(inheritedSecurity.AreAccessRulesProtected).IsTrue();
+            await Assert
+                .That(effectiveRules.Any(rule => !rule.IdentityReference.Equals(userSid)))
+                .IsTrue();
 
             var error = UserSettingsPathSecurity.ValidateExisting(
                 new FileSystem(),
@@ -338,6 +514,283 @@ public sealed class CachePathGuardSecurityTests
         {
             DeleteTemporaryRoot(temporaryRoot);
         }
+    }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task Acquire_WhenCoordinationDirectoryHasExplicitForeignAllow_RejectsPath()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        try
+        {
+            var scenario = CreateInheritingLeaseScenario(temporaryRoot);
+            var security = new DirectoryInfo(scenario.InheritedDirectory).GetAccessControl();
+            security.AddAccessRule(
+                new FileSystemAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.None,
+                    PropagationFlags.None,
+                    AccessControlType.Allow
+                )
+            );
+            new DirectoryInfo(scenario.InheritedDirectory).SetAccessControl(security);
+
+            using var attempt = CacheEntryLease.TryAcquire(
+                new FileSystem(),
+                scenario.Location,
+                scenario.EntryPath,
+                createIfMissing: true
+            );
+
+            await Assert.That(attempt.Status).IsEqualTo(CacheEntryLeaseStatus.Failed);
+            await Assert.That(attempt.Error).Contains("grants access to another identity");
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task HardenExisting_WhenDirectoryInheritsForeignAcl_RejectsPath()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        try
+        {
+            var scenario = CreateInheritingLeaseScenario(temporaryRoot);
+            Directory.Delete(scenario.InheritedDirectory);
+            var parent =
+                Path.GetDirectoryName(scenario.InheritedDirectory)
+                ?? throw new InvalidOperationException("The inherited directory has no parent.");
+            var parentSecurity = new DirectoryInfo(parent).GetAccessControl();
+            parentSecurity.AddAccessRule(
+                new FileSystemAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                    FileSystemRights.ReadAndExecute,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow
+                )
+            );
+            new DirectoryInfo(parent).SetAccessControl(parentSecurity);
+            Directory.CreateDirectory(scenario.InheritedDirectory);
+            var inheritedSecurity = new DirectoryInfo(
+                scenario.InheritedDirectory
+            ).GetAccessControl();
+            var explicitRules = inheritedSecurity
+                .GetAccessRules(
+                    includeExplicit: true,
+                    includeInherited: false,
+                    typeof(SecurityIdentifier)
+                )
+                .OfType<FileSystemAccessRule>()
+                .ToList();
+            var effectiveRules = inheritedSecurity
+                .GetAccessRules(
+                    includeExplicit: true,
+                    includeInherited: true,
+                    typeof(SecurityIdentifier)
+                )
+                .OfType<FileSystemAccessRule>()
+                .ToList();
+            await Assert.That(inheritedSecurity.AreAccessRulesProtected).IsFalse();
+            await Assert
+                .That(explicitRules.All(rule => rule.IdentityReference.Equals(scenario.UserSid)))
+                .IsTrue();
+            await Assert
+                .That(effectiveRules.Any(rule => !rule.IdentityReference.Equals(scenario.UserSid)))
+                .IsTrue();
+
+            var error = UserSettingsPathSecurity.HardenExisting(
+                new FileSystem(),
+                scenario.InheritedDirectory,
+                directory: true
+            );
+
+            await Assert.That(error).Contains("grants access to another identity");
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task ValidateExisting_WhenProtectedAclHasNoCurrentUserAllow_RejectsPath()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        var scenario = CreateInheritingLeaseScenario(temporaryRoot);
+        try
+        {
+            var security = new DirectoryInfo(scenario.InheritedDirectory).GetAccessControl();
+            security.SetOwner(scenario.UserSid);
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            foreach (
+                var rule in security
+                    .GetAccessRules(
+                        includeExplicit: true,
+                        includeInherited: true,
+                        typeof(SecurityIdentifier)
+                    )
+                    .OfType<FileSystemAccessRule>()
+                    .ToList()
+            )
+            {
+                security.RemoveAccessRuleAll(rule);
+            }
+
+            new DirectoryInfo(scenario.InheritedDirectory).SetAccessControl(security);
+
+            var error = UserSettingsPathSecurity.ValidateExisting(
+                new FileSystem(),
+                scenario.InheritedDirectory,
+                directory: true
+            );
+
+            await Assert.That(error).Contains("must grant access to the current user");
+        }
+        finally
+        {
+            if (Directory.Exists(scenario.InheritedDirectory))
+            {
+                UserSettingsPathSecurity.Apply(scenario.InheritedDirectory, directory: true);
+            }
+
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task ValidateExisting_WhenProtectedAclDeniesCurrentUser_RejectsPath()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        var scenario = CreateInheritingLeaseScenario(temporaryRoot);
+        try
+        {
+            var security = new DirectoryInfo(scenario.InheritedDirectory).GetAccessControl();
+            security.SetOwner(scenario.UserSid);
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            foreach (
+                var rule in security
+                    .GetAccessRules(
+                        includeExplicit: true,
+                        includeInherited: true,
+                        typeof(SecurityIdentifier)
+                    )
+                    .OfType<FileSystemAccessRule>()
+                    .ToList()
+            )
+            {
+                security.RemoveAccessRuleAll(rule);
+            }
+
+            security.AddAccessRule(
+                new FileSystemAccessRule(
+                    scenario.UserSid,
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow
+                )
+            );
+            security.AddAccessRule(
+                new FileSystemAccessRule(
+                    scenario.UserSid,
+                    FileSystemRights.Write,
+                    InheritanceFlags.None,
+                    PropagationFlags.None,
+                    AccessControlType.Deny
+                )
+            );
+            new DirectoryInfo(scenario.InheritedDirectory).SetAccessControl(security);
+
+            var error = UserSettingsPathSecurity.ValidateExisting(
+                new FileSystem(),
+                scenario.InheritedDirectory,
+                directory: true
+            );
+
+            await Assert.That(error).Contains("must not deny access to the current user");
+        }
+        finally
+        {
+            if (Directory.Exists(scenario.InheritedDirectory))
+            {
+                UserSettingsPathSecurity.Apply(scenario.InheritedDirectory, directory: true);
+            }
+
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task AssertPrivateWindowsFileAsync(string path, SecurityIdentifier userSid)
+    {
+        var security = new FileInfo(path).GetAccessControl();
+        var rules = security
+            .GetAccessRules(
+                includeExplicit: true,
+                includeInherited: true,
+                typeof(SecurityIdentifier)
+            )
+            .OfType<FileSystemAccessRule>()
+            .ToList();
+        await Assert.That(security.AreAccessRulesProtected).IsTrue();
+        await Assert.That(security.GetOwner(typeof(SecurityIdentifier))).IsEqualTo(userSid);
+        await Assert.That(rules).IsNotEmpty();
+        await Assert.That(rules.All(rule => rule.IdentityReference.Equals(userSid))).IsTrue();
+        await Assert
+            .That(rules.All(rule => rule.AccessControlType == AccessControlType.Allow))
+            .IsTrue();
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string CreateInheritedBucket(
+        FileSystem fileSystem,
+        WindowsLeaseScenario scenario
+    )
+    {
+        var bucketPath = CacheEntryLease.GetBucketPath(
+            fileSystem,
+            scenario.Location,
+            scenario.EntryPath
+        );
+        var bucketDirectory =
+            fileSystem.Path.GetDirectoryName(bucketPath)
+            ?? throw new InvalidOperationException("The bucket path has no parent directory.");
+        Directory.CreateDirectory(bucketDirectory);
+        UserSettingsPathSecurity.Apply(bucketDirectory, directory: true);
+        using var stream = File.Open(
+            bucketPath,
+            FileMode.CreateNew,
+            FileAccess.ReadWrite,
+            FileShare.None
+        );
+        return bucketPath;
     }
 
     [SupportedOSPlatform("windows")]

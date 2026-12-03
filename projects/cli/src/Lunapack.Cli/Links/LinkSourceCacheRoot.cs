@@ -29,21 +29,21 @@ internal static class LinkSourceCacheRoot
                 localApplicationData,
                 "LunaPack",
                 "cache",
-                "sources"
+                "sources-v2"
             ),
             LinkCachePlatform.MacOs => fileSystem.Path.Combine(
                 userProfile,
                 "Library",
                 "Caches",
                 "LunaPack",
-                "sources"
+                "sources-v2"
             ),
             _ => fileSystem.Path.Combine(
                 string.IsNullOrWhiteSpace(xdgCacheHome)
                     ? fileSystem.Path.Combine(userProfile, ".cache")
                     : xdgCacheHome,
                 "lunapack",
-                "sources"
+                "sources-v2"
             ),
         };
     }

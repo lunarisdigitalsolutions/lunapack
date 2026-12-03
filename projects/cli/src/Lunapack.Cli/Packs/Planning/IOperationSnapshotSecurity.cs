@@ -6,7 +6,7 @@ internal interface IOperationSnapshotSecurity
 {
     void ApplyDirectory(string path);
 
-    void ApplyFile(string path);
+    Stream CreateFile(IFileSystem fileSystem, string path);
 
     void MakeReadOnly(IFileSystem fileSystem, string root);
 

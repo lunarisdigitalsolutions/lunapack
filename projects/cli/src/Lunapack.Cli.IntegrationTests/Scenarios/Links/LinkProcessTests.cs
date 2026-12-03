@@ -887,7 +887,7 @@ public sealed class LinkProcessTests
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "LunaPack",
                 "cache",
-                "sources"
+                "sources-v2"
             )
         : OperatingSystem.IsMacOS()
             ? Path.Combine(
@@ -895,7 +895,7 @@ public sealed class LinkProcessTests
                 "Library",
                 "Caches",
                 "LunaPack",
-                "sources"
+                "sources-v2"
             )
         : Path.Combine(
             Environment.GetEnvironmentVariable("XDG_CACHE_HOME")
@@ -904,7 +904,7 @@ public sealed class LinkProcessTests
                     ".cache"
                 ),
             "lunapack",
-            "sources"
+            "sources-v2"
         );
 
     private static async Task InitializeGitRepositoryAsync(string repositoryPath, string message)
