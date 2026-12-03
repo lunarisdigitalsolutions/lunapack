@@ -81,6 +81,18 @@ luna inspect <pack-id>@<version>
 luna validate <pack-id>@<version>
 ```
 
+`discover` and `search` may show only composite packs. `--only-composites` or
+the `discover.only-composites` / `search.only-composites` preference hides raw
+packs, and text output then ends with a hint that counts the hidden packs.
+Never conclude that a pack is missing while that filter is active. To include
+raw packs, run the command without `--only-composites`. If a preference enables
+the filter, check `luna config list`, then ask before running
+`luna config set discover.only-composites false` (or `search.only-composites`),
+because that changes configuration. Add `--allow-draft` only when the user asks
+for draft packs. Prefer `--format json` for machine reading. JSON output does
+not include the hidden-packs hint, so a missing pack in JSON may still be
+filtered.
+
 Use the exact version in inspection, validation, preview, and install. Review
 source identity, author, license, description, managed targets, parameters,
 dependencies, external sources, and lifecycle hooks. A pack ID alone does not
