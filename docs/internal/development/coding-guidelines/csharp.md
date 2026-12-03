@@ -63,6 +63,10 @@ C#-specific rules.
 - Prefer a strategy or polymorphic type when an expanding family of behaviors
   would repeat conditionals. Retain a small switch for a closed local mapping
   when it is clearer than an abstraction.
+- Keep source, cache, strategy, and similar variant registries narrow and
+  capability-specific. Construct supported implementations explicitly at the
+  composition boundary for Native AOT; do not use reflection, assembly scanning,
+  `Activator`, or runtime generic construction for provider discovery.
 - Use a `record` or sealed value type for related values that share a domain
   invariant. Do not pass Boolean flags or loosely related primitives to select
   different behavior.

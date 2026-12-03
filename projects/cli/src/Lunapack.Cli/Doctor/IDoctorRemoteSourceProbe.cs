@@ -4,15 +4,12 @@ namespace Lunapack.Cli.Doctor;
 
 internal interface IDoctorRemoteSourceProbe
 {
-    Task<DoctorRemoteProbeResult> ProbeGitAsync(
-        ProjectConfiguration.GitSource source,
-        CancellationToken cancellationToken
-    );
+    bool CanProbe(ProjectConfiguration.Source source);
 
-    Task<DoctorRemoteProbeResult> ProbeOciAsync(
+    Task<DoctorRemoteProbeResult> ProbeAsync(
         string projectDirectory,
-        ProjectConfiguration.OciSource source,
-        string? packId,
+        ProjectState projectState,
+        ProjectConfiguration.Source source,
         CancellationToken cancellationToken
     );
 }

@@ -7,6 +7,16 @@ namespace Lunapack.Cli.UnitTests.Application.Serialization;
 public sealed class ProjectConfigurationSourceJsonConverterTests
 {
     [Test]
+    public void Serialize_WhenSourceKindIsUnsupported_Throws()
+    {
+        var source = new ProjectConfiguration.Source { Name = "future" };
+
+        Assert.Throws<JsonException>(() =>
+            JsonSerializer.Serialize(source, LunapackJsonSerializerOptions.Default)
+        );
+    }
+
+    [Test]
     public async Task Serialize_WhenSourceIsLocal_WritesLocalContract()
     {
         ProjectConfiguration.Source source = new ProjectConfiguration.LocalSource

@@ -162,18 +162,65 @@ public sealed class DoctorRemoteSourceProbeTests
         await Assert.That(registry.Repository).IsEqualTo("engineering/backend");
     }
 
+    [Test]
+    public async Task CanProbe_UsesRegisteredRemoteSourceProviders()
+    {
+        var defaultProbe = CreateProbe();
+
+        await Assert
+            .That(
+                defaultProbe.CanProbe(
+                    new ProjectConfiguration.LocalSource { Name = "local", Path = "packs" }
+                )
+            )
+            .IsFalse();
+        await Assert
+            .That(
+                defaultProbe.CanProbe(
+                    new ProjectConfiguration.GitSource
+                    {
+                        Name = "git",
+                        Url = "https://example.test/packs.git",
+                    }
+                )
+            )
+            .IsTrue();
+        await Assert
+            .That(
+                defaultProbe.CanProbe(
+                    new ProjectConfiguration.OciSource
+                    {
+                        Name = "oci",
+                        Url = "https://registry.example.test",
+                    }
+                )
+            )
+            .IsTrue();
+
+        var customKind = (ProjectSourceKind)int.MaxValue;
+        var source = new SyntheticSource(customKind) { Name = "synthetic" };
+        var customProbe = CreateProbe(
+            providers: [new RecordingDoctorRemoteSourceProvider(customKind)]
+        );
+
+        await Assert.That(defaultProbe.CanProbe(source)).IsFalse();
+        await Assert.That(customProbe.CanProbe(source)).IsTrue();
+    }
+
     private static DoctorRemoteSourceProbe CreateProbe(
         IGitProcessRunner? git = null,
         ISourceCredentialStore? credentialStore = null,
         IOciRegistryAvailabilityClient? registryClient = null,
-        bool canReadStoredCredentials = false
+        bool canReadStoredCredentials = false,
+        IReadOnlyList<IDoctorRemoteSourceProvider>? providers = null
     ) =>
         new(
             new FileSystem(),
             git ?? new RecordingGitProcessRunner(),
             registryClient ?? new RecordingOciRegistryProbe(),
             credentialStore ?? new RecordingCredentialStore(null),
-            canReadStoredCredentials
+            canReadStoredCredentials,
+            providers
         );
 
     private static OciRegistryResult<OciRegistryUnit> DoctorRemoteProbeFailure(
@@ -263,5 +310,22 @@ public sealed class DoctorRemoteSourceProbeTests
             SaveCount++;
             return ManifestOperationResult<bool>.Success(true);
         }
+    }
+
+    private sealed record RecordingDoctorRemoteSourceProvider(ProjectSourceKind Kind)
+        : IDoctorRemoteSourceProvider
+    {
+        public Task<DoctorRemoteProbeResult> ProbeAsync(
+            string projectDirectory,
+            ProjectState projectState,
+            ProjectConfiguration.Source source,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
+    }
+
+    private sealed record SyntheticSource(ProjectSourceKind SourceKind)
+        : ProjectConfiguration.Source
+    {
+        internal override ProjectSourceKind Kind => SourceKind;
     }
 }

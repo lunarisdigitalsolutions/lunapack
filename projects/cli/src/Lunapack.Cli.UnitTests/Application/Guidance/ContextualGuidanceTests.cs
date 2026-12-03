@@ -331,14 +331,14 @@ public sealed class ContextualGuidanceTests
         var console = TestConsole.Create();
         var stateStore = new FailingProjectStateStore(workspace.StateStore);
         var advisor = new NextStepAdvisor(workspace.FileSystem, stateStore);
-        var handler = new LocalSourceCommandHandler(
+        var handler = new SourceCommandHandler(
             workspace.FileSystem,
             stateStore,
             new WorkspaceDirectoryResolver(workspace.FileSystem),
             advisor,
             new NextStepRenderer(console),
             console,
-            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+            []
         );
 
         var exitCode = await handler.RemoveAsync(workspace.Path, "local");

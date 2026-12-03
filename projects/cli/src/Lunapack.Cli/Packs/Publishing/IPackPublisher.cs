@@ -1,13 +1,12 @@
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Project;
+using Lunapack.Cli.Sources;
 
 namespace Lunapack.Cli.Packs.Publishing;
 
-internal interface IPackPublisher
+internal interface IPackPublisher : IProjectSourceCapability
 {
-    bool CanPublish(ProjectConfiguration.Source source);
-
     Task<ManifestOperationResult<PackPublicationResult>> PublishAsync(
         string projectDirectory,
         string packDirectory,

@@ -13,13 +13,9 @@ internal sealed record ProjectPolicySource(
 )
 {
     public string LocationSubject =>
-        Type switch
-        {
-            SourceFingerprint.LocalType => $"local:{Location}",
-            SourceFingerprint.OciType => $"oci:{Location}#{PathOrRoot}",
-            SourceFingerprint.GitType => $"git:{Location}#{PathOrRoot}",
-            _ => $"{Type}:{Location}#{PathOrRoot}",
-        };
+        ProjectSourceKindMap.TryParse(Type, out var kind)
+            ? ProjectSourcePolicyProviders.Default.Get(kind).FormatLocation(this)
+            : $"{Type}:{Location}#{PathOrRoot}";
 
     public string PinSubject => LocationSubject;
 
@@ -31,20 +27,11 @@ internal sealed record ProjectPolicySource(
         string? effectiveRef = null
     )
     {
-        var fingerprint = source is ProjectConfiguration.GitSource gitSource
-            ? SourceIdentityNormalizer.CreateGit(
-                gitSource.Url,
-                effectiveRef ?? gitSource.Ref,
-                gitSource.Path
+        return source.Kind is ProjectSourceKind.Unknown
+            ? ManifestOperationResult<ProjectPolicySource>.Failure(
+                $"Unable to normalize policy source '{origin}'."
             )
-            : SourceIdentityNormalizer.Create(source);
-        return fingerprint.Value is { } normalized
-            ? ManifestOperationResult<ProjectPolicySource>.Success(
-                FromFingerprint(normalized, origin)
-            )
-            : ManifestOperationResult<ProjectPolicySource>.Failure(
-                fingerprint.Error ?? $"Unable to normalize policy source '{origin}'."
-            );
+            : ProjectSourcePolicyProviders.Default.Get(source).Create(source, origin, effectiveRef);
     }
 
     public static ManifestOperationResult<ProjectPolicySource> Create(
@@ -53,23 +40,12 @@ internal sealed record ProjectPolicySource(
         string? effectiveRef = null
     )
     {
-        var fingerprint = string.Equals(
-            sourceIdentity.Type,
-            SourceFingerprint.GitType,
-            StringComparison.Ordinal
-        )
-            ? SourceIdentityNormalizer.CreateGit(
-                sourceIdentity.Url ?? string.Empty,
-                effectiveRef ?? sourceIdentity.Ref,
-                sourceIdentity.Path
-            )
-            : SourceIdentityNormalizer.Create(sourceIdentity);
-        return fingerprint.Value is { } normalized
-            ? ManifestOperationResult<ProjectPolicySource>.Success(
-                FromFingerprint(normalized, origin)
-            )
+        return ProjectSourceKindMap.TryParse(sourceIdentity.Type, out var kind)
+            ? ProjectSourcePolicyProviders
+                .Default.Get(kind)
+                .Create(sourceIdentity, origin, effectiveRef)
             : ManifestOperationResult<ProjectPolicySource>.Failure(
-                fingerprint.Error ?? $"Unable to normalize policy source identity '{origin}'."
+                $"Unable to normalize policy source identity '{origin}'."
             );
     }
 
@@ -113,7 +89,7 @@ internal sealed record ProjectPolicySource(
         );
     }
 
-    private static ProjectPolicySource FromFingerprint(
+    internal static ProjectPolicySource FromFingerprint(
         SourceFingerprint fingerprint,
         string origin
     ) => new(fingerprint.Type, fingerprint.Identity, fingerprint.Path, fingerprint.Ref, origin);

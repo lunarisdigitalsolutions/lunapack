@@ -19,8 +19,7 @@ internal sealed class GitLinkSourceProvider(
 {
     private const int DefaultTimeoutSeconds = 300;
 
-    public bool CanProvide(ProjectConfiguration.Source source) =>
-        source is ProjectConfiguration.GitSource;
+    public ProjectSourceKind Kind => ProjectSourceKind.Git;
 
     public Task<ManifestOperationResult<LinkSourceListing>> ListAsync(
         string projectDirectory,

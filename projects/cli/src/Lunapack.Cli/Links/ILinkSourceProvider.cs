@@ -5,10 +5,8 @@ using Lunapack.Cli.Sources;
 
 namespace Lunapack.Cli.Links;
 
-internal interface ILinkSourceProvider
+internal interface ILinkSourceProvider : IProjectSourceCapability
 {
-    bool CanProvide(ProjectConfiguration.Source source);
-
     Task<ManifestOperationResult<LinkSourceListing>> ListAsync(
         string projectDirectory,
         ProjectConfiguration.Source source,

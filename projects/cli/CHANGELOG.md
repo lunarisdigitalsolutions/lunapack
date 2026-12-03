@@ -5,6 +5,11 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 ## Unreleased
 
+### Fixed
+
+- Luna now formats OCI source identities in trust confirmations and trust
+  listings without rejecting or failing the command.
+
 Update this section before creating a release tag.
 
 ## Version 1.8.0 - 2026-12-01

@@ -52,13 +52,7 @@ internal static class TrustOutputFormatter
         };
 
     private static string Format(ConfiguredSourceIdentity identity) =>
-        identity.Type switch
-        {
-            "local" => $"identity: local(path={Escape(identity.Path)})",
-            "git" =>
-                $"identity: git(url={Escape(identity.Url)}, ref={Escape(identity.Ref ?? "<default>")}, path={Escape(identity.Path ?? "<root>")})",
-            _ => throw new ArgumentOutOfRangeException(nameof(identity)),
-        };
+        $"identity: {ProjectSourcePresentation.FormatIdentity(identity, Escape)}";
 
     private static string Escape(string? value) =>
         (value ?? string.Empty)

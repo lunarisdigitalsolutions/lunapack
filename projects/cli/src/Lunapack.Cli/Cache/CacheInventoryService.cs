@@ -162,25 +162,13 @@ internal sealed class CacheInventoryService
         try
         {
             var validatedLocation = location with { Root = root };
-            foreach (var path in EnumerateCandidates(validatedLocation, ref unmanagedCount, errors))
-            {
-                try
-                {
-                    var measured = MeasureEntry(validatedLocation, path, observedAtUtc);
-                    entries.Add(measured);
-                }
-                catch (Exception exception)
-                    when (exception
-                            is IOException
-                                or UnauthorizedAccessException
-                                or ArgumentException
-                                or NotSupportedException
-                                or OverflowException
-                    )
-                {
-                    errors.Add($"Unable to inspect cache entry '{path}': {exception.Message}");
-                }
-            }
+            var (inspectedEntries, inspectedUnmanagedCount, inspectionErrors) = InspectEntries(
+                validatedLocation,
+                observedAtUtc
+            );
+            entries.AddRange(inspectedEntries);
+            unmanagedCount += inspectedUnmanagedCount;
+            errors.AddRange(inspectionErrors);
         }
         catch (Exception exception)
             when (exception
@@ -203,197 +191,37 @@ internal sealed class CacheInventoryService
         );
     }
 
-    private List<string> EnumerateCandidates(
+    private (List<CacheEntry> Entries, int UnmanagedCount, List<string> Errors) InspectEntries(
         CacheLocation location,
-        ref int unmanagedCount,
-        List<string> errors
-    ) =>
-        location.Kind switch
-        {
-            CacheLocationKind.GitLinkContent => EnumerateGitLinkEntries(
-                location.Root,
-                ref unmanagedCount,
-                errors
-            ),
-            CacheLocationKind.ProjectGitMetadata or CacheLocationKind.LegacyProjectGitMetadata =>
-                EnumerateProjectMetadataEntries(location.Root, ref unmanagedCount, errors),
-            CacheLocationKind.GitDiscovery
-            or CacheLocationKind.Operations
-            or CacheLocationKind.Links
-            or CacheLocationKind.Oci => EnumerateGuidDirectories(
-                location.Root,
-                ref unmanagedCount,
-                errors
-            ),
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(location),
-                location.Kind,
-                "Unsupported cache location."
-            ),
-        };
-
-    private List<string> EnumerateGitLinkEntries(
-        string root,
-        ref int unmanagedCount,
-        List<string> errors
+        DateTimeOffset observedAtUtc
     )
     {
-        var entries = new List<string>();
-        foreach (
-            var sourcePath in _fileSystem.Directory.EnumerateDirectories(
-                root,
-                "*",
-                SearchOption.TopDirectoryOnly
-            )
-        )
-        {
-            if (!IsLowerHex(_fileSystem.Path.GetFileName(sourcePath), 64))
-            {
-                unmanagedCount++;
-                continue;
-            }
-
-            var validatedSource = CachePathGuard.ValidateEntry(_fileSystem, root, sourcePath);
-            if (validatedSource.Value is null)
-            {
-                errors.Add(validatedSource.Error ?? "The cache source directory is invalid.");
-                continue;
-            }
-
-            AddGitCommitEntries(sourcePath, entries, ref unmanagedCount, errors);
-        }
-
-        foreach (
-            var file in _fileSystem.Directory.EnumerateFiles(
-                root,
-                "*",
-                SearchOption.TopDirectoryOnly
-            )
-        )
-        {
-            unmanagedCount++;
-        }
-
-        return entries;
-    }
-
-    private void AddGitCommitEntries(
-        string sourcePath,
-        List<string> entries,
-        ref int unmanagedCount,
-        List<string> errors
-    )
-    {
-        try
-        {
-            foreach (
-                var commitPath in _fileSystem.Directory.EnumerateDirectories(
-                    sourcePath,
-                    "*",
-                    SearchOption.TopDirectoryOnly
-                )
-            )
-            {
-                var commitLength = _fileSystem.Path.GetFileName(commitPath).Length;
-                if (
-                    commitLength is 40 or 64
-                    && IsLowerHex(_fileSystem.Path.GetFileName(commitPath), commitLength)
-                )
-                {
-                    entries.Add(commitPath);
-                }
-                else
-                {
-                    unmanagedCount++;
-                }
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            errors.Add($"Unable to enumerate Git cache source '{sourcePath}': {exception.Message}");
-        }
-    }
-
-    private List<string> EnumerateProjectMetadataEntries(
-        string root,
-        ref int unmanagedCount,
-        List<string> errors
-    )
-    {
-        var entries = new List<string>();
-        foreach (
-            var path in _fileSystem.Directory.EnumerateFileSystemEntries(
-                root,
-                "*",
-                SearchOption.TopDirectoryOnly
-            )
-        )
+        var entries = new List<CacheEntry>();
+        var errors = new List<string>();
+        var candidates = CacheLocationDefinitions
+            .Default.Get(location.Kind)
+            .Enumerate(_fileSystem, location);
+        foreach (var path in candidates.Paths)
         {
             try
             {
-                var attributes = _fileSystem.File.GetAttributes(path);
-                var recognized =
-                    !attributes.HasFlag(FileAttributes.Directory)
-                    && IsProjectMetadataFile(_fileSystem.Path.GetFileName(path));
-                if (recognized)
-                {
-                    entries.Add(path);
-                }
-                else
-                {
-                    unmanagedCount++;
-                }
+                entries.Add(MeasureEntry(location, path, observedAtUtc));
             }
             catch (Exception exception)
-                when (exception is IOException or UnauthorizedAccessException)
-            {
-                errors.Add($"Unable to inspect cache candidate '{path}': {exception.Message}");
-            }
-        }
-
-        return entries;
-    }
-
-    private List<string> EnumerateGuidDirectories(
-        string root,
-        ref int unmanagedCount,
-        List<string> errors
-    )
-    {
-        var entries = new List<string>();
-        foreach (
-            var path in _fileSystem.Directory.EnumerateFileSystemEntries(
-                root,
-                "*",
-                SearchOption.TopDirectoryOnly
-            )
-        )
-        {
-            try
-            {
-                var attributes = _fileSystem.File.GetAttributes(path);
-                var name = _fileSystem.Path.GetFileName(path);
-                if (
-                    attributes.HasFlag(FileAttributes.Directory)
-                    && name.Length == 32
-                    && IsLowerHex(name, 32)
+                when (exception
+                        is IOException
+                            or UnauthorizedAccessException
+                            or ArgumentException
+                            or NotSupportedException
+                            or OverflowException
                 )
-                {
-                    entries.Add(path);
-                }
-                else
-                {
-                    unmanagedCount++;
-                }
-            }
-            catch (Exception exception)
-                when (exception is IOException or UnauthorizedAccessException)
             {
-                errors.Add($"Unable to inspect cache candidate '{path}': {exception.Message}");
+                errors.Add($"Unable to inspect cache entry '{path}': {exception.Message}");
             }
         }
 
-        return entries;
+        errors.AddRange(candidates.Errors);
+        return (entries, candidates.UnmanagedCount, errors);
     }
 
     private CacheEntry MeasureEntry(
@@ -413,7 +241,9 @@ internal sealed class CacheInventoryService
             throw new IOException(validatedEntry.Error ?? "The cache entry is invalid.");
         }
 
-        var coordinatedPath = GetLeasePath(location, entryPath);
+        var coordinatedPath = CacheLocationDefinitions
+            .Default.Get(location.Kind)
+            .GetCoordinatedPath(_fileSystem, location, entryPath);
         var probe = CacheEntryLease.Probe(_fileSystem, location, coordinatedPath);
         if (probe.Status is CacheEntryLeaseStatus.Failed)
         {
@@ -512,73 +342,5 @@ internal sealed class CacheInventoryService
         }
 
         return (sizeBytes, lastWriteTimeUtc);
-    }
-
-    private static bool IsProjectMetadataFile(string fileName)
-    {
-        const string extension = ".json";
-        if (
-            fileName.Length == 64 + extension.Length
-            && fileName.EndsWith(extension, StringComparison.Ordinal)
-        )
-        {
-            return IsLowerHex(fileName.AsSpan(0, 64));
-        }
-
-        const string temporarySeparator = ".json.";
-        const string temporaryExtension = ".tmp";
-        if (
-            fileName.Length != 64 + temporarySeparator.Length + 32 + temporaryExtension.Length
-            || !fileName.AsSpan(64).StartsWith(temporarySeparator, StringComparison.Ordinal)
-            || !fileName.EndsWith(temporaryExtension, StringComparison.Ordinal)
-        )
-        {
-            return false;
-        }
-
-        return IsLowerHex(fileName.AsSpan(0, 64))
-            && IsLowerHex(fileName.AsSpan(64 + temporarySeparator.Length, 32));
-    }
-
-    private string GetLeasePath(CacheLocation location, string entryPath)
-    {
-        if (
-            location.Kind
-                is not CacheLocationKind.ProjectGitMetadata
-                    and not CacheLocationKind.LegacyProjectGitMetadata
-            || _fileSystem.Path.GetExtension(entryPath).Equals(".json", StringComparison.Ordinal)
-        )
-        {
-            return entryPath;
-        }
-
-        const int finalMetadataNameLength = 64 + 5;
-        var fileName = _fileSystem.Path.GetFileName(entryPath);
-        var directory = _fileSystem.Path.GetDirectoryName(entryPath);
-        if (string.IsNullOrEmpty(directory) || fileName.Length <= finalMetadataNameLength)
-        {
-            return entryPath;
-        }
-
-        return _fileSystem.Path.Combine(
-            directory,
-            fileName.AsSpan(0, finalMetadataNameLength).ToString()
-        );
-    }
-
-    private static bool IsLowerHex(string value, int expectedLength) =>
-        value.Length == expectedLength && IsLowerHex(value.AsSpan());
-
-    private static bool IsLowerHex(ReadOnlySpan<char> value)
-    {
-        foreach (var character in value)
-        {
-            if (!char.IsAsciiDigit(character) && character is < 'a' or > 'f')
-            {
-                return false;
-            }
-        }
-
-        return value.Length > 0;
     }
 }

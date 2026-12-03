@@ -101,15 +101,5 @@ internal sealed class CacheCommandOutput(CliConsole console)
     }
 
     private static string GetLocationName(CacheLocationKind kind) =>
-        kind switch
-        {
-            CacheLocationKind.GitLinkContent => "Git link content",
-            CacheLocationKind.ProjectGitMetadata => "User Git metadata cache",
-            CacheLocationKind.LegacyProjectGitMetadata => "Legacy project Git metadata",
-            CacheLocationKind.GitDiscovery => "Git discovery temporary workspaces",
-            CacheLocationKind.Operations => "Operation temporary workspaces",
-            CacheLocationKind.Links => "Link temporary workspaces",
-            CacheLocationKind.Oci => "OCI temporary workspaces",
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
-        };
+        CacheLocationDefinitions.Default.Get(kind).DisplayName;
 }

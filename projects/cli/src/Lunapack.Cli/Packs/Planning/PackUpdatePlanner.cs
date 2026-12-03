@@ -1,10 +1,6 @@
 using System.IO.Abstractions;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
-using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Project;
 
@@ -12,14 +8,6 @@ namespace Lunapack.Cli.Packs.Planning;
 
 internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
 {
-    private static readonly UTF8Encoding _utf8 = new(false, true);
-    private static readonly JsonSerializerOptions _mergedJsonOptions = new(
-        LunapackJsonSerializerOptions.Default
-    )
-    {
-        WriteIndented = true,
-    };
-
     public ManifestOperationResult<PackUpdatePlan> Plan(
         string projectDirectory,
         ProjectLockFile previousLockFile,
@@ -574,14 +562,20 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             );
         }
 
-        return managedFile.Strategy.Type switch
-        {
-            "copy" => CreateCopyAction(managedFile, previousTarget, targetContents),
-            "merge" => CreateMergeAction(managedFile, previousTarget, targetContents),
-            _ => ManifestOperationResult<PlannedPackUpdateAction>.Failure(
+        return ManagedFileStrategies.Default.TryGet(
+            managedFile.Strategy.Type,
+            managedFile.Strategy.Method,
+            out var strategy
+        )
+            ? strategy.CreateUpdateAction(
+                managedFile,
+                previousTarget?.ManagedFile,
+                targetContents,
+                CreateBackupPath
+            )
+            : ManifestOperationResult<PlannedPackUpdateAction>.Failure(
                 $"Managed target '{managedFile.TargetPathRelativeToProject}' uses unsupported strategy '{managedFile.Strategy.Type}/{managedFile.Strategy.Method}'."
-            ),
-        };
+            );
     }
 
     private PlannedManagedFile GetEffectiveManagedFile(
@@ -603,92 +597,6 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
                 ),
             };
 
-    private ManifestOperationResult<PlannedPackUpdateAction> CreateCopyAction(
-        PlannedManagedFile managedFile,
-        PreviousManagedTarget? previousTarget,
-        byte[] targetContents
-    )
-    {
-        if (!string.Equals(managedFile.Strategy.Type, "copy", StringComparison.Ordinal))
-        {
-            return ManifestOperationResult<PlannedPackUpdateAction>.Failure(
-                $"Managed target '{managedFile.TargetPathRelativeToProject}' uses unsupported strategy '{managedFile.Strategy.Type}/{managedFile.Strategy.Method}'."
-            );
-        }
-
-        return managedFile.Strategy.Method switch
-        {
-            "overwrite" => ManifestOperationResult<PlannedPackUpdateAction>.Success(
-                new CopyManagedFileUpdateAction(managedFile, previousTarget?.ManagedFile)
-            ),
-            "fail-if-exists" => ManifestOperationResult<PlannedPackUpdateAction>.Failure(
-                $"Managed target '{managedFile.TargetPathRelativeToProject}' already exists."
-            ),
-            "skip-if-exists" => ManifestOperationResult<PlannedPackUpdateAction>.Success(
-                new SkipManagedFileUpdateAction(
-                    managedFile,
-                    previousTarget?.ManagedFile,
-                    targetContents
-                )
-            ),
-            "backup-and-overwrite" => ManifestOperationResult<PlannedPackUpdateAction>.Success(
-                new BackupAndCopyManagedFileUpdateAction(
-                    managedFile,
-                    previousTarget?.ManagedFile,
-                    CreateBackupPath(managedFile.TargetPath)
-                )
-            ),
-            _ => ManifestOperationResult<PlannedPackUpdateAction>.Failure(
-                $"Managed target '{managedFile.TargetPathRelativeToProject}' uses unsupported copy method '{managedFile.Strategy.Method}'."
-            ),
-        };
-    }
-
-    private static ManifestOperationResult<PlannedPackUpdateAction> CreateMergeAction(
-        PlannedManagedFile managedFile,
-        PreviousManagedTarget? previousTarget,
-        byte[] targetContents
-    )
-    {
-        var mergedContents = managedFile.Strategy.Method switch
-        {
-            "lines" => MergeLines(targetContents, managedFile.Contents),
-            "section" => MergeSection(targetContents, managedFile.Contents),
-            "json" => MergeJson(targetContents, managedFile.Contents),
-            _ => ManifestOperationResult<byte[]>.Failure(
-                $"Managed target '{managedFile.TargetPathRelativeToProject}' uses unsupported merge method '{managedFile.Strategy.Method}'."
-            ),
-        };
-        if (mergedContents.Value is not { } contents)
-        {
-            return ManifestOperationResult<PlannedPackUpdateAction>.Failure(
-                mergedContents.Error ?? "Unable to merge managed file."
-            );
-        }
-
-        return ManifestOperationResult<PlannedPackUpdateAction>.Success(
-            managedFile.Strategy.Method switch
-            {
-                "lines" => new MergeLinesManagedFileUpdateAction(
-                    managedFile,
-                    previousTarget?.ManagedFile,
-                    contents
-                ),
-                "section" => new MergeSectionManagedFileUpdateAction(
-                    managedFile,
-                    previousTarget?.ManagedFile,
-                    contents
-                ),
-                "json" => new MergeJsonManagedFileUpdateAction(
-                    managedFile,
-                    previousTarget?.ManagedFile,
-                    contents
-                ),
-                _ => throw new InvalidOperationException("Unsupported merge method."),
-            }
-        );
-    }
-
     private string CreateBackupPath(string targetPath)
     {
         var suffix = 1;
@@ -700,217 +608,6 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         }
 
         return backupPath;
-    }
-
-    private static ManifestOperationResult<byte[]> MergeLines(
-        byte[] targetContents,
-        byte[] sourceContents
-    )
-    {
-        try
-        {
-            var targetText = GetUtf8Text(targetContents);
-            var sourceText = GetUtf8Text(sourceContents);
-            var targetLines = ReadLines(targetText);
-            var sourceLines = ReadLines(sourceText);
-            var knownLines = new HashSet<string>(targetLines, StringComparer.Ordinal);
-            foreach (var sourceLine in sourceLines)
-            {
-                if (knownLines.Add(sourceLine))
-                {
-                    targetLines.Add(sourceLine);
-                }
-            }
-
-            return ManifestOperationResult<byte[]>.Success(
-                CreateTextContents(
-                    targetLines,
-                    HasTrailingNewline(targetText) || HasTrailingNewline(sourceText)
-                )
-            );
-        }
-        catch (DecoderFallbackException exception)
-        {
-            return ManifestOperationResult<byte[]>.Failure(
-                $"Line merge requires UTF-8 text: {exception.Message}"
-            );
-        }
-    }
-
-    private static ManifestOperationResult<byte[]> MergeSection(
-        byte[] targetContents,
-        byte[] sourceContents
-    )
-    {
-        try
-        {
-            var targetText = GetUtf8Text(targetContents);
-            var sourceText = GetUtf8Text(sourceContents);
-            var sourceLines = ReadLines(sourceText);
-            if (sourceLines.Count < 2)
-            {
-                return ManifestOperationResult<byte[]>.Failure(
-                    "Section merge requires distinct first and last source marker lines."
-                );
-            }
-
-            var targetLines = ReadLines(targetText);
-            var firstMarkerIndexes = FindMarkerIndexes(targetLines, sourceLines[0]);
-            var lastMarkerIndexes = FindMarkerIndexes(targetLines, sourceLines[^1]);
-            if (firstMarkerIndexes.Count == 0 && lastMarkerIndexes.Count == 0)
-            {
-                targetLines.AddRange(sourceLines);
-                return ManifestOperationResult<byte[]>.Success(
-                    CreateTextContents(
-                        targetLines,
-                        HasTrailingNewline(targetText) || HasTrailingNewline(sourceText)
-                    )
-                );
-            }
-
-            var markersAreIncompleteOrAmbiguous =
-                firstMarkerIndexes.Count != 1
-                || lastMarkerIndexes.Count != 1
-                || firstMarkerIndexes[0] >= lastMarkerIndexes[0];
-            if (markersAreIncompleteOrAmbiguous)
-            {
-                return ManifestOperationResult<byte[]>.Failure(
-                    "Section merge markers are incomplete or ambiguous."
-                );
-            }
-
-            var firstMarkerIndex = firstMarkerIndexes[0];
-            targetLines.RemoveRange(firstMarkerIndex, lastMarkerIndexes[0] - firstMarkerIndex + 1);
-            targetLines.InsertRange(firstMarkerIndex, sourceLines);
-            return ManifestOperationResult<byte[]>.Success(
-                CreateTextContents(
-                    targetLines,
-                    HasTrailingNewline(targetText) || HasTrailingNewline(sourceText)
-                )
-            );
-        }
-        catch (DecoderFallbackException exception)
-        {
-            return ManifestOperationResult<byte[]>.Failure(
-                $"Section merge requires UTF-8 text: {exception.Message}"
-            );
-        }
-    }
-
-    private static ManifestOperationResult<byte[]> MergeJson(
-        byte[] targetContents,
-        byte[] sourceContents
-    )
-    {
-        try
-        {
-            var target = JsonNode.Parse(GetUtf8Text(targetContents));
-            var source = JsonNode.Parse(GetUtf8Text(sourceContents));
-            JsonNode? merged = (target, source) switch
-            {
-                (JsonObject targetObject, JsonObject sourceObject) => MergeJsonObjects(
-                    targetObject,
-                    sourceObject
-                ),
-                (JsonArray targetArray, JsonArray sourceArray) => MergeJsonArrays(
-                    targetArray,
-                    sourceArray
-                ),
-                _ => null,
-            };
-            if (merged is null)
-            {
-                return ManifestOperationResult<byte[]>.Failure(
-                    "JSON merge requires source and target JSON objects or arrays of the same kind."
-                );
-            }
-
-            return ManifestOperationResult<byte[]>.Success(
-                _utf8.GetBytes(merged.ToJsonString(_mergedJsonOptions))
-            );
-        }
-        catch (Exception exception) when (exception is DecoderFallbackException or JsonException)
-        {
-            return ManifestOperationResult<byte[]>.Failure(
-                $"JSON merge requires valid UTF-8 JSON: {exception.Message}"
-            );
-        }
-    }
-
-    private static JsonObject MergeJsonObjects(JsonObject target, JsonObject source)
-    {
-        foreach (var (key, sourceValue) in source)
-        {
-            target.TryGetPropertyValue(key, out var targetValue);
-            target[key] = MergeJsonValues(targetValue, sourceValue);
-        }
-
-        return target;
-    }
-
-    private static JsonArray MergeJsonArrays(JsonArray target, JsonArray source)
-    {
-        foreach (var sourceValue in source)
-        {
-            if (!target.Any(targetValue => JsonNode.DeepEquals(targetValue, sourceValue)))
-            {
-                target.Add(sourceValue?.DeepClone());
-            }
-        }
-
-        return target;
-    }
-
-    private static JsonNode? MergeJsonValues(JsonNode? targetValue, JsonNode? sourceValue) =>
-        (targetValue, sourceValue) switch
-        {
-            (JsonObject targetObject, JsonObject sourceObject) => MergeJsonObjects(
-                targetObject,
-                sourceObject
-            ),
-            (JsonArray targetArray, JsonArray sourceArray) => MergeJsonArrays(
-                targetArray,
-                sourceArray
-            ),
-            _ => sourceValue?.DeepClone(),
-        };
-
-    private static List<int> FindMarkerIndexes(IReadOnlyList<string> lines, string marker) =>
-        [
-            .. lines
-                .Select((line, index) => (line, index))
-                .Where(item => string.Equals(item.line, marker, StringComparison.Ordinal))
-                .Select(item => item.index),
-        ];
-
-    private static string GetUtf8Text(byte[] contents) => _utf8.GetString(contents);
-
-    private static List<string> ReadLines(string contents)
-    {
-        var normalized = contents
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace("\r", "\n", StringComparison.Ordinal);
-        var lines = normalized.Split('\n', StringSplitOptions.None).ToList();
-        if (lines.Count > 0 && lines[^1].Length == 0)
-        {
-            lines.RemoveAt(lines.Count - 1);
-        }
-
-        return lines;
-    }
-
-    private static bool HasTrailingNewline(string contents) =>
-        contents.EndsWith('\n') || contents.EndsWith('\r');
-
-    private static byte[] CreateTextContents(IReadOnlyList<string> lines, bool trailingNewline)
-    {
-        var contents = string.Join("\n", lines);
-        if (trailingNewline && contents.Length > 0)
-        {
-            contents += '\n';
-        }
-
-        return _utf8.GetBytes(contents);
     }
 
     private static ManifestOperationResult<

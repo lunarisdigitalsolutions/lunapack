@@ -17,12 +17,9 @@ internal sealed record SourceFingerprint
     public required string Type { get; init; }
 
     public string Value =>
-        Type switch
-        {
-            LocalType => $"{Type}:{Identity}",
-            OciType => $"{Type}:{Identity}#{Path}",
-            _ => $"{Type}:{Identity}@{Ref}#{Path}",
-        };
+        ProjectSourceKindMap.TryParse(Type, out var kind)
+            ? ProjectSourceIdentityProviders.Default.Get(kind).FormatFingerprint(this)
+            : throw new InvalidOperationException("Unsupported configured source type.");
 
     public override string ToString() => Value;
 }

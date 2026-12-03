@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lunapack.Cli.Sources;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
@@ -33,54 +34,22 @@ internal sealed class ProjectConfigurationSourceYamlTypeConverter : IYamlTypeCon
     public void WriteYaml(IEmitter emitter, object? value, Type type, ObjectSerializer serializer)
     {
         emitter.Emit(new MappingStart());
-        switch (value)
+        if (
+            value is ProjectConfiguration.Source source
+            && source.Kind is not ProjectSourceKind.Unknown
+        )
         {
-            case ProjectConfiguration.GitSource gitSource:
-                Emit(emitter, "name", gitSource.Name);
-                Emit(emitter, "type", gitSource.Type);
-                Emit(emitter, "url", gitSource.Url);
-                EmitOptional(emitter, "ref", gitSource.Ref);
-                EmitOptional(emitter, "path", gitSource.Path);
-                if (gitSource.TimeoutSeconds is { } timeoutSeconds)
-                {
-                    Emit(
-                        emitter,
-                        "timeoutSeconds",
-                        timeoutSeconds.ToString(CultureInfo.InvariantCulture)
-                    );
-                }
-
-                break;
-            case ProjectConfiguration.LocalSource localSource:
-                Emit(emitter, "name", localSource.Name);
-                Emit(emitter, "type", localSource.Type);
-                Emit(emitter, "path", localSource.Path);
-                break;
-            case ProjectConfiguration.OciSource ociSource:
-                Emit(emitter, "name", ociSource.Name);
-                Emit(emitter, "type", ociSource.Type);
-                Emit(emitter, "url", ociSource.Url);
-                EmitOptional(emitter, "path", ociSource.Path);
-                EmitOptional(emitter, "username", ociSource.Username);
-                break;
-            default:
-                throw new YamlException(
-                    $"Unsupported project source type '{value?.GetType().Name}'."
-                );
+            ProjectSourceSerializationProviders.Yaml.Get(source).Write(emitter, source);
+        }
+        else
+        {
+            throw new YamlException($"Unsupported project source type '{value?.GetType().Name}'.");
         }
 
         emitter.Emit(new MappingEnd());
     }
 
-    private static (
-        string? Path,
-        string? Reference,
-        int? TimeoutSeconds,
-        string? Name,
-        string? Type,
-        string? Url,
-        string? Username
-    ) ReadSourceProperties(IParser parser)
+    private static ProjectSourceProperties ReadSourceProperties(IParser parser)
     {
         string? path = null;
         string? reference = null;
@@ -135,7 +104,7 @@ internal sealed class ProjectConfigurationSourceYamlTypeConverter : IYamlTypeCon
         }
 
         parser.Consume<MappingEnd>();
-        return (path, reference, timeoutSeconds, sourceName, sourceType, url, username);
+        return new(path, reference, timeoutSeconds, sourceName, sourceType, url, username);
     }
 
     private static int ReadTimeoutSeconds(IParser parser)
@@ -155,82 +124,13 @@ internal sealed class ProjectConfigurationSourceYamlTypeConverter : IYamlTypeCon
         return parsedTimeoutSeconds;
     }
 
-    private static ProjectConfiguration.Source CreateSource(
-        (
-            string? Path,
-            string? Reference,
-            int? TimeoutSeconds,
-            string? Name,
-            string? Type,
-            string? Url,
-            string? Username
-        ) source
-    )
+    private static ProjectConfiguration.Source CreateSource(ProjectSourceProperties source)
     {
-        var hasGitOnlyProperties =
-            source.Reference is not null || source.TimeoutSeconds is not null;
-        if (
-            source.Username is not null
-            && !string.Equals(source.Type, "oci", StringComparison.Ordinal)
-        )
+        if (!ProjectSourceKindMap.TryParse(source.Type, out var kind))
         {
-            throw new YamlException("Source username is supported only for OCI sources.");
+            throw new YamlException("Project source type must be 'git', 'local', or 'oci'.");
         }
 
-        if (string.Equals(source.Type, "oci", StringComparison.Ordinal) && hasGitOnlyProperties)
-        {
-            throw new YamlException(
-                "OCI sources do not support Git ref or timeoutSeconds properties."
-            );
-        }
-
-        if (
-            string.Equals(source.Type, "local", StringComparison.Ordinal)
-            && (source.Url is not null || hasGitOnlyProperties)
-        )
-        {
-            throw new YamlException(
-                "Local sources do not support URL, ref, or timeoutSeconds properties."
-            );
-        }
-
-        return source.Type switch
-        {
-            "git" => new ProjectConfiguration.GitSource
-            {
-                Name = source.Name ?? string.Empty,
-                Path = source.Path,
-                Ref = source.Reference,
-                TimeoutSeconds = source.TimeoutSeconds,
-                Url = source.Url ?? string.Empty,
-            },
-            "local" => new ProjectConfiguration.LocalSource
-            {
-                Name = source.Name ?? string.Empty,
-                Path = source.Path ?? string.Empty,
-            },
-            "oci" => new ProjectConfiguration.OciSource
-            {
-                Name = source.Name ?? string.Empty,
-                Path = source.Path,
-                Url = source.Url ?? string.Empty,
-                Username = source.Username,
-            },
-            _ => throw new YamlException("Project source type must be 'git', 'local', or 'oci'."),
-        };
-    }
-
-    private static void Emit(IEmitter emitter, string propertyName, string value)
-    {
-        emitter.Emit(new Scalar(propertyName));
-        emitter.Emit(new Scalar(value));
-    }
-
-    private static void EmitOptional(IEmitter emitter, string propertyName, string? value)
-    {
-        if (value is not null)
-        {
-            Emit(emitter, propertyName, value);
-        }
+        return ProjectSourceSerializationProviders.Yaml.Get(kind).Read(source);
     }
 }

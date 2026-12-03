@@ -31,6 +31,7 @@ internal sealed class PackCatalog : IDisposable
     private readonly OciPackSource _ociPackSource;
     private readonly bool _ownsOciPackSource;
     private readonly IOperationSnapshotSecurity _operationSnapshotSecurity;
+    private readonly ProjectSourceRegistry<IPackCatalogSourceProvider> _sourceProviders;
 
     public PackCatalog(
         IFileSystem fileSystem,
@@ -73,6 +74,11 @@ internal sealed class PackCatalog : IDisposable
         _localPackDiscovery = new LocalPackDiscovery(fileSystem, console);
         _ownsOciPackSource = ociPackSource is null;
         _ociPackSource = ociPackSource ?? new OciPackSource(fileSystem, console);
+        _sourceProviders = new([
+            new LocalPackCatalogSourceProvider(fileSystem, _localPackDiscovery),
+            new GitPackCatalogSourceProvider(_gitPackDiscovery),
+            new OciPackCatalogSourceProvider(_ociPackSource),
+        ]);
     }
 
     public void Dispose()
@@ -349,7 +355,7 @@ internal sealed class PackCatalog : IDisposable
             }
             else if (!sourceCatalog.IsSuccess)
             {
-                if (source is ProjectConfiguration.OciSource)
+                if (!_sourceProviders.Get(source).CanBrowseCached)
                 {
                     uncheckedOciSources.Add(
                         sourceCatalog.Error ?? $"OCI source '{source.Name}' was not checked."
@@ -408,42 +414,22 @@ internal sealed class PackCatalog : IDisposable
         ResourceLimits resourceLimits,
         bool requireComplete = false
     ) =>
-        source switch
-        {
-            ProjectConfiguration.LocalSource localSource => _localPackDiscovery.BrowseAsync(
-                _fileSystem.Path.GetFullPath(localSource.Path, projectDirectory),
-                sourceOrder,
-                localSource.Name,
-                ConfiguredSourceIdentity.Create(localSource),
-                resourceLimits
-            ),
-            ProjectConfiguration.GitSource gitSource => _gitPackDiscovery.BrowseAsync(
-                projectDirectory,
-                gitSource,
-                sourceOrder,
-                resourceLimits: resourceLimits
-            ),
-            ProjectConfiguration.OciSource ociSource => requestedPacks is null
-                ? _ociPackSource.BrowseAsync(
-                    projectDirectory,
-                    ociSource,
-                    sourceOrder,
-                    resourceLimits: resourceLimits
-                )
-                : _ociPackSource.BrowseForUpdatesAsync(
-                    projectDirectory,
-                    ociSource,
-                    sourceOrder,
-                    requestedPacks,
-                    resourceLimits: resourceLimits,
-                    requireComplete: requireComplete
-                ),
-            _ => Task.FromResult(
+        source.Kind is ProjectSourceKind.Unknown
+            ? Task.FromResult(
                 ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
                     "Pack source type is unsupported."
                 )
-            ),
-        };
+            )
+            : _sourceProviders
+                .Get(source)
+                .BrowseAsync(
+                    projectDirectory,
+                    source,
+                    sourceOrder,
+                    requestedPacks,
+                    resourceLimits,
+                    requireComplete
+                );
 
     private Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCachedSourceAsync(
         string projectDirectory,
@@ -451,28 +437,11 @@ internal sealed class PackCatalog : IDisposable
         int sourceOrder,
         ResourceLimits resourceLimits
     ) =>
-        source switch
-        {
-            ProjectConfiguration.LocalSource localSource => _localPackDiscovery.BrowseAsync(
-                _fileSystem.Path.GetFullPath(localSource.Path, projectDirectory),
-                sourceOrder,
-                localSource.Name,
-                ConfiguredSourceIdentity.Create(localSource),
-                resourceLimits
-            ),
-            ProjectConfiguration.GitSource gitSource => Task.FromResult(
-                _gitPackDiscovery.BrowseCached(
-                    projectDirectory,
-                    gitSource,
-                    sourceOrder,
-                    resourceLimits
-                )
-            ),
-            ProjectConfiguration.OciSource ociSource => Task.FromResult(
-                OciPackSource.BrowseCached(ociSource)
-            ),
-            _ => Task.FromResult(ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success([])),
-        };
+        source.Kind is ProjectSourceKind.Unknown
+            ? Task.FromResult(ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success([]))
+            : _sourceProviders
+                .Get(source)
+                .BrowseCachedAsync(projectDirectory, source, sourceOrder, resourceLimits);
 
     private ManifestOperationResult<bool> IsSourceIgnored(
         ProjectConfiguration.Source source,
@@ -873,47 +842,16 @@ internal sealed class PackCatalog : IDisposable
             );
     }
 
-    private async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseLockedSourceAsync(
+    private Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseLockedSourceAsync(
         string projectDirectory,
         ProjectConfiguration.Source source,
         int sourceOrder,
         ProjectLockFile.ResolvedPack lockedPack,
         ResourceLimits resourceLimits
-    )
-    {
-        if (
-            source is not ProjectConfiguration.GitSource gitSource
-            || lockedPack.GitSource is not { } gitProvenance
-        )
-        {
-            return await BrowseSourceAsync(
-                projectDirectory,
-                source,
-                sourceOrder,
-                requestedPacks: null,
-                resourceLimits
-            );
-        }
-
-        if (
-            !string.Equals(gitSource.Url, gitProvenance.Url, StringComparison.Ordinal)
-            || !string.Equals(gitSource.Ref, gitProvenance.Ref, StringComparison.Ordinal)
-            || !string.Equals(gitSource.Path, gitProvenance.Path, StringComparison.Ordinal)
-        )
-        {
-            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
-                $"Locked pack '{lockedPack.Id}@{lockedPack.Version}' Git provenance does not match its configured source.",
-                ManifestOperationErrorKind.SourceIntegrityMismatch
-            );
-        }
-
-        return await _gitPackDiscovery.BrowseCommitAsync(
-            gitSource,
-            sourceOrder,
-            gitProvenance.ResolvedCommit,
-            resourceLimits
-        );
-    }
+    ) =>
+        _sourceProviders
+            .Get(source)
+            .BrowseLockedAsync(projectDirectory, source, sourceOrder, lockedPack, resourceLimits);
 
     public async Task<ManifestOperationResult<CatalogPack?>> ResolveLockedOciTagAsync(
         string projectDirectory,
@@ -1143,7 +1081,7 @@ internal sealed class PackCatalog : IDisposable
         );
     }
 
-    private async Task<
+    private Task<
         ManifestOperationResult<IReadOnlyList<CatalogPack>>
     > DiscoverSourceResolutionCandidatesAsync(
         string projectDirectory,
@@ -1152,36 +1090,23 @@ internal sealed class PackCatalog : IDisposable
         string packId,
         string? requestedVersion,
         ResourceLimits resourceLimits
-    )
-    {
-        return source switch
-        {
-            ProjectConfiguration.LocalSource localSource => await _localPackDiscovery.BrowseAsync(
-                _fileSystem.Path.GetFullPath(localSource.Path, projectDirectory),
-                sourceOrder,
-                localSource.Name,
-                ConfiguredSourceIdentity.Create(localSource),
-                resourceLimits
-            ),
-            ProjectConfiguration.GitSource gitSource => await _gitPackDiscovery.BrowseAsync(
-                projectDirectory,
-                gitSource,
-                sourceOrder,
-                resourceLimits: resourceLimits
-            ),
-            ProjectConfiguration.OciSource ociSource => await _ociPackSource.ResolveCandidatesAsync(
-                projectDirectory,
-                ociSource,
-                sourceOrder,
-                packId,
-                requestedVersion,
-                resourceLimits: resourceLimits
-            ),
-            _ => ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
-                "Pack source type is unsupported."
-            ),
-        };
-    }
+    ) =>
+        source.Kind is ProjectSourceKind.Unknown
+            ? Task.FromResult(
+                ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                    "Pack source type is unsupported."
+                )
+            )
+            : _sourceProviders
+                .Get(source)
+                .ResolveCandidatesAsync(
+                    projectDirectory,
+                    source,
+                    sourceOrder,
+                    packId,
+                    requestedVersion,
+                    resourceLimits
+                );
 
     internal static ManifestOperationResult<DiscoveredPack> ResolveFromCatalog(
         IReadOnlyList<CatalogPack> catalog,

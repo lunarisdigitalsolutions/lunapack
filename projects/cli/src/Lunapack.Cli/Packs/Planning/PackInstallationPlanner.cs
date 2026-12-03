@@ -1109,7 +1109,8 @@ internal sealed class PackInstallationPlanner(
     ) => IsMergeStrategy(strategy) || RenderedContentMatchesTarget(content, targetPath);
 
     private static bool IsMergeStrategy(PackManifest.PackManagedFileStrategy strategy) =>
-        string.Equals(strategy.Type, "merge", StringComparison.Ordinal);
+        ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out var registered)
+        && registered.IsMerge;
 
     private sealed record SourceFile(string Path, string RelativePath);
 }

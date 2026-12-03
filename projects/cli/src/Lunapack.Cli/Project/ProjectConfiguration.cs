@@ -26,6 +26,8 @@ internal sealed record ProjectConfiguration
 
     internal record Source
     {
+        internal virtual ProjectSourceKind Kind => ProjectSourceKind.Unknown;
+
         public required string Name { get; set; }
     }
 
@@ -50,6 +52,8 @@ internal sealed record ProjectConfiguration
 
     internal sealed record GitSource : Source
     {
+        internal override ProjectSourceKind Kind => ProjectSourceKind.Git;
+
         public string? Path { get; set; }
 
         public string? Ref { get; set; }
@@ -63,6 +67,8 @@ internal sealed record ProjectConfiguration
 
     internal sealed record LocalSource : Source
     {
+        internal override ProjectSourceKind Kind => ProjectSourceKind.Local;
+
         public required string Path { get; set; }
 
         public string Type { get; set; } = "local";
@@ -70,6 +76,8 @@ internal sealed record ProjectConfiguration
 
     internal sealed record OciSource : Source
     {
+        internal override ProjectSourceKind Kind => ProjectSourceKind.Oci;
+
         public string? Path { get; set; }
 
         public string Type { get; set; } = "oci";

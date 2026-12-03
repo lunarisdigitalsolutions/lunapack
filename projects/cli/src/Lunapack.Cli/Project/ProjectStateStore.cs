@@ -901,42 +901,12 @@ internal sealed class ProjectStateStore(
         ProjectPolicy.SourceSelector selector
     )
     {
-        if (string.Equals(selector.Type, SourceFingerprint.LocalType, StringComparison.Ordinal))
-        {
-            var path = SourceIdentityNormalizer.NormalizeLocalSourcePath(selector.Path);
-            return path.Value is { } normalizedPath
-                ? selector with
-                {
-                    Path = normalizedPath,
-                }
-                : selector with
-                {
-                    Path = ProjectPath.NormalizeOptional(selector.Path),
-                };
-        }
-
-        if (string.Equals(selector.Type, SourceFingerprint.OciType, StringComparison.Ordinal))
-        {
-            if (selector.Url is { } url)
+        return ProjectSourceKindMap.TryParse(selector.Type, out var kind)
+            ? ProjectSourcePolicyProviders.Default.Get(kind).NormalizeStoredSelector(selector)
+            : selector with
             {
-                var location = SourceIdentityNormalizer.NormalizeOciLocation(url, selector.Path);
-                if (location.Value is { } normalized)
-                {
-                    return selector with { Path = normalized.Path, Url = normalized.Url };
-                }
-            }
-
-            var path = SourceIdentityNormalizer.NormalizeOciRepositoryPath(selector.Path);
-            if (path.Value is { } normalizedPath)
-            {
-                return selector with { Path = normalizedPath };
-            }
-        }
-
-        return selector with
-        {
-            Path = ProjectPath.NormalizeOptional(selector.Path),
-        };
+                Path = ProjectPath.NormalizeOptional(selector.Path),
+            };
     }
 
     private static ProjectLockFile NormalizeLockFile(ProjectLockFile lockFile) =>
@@ -1009,34 +979,9 @@ internal sealed class ProjectStateStore(
     private static ProjectConfiguration.Source NormalizeSource(
         ProjectConfiguration.Source source
     ) =>
-        source switch
-        {
-            ProjectConfiguration.GitSource gitSource => gitSource with
-            {
-                Path = ProjectPath.NormalizeOptional(gitSource.Path),
-            },
-            ProjectConfiguration.LocalSource localSource => localSource with
-            {
-                Path = ProjectPath.Normalize(localSource.Path),
-            },
-            ProjectConfiguration.OciSource ociSource => NormalizeOciSource(ociSource),
-            _ => source,
-        };
-
-    private static ProjectConfiguration.OciSource NormalizeOciSource(
-        ProjectConfiguration.OciSource source
-    )
-    {
-        var location = SourceIdentityNormalizer.NormalizeOciLocation(source.Url, source.Path);
-        return location.Value is { } normalized
-            ? source with
-            {
-                Url = normalized.Url,
-                Path = normalized.Path,
-                Username = source.Username?.Trim(),
-            }
-            : source;
-    }
+        source.Kind is ProjectSourceKind.Unknown
+            ? source
+            : ProjectSourceIdentityProviders.Default.Get(source).Normalize(source);
 
     private static ProjectLockFile.ResolvedPack NormalizeResolvedPack(
         ProjectLockFile.ResolvedPack pack
