@@ -7,6 +7,19 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+### Added
+
+- `luna discover` and `luna search` accept `--format json` and emit the
+  versioned machine-readable envelope used by `audit`, `outdated`, and
+  `validate`.
+
+### Fixed
+
+- `luna discover` reads Git pack manifests in one batch and loads configured
+  sources concurrently, cutting discovery across large GitHub sources from
+  minutes to seconds. Git sources whose file listing exceeds 64 KiB are no
+  longer skipped as over their enumeration limit.
+
 ## Version 1.9.0 - 2026-12-03
 
 ### Breaking Changes

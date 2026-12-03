@@ -62,7 +62,7 @@ internal static class CliOutputFormatOption
             return false;
         }
 
-        return command is "audit" or "outdated" or "validate";
+        return command is "audit" or "discover" or "outdated" or "search" or "validate";
     }
 
     public static bool TryGetCommand(IReadOnlyList<string> args, out string command)

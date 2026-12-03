@@ -13,6 +13,34 @@ luna discover [options]
 | `--versions`, `-v`  | Include available releases.                             |
 | `--allow-draft`     | Include directly valid draft releases from Git sources. |
 | `--only-composites` | Show only composite packs.                              |
+| `--format <format>` | Select `text` or `json` machine-readable output.        |
+
+`--format json` writes one versioned envelope with `command: "discover"` to
+standard output. Its `result.packs` array contains `id`, `version`, `name`,
+`description`, `tags`, `draft`, `composite`, and `sourceName` for each
+release. Unavailable `name` and `description` values are `null`. Progress and
+diagnostics go to standard error.
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "discover",
+  "result": {
+    "packs": [
+      {
+        "id": "dotnet-gitignore",
+        "version": "1.0.0",
+        "name": null,
+        "description": "Standard .gitignore for .NET repositories.",
+        "tags": ["dotnet"],
+        "draft": false,
+        "composite": false,
+        "sourceName": "lunapack"
+      }
+    ]
+  }
+}
+```
 
 ## `luna search`
 
@@ -21,7 +49,10 @@ luna search <term> [options]
 ```
 
 The search term matches pack metadata and identifiers. It accepts the same
-`--versions`, `--allow-draft`, and `--only-composites` options as discovery.
+`--versions`, `--allow-draft`, `--only-composites`, and `--format` options as
+discovery. With `--format json`, `result` contains the trimmed `term`, a
+`packs` array with the discovery pack fields, and a `links` array with `name`,
+`source`, `target`, and `status` for matching configured links.
 
 ## `luna validate`
 

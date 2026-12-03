@@ -9,8 +9,8 @@ commands while preserving their existing text behavior.
 
 ### Requirement: Select a diagnostic output format
 
-The root `luna audit`, `luna outdated`, and `luna validate <pack-reference>`
-commands SHALL accept `--format text|json`. Omitting the option SHALL select
+The root `luna audit`, `luna discover`, `luna outdated`, `luna search <term>`,
+and `luna validate <pack-reference>` commands SHALL accept `--format text|json`. Omitting the option SHALL select
 text output. The separate local-manifest `luna pack validate` command is not
 part of this contract.
 
@@ -34,7 +34,8 @@ part of this contract.
 ### Requirement: Emit a versioned command result
 
 In JSON mode, each supported command SHALL emit one JSON object with integer
-`schemaVersion` 1, `command` set to `audit`, `outdated`, or `validate`, and a
+`schemaVersion` 1, `command` set to `audit`, `discover`, `outdated`, `search`,
+or `validate`, and a
 command-specific `result`. Audit JSON objects SHALL also contain top-level
 `findings` and `summary` properties.
 
@@ -101,6 +102,32 @@ remain present when empty.
   `result: null` to standard output, writes the incomplete-source diagnostic
   to standard error, and returns a non-success status
   - Luna SHALL NOT emit `remoteRefsChecked: true` from partial evidence.
+
+### Requirement: Preserve catalog data as structured fields
+
+The discover and search results SHALL expose catalog pack releases as arrays of
+stable camel-case fields. Array properties SHALL remain present when empty.
+
+#### Scenario: Serialize discovered packs
+
+- **WHEN** `luna discover --format json` completes catalog loading
+- **THEN** its result contains a `packs` array in the same order as the text
+  table
+  - Pack entries contain `id`, `version`, `name`, `description`, `tags`,
+    `draft`, `composite`, and `sourceName`.
+  - Unavailable `name` or `description` values are `null`.
+
+#### Scenario: Serialize search results
+
+- **WHEN** `luna search <term> --format json` completes catalog loading
+- **THEN** its result contains the trimmed `term`, a `packs` array with the
+  discovered-pack fields, and a `links` array whose entries contain `name`,
+  `source`, `target`, and `status`
+
+#### Scenario: Report an empty catalog match
+
+- **WHEN** discover or search finds no matching packs or links in JSON mode
+- **THEN** Luna writes empty arrays and returns a success status
 
 #### Scenario: Serialize pack validation status
 

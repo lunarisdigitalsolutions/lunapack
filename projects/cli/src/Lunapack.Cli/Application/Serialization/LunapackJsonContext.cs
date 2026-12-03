@@ -34,4 +34,12 @@ namespace Lunapack.Cli.Application.Serialization;
     typeof(CliJsonEnvelope<CliJsonValidationResult>),
     TypeInfoPropertyName = "CliJsonValidationEnvelope"
 )]
+[JsonSerializable(
+    typeof(CliJsonEnvelope<CliJsonDiscoverResult>),
+    TypeInfoPropertyName = "CliJsonDiscoverEnvelope"
+)]
+[JsonSerializable(
+    typeof(CliJsonEnvelope<CliJsonSearchResult>),
+    TypeInfoPropertyName = "CliJsonSearchEnvelope"
+)]
 internal partial class LunapackJsonContext : JsonSerializerContext { }

@@ -243,10 +243,10 @@ snapshots so a rejected file is not retained as an in-memory array.
 
 ## Catalog
 
-- `luna discover [--only-composites]`: Lists the latest directly installable
-  release of each pack. Raw packs have no `packs` references; composite packs
-  have one or more. Both types appear by default.
-- `luna search <term> [--only-composites]`: Lists matching directly
+- `luna discover [--only-composites] [--format text|json]`: Lists the latest
+  directly installable release of each pack. Raw packs have no `packs`
+  references; composite packs have one or more. Both types appear by default.
+- `luna search <term> [--only-composites] [--format text|json]`: Lists matching directly
   installable packs and configured links. Pack results include their latest
   eligible releases; link results include source, target, and installation
   status. Both raw and composite packs appear by default.
@@ -382,8 +382,9 @@ Actions](../advanced/publish-private-packs.md).
 
 ## Machine-readable command output
 
-The root `luna audit`, `luna outdated`, and `luna validate <pack-reference>`
-commands default to their existing text format. Pass `--format json` for one
+The root `luna audit`, `luna discover`, `luna outdated`, `luna search <term>`,
+and `luna validate <pack-reference>` commands default to their existing text
+format. Pass `--format json` for one
 machine-readable JSON object. The separate local-manifest `luna pack validate`
 command does not accept this option.
 
@@ -664,8 +665,9 @@ Successful commands return exit code `0`. Invalid input, validation failures,
 resolution conflicts, denied trust, Git failures, and filesystem or state-write
 failures return a nonzero exit code. SBOM export errors are written to standard
 error so successful standard-output documents remain raw JSON. The audit,
-outdated, and validate commands use the versioned `--format json` contract
-described above.
+discover, outdated, search, and validate commands use the versioned
+`--format json` contract described above. In JSON mode, discover and search
+return `0` with empty arrays when nothing matches.
 
 Log-level completion uses the lower-case `verbose`, `debug`, `info`, `warning`,
 and `error` values.
