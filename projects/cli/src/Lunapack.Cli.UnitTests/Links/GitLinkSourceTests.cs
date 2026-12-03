@@ -1,6 +1,7 @@
 using System.IO.Abstractions.TestingHelpers;
 using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Cache;
 using Lunapack.Cli.Links;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
@@ -52,6 +53,46 @@ public sealed class GitLinkSourceTests
         );
 
         await Assert.That(cacheRoot).IsEqualTo(Path.Combine("/cache", "lunapack", "sources"));
+    }
+
+    [Test]
+    public async Task SaveMetadata_WhenLegacyTopLevelEntryExists_UsesPrivateEntriesRoot()
+    {
+        var fileSystem = new MockFileSystem();
+        var cache = new GitLinkCache(fileSystem, "/cache/sources");
+        var identity = ConfiguredSourceIdentity.Create(CreateSource());
+        var currentCommitDirectory = cache.GetCommitDirectory(identity, Commit);
+        var sourceKey = fileSystem.Path.GetFileName(
+            fileSystem.Path.GetDirectoryName(currentCommitDirectory).RequireNotNull()
+        );
+        var legacyMetadata = fileSystem.Path.Combine(
+            "/cache/sources",
+            sourceKey,
+            Commit,
+            "metadata.json"
+        );
+        fileSystem.Directory.CreateDirectory(
+            fileSystem.Path.GetDirectoryName(legacyMetadata).RequireNotNull()
+        );
+        fileSystem.File.WriteAllText(legacyMetadata, "legacy");
+
+        var save = cache.SaveMetadata(
+            new GitLinkCacheMetadata
+            {
+                ResolvedCommit = Commit,
+                Source = identity,
+                Tree = [new GitLinkCacheEntry { BlobId = AgentBlobId, Path = "agents/a.md" }],
+            }
+        );
+
+        await Assert.That(save.IsSuccess).IsTrue();
+        await Assert
+            .That(cache.CacheRoot)
+            .IsEqualTo(fileSystem.Path.Combine("/cache/sources", "entries"));
+        await Assert
+            .That(cache.LoadMetadata(identity, Commit)?.Tree.Single().Path)
+            .IsEqualTo("agents/a.md");
+        await Assert.That(fileSystem.File.ReadAllText(legacyMetadata)).IsEqualTo("legacy");
     }
 
     [Test]
@@ -418,14 +459,12 @@ public sealed class GitLinkSourceTests
             CancellationToken.None
         );
 
+        var operationPath = runner.Invocations.Single(arguments =>
+            arguments.Contains("fetch", StringComparer.Ordinal)
+        )[1];
+
         await Assert.That(listing.IsSuccess).IsFalse();
-        await Assert
-            .That(
-                fileSystem.Directory.Exists(
-                    fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "lunapack", "links")
-                )
-            )
-            .IsFalse();
+        await Assert.That(fileSystem.Directory.Exists(operationPath)).IsFalse();
     }
 
     private static GitLinkSourceProvider CreateProvider(

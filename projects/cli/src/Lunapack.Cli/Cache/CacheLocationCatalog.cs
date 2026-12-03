@@ -9,6 +9,9 @@ internal static class CacheLocationCatalog
     public static CacheLocation ResolveTemporary(IFileSystem fileSystem, CacheLocationKind kind) =>
         CacheLocationDefinitions.Default.Get(kind).ResolveTemporary(fileSystem);
 
+    public static CacheLocation ResolveGitLink(string cacheRoot) =>
+        CacheLocationDefinitions.ResolveGitLink(cacheRoot);
+
     public static IReadOnlyList<CacheLocation> Resolve(
         IFileSystem fileSystem,
         string projectDirectory
@@ -23,7 +26,6 @@ internal static class CacheLocationCatalog
             fileSystem,
             projectDirectory,
             LinkSourceCacheRoot.Resolve(fileSystem),
-            fileSystem.Path.GetTempPath(),
             gitSourceCache.GetCacheDirectory(projectDirectory),
             gitSourceCache.GetLegacyCacheDirectory(projectDirectory),
             gitSourceCache.SettingsDirectory,
@@ -34,7 +36,6 @@ internal static class CacheLocationCatalog
         IFileSystem fileSystem,
         string projectDirectory,
         string gitLinkCacheRoot,
-        string temporaryRoot,
         string projectGitCacheRoot,
         string legacyProjectGitCacheRoot,
         string settingsDirectory,
@@ -44,7 +45,6 @@ internal static class CacheLocationCatalog
         ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(gitLinkCacheRoot);
-        ArgumentException.ThrowIfNullOrWhiteSpace(temporaryRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectGitCacheRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(legacyProjectGitCacheRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsDirectory);
@@ -52,8 +52,7 @@ internal static class CacheLocationCatalog
 
         var context = new CacheLocationResolutionContext(
             fileSystem,
-            gitLinkCacheRoot,
-            temporaryRoot,
+            LinkSourceCacheRoot.ResolveEntriesRoot(fileSystem, gitLinkCacheRoot),
             projectGitCacheRoot,
             legacyProjectGitCacheRoot,
             settingsDirectory,

@@ -23,14 +23,18 @@ public sealed class CacheLocationCatalogTests
         var platform = Enum.Parse<LinkCachePlatform>(platformName);
         var projectDirectory =
             platform is LinkCachePlatform.Windows ? @"C:\work\lunapack" : "/work/lunapack";
-        var temporaryRoot =
-            platform is LinkCachePlatform.Windows ? @"C:\Temp" : "/tmp/lunapack-tests";
+        var settingsDirectory = fileSystem.Path.Combine(userProfile, ".lunapack");
+        var temporaryRoot = LunapackTemporaryPaths.GetTemporaryRoot(fileSystem, settingsDirectory);
         var gitLinkCacheRoot = LinkSourceCacheRoot.Resolve(
             fileSystem,
             platform,
             localApplicationData,
             userProfile,
             null
+        );
+        var gitLinkEntriesRoot = LinkSourceCacheRoot.ResolveEntriesRoot(
+            fileSystem,
+            gitLinkCacheRoot
         );
         var projectGitCacheRoot = fileSystem.Path.Combine(
             userProfile,
@@ -48,17 +52,16 @@ public sealed class CacheLocationCatalogTests
             fileSystem,
             projectDirectory,
             gitLinkCacheRoot,
-            temporaryRoot,
             projectGitCacheRoot,
             legacyProjectGitCacheRoot,
-            fileSystem.Path.Combine(userProfile, ".lunapack"),
+            settingsDirectory,
             fileSystem.Path.Combine(userProfile, ".lunapack", "cache", "git-sources")
         );
 
         await Assert.That(locations.Count).IsEqualTo(7);
         await Assert
             .That(GetRoot(locations, CacheLocationKind.GitLinkContent))
-            .IsEqualTo(gitLinkCacheRoot);
+            .IsEqualTo(gitLinkEntriesRoot);
         await Assert
             .That(GetRoot(locations, CacheLocationKind.ProjectGitMetadata))
             .IsEqualTo(projectGitCacheRoot);
@@ -74,35 +77,29 @@ public sealed class CacheLocationCatalogTests
             .IsEqualTo(fileSystem.Path.Combine(userProfile, ".lunapack", "cache", "git-sources"));
         await Assert
             .That(GetRoot(locations, CacheLocationKind.GitDiscovery))
-            .IsEqualTo(
-                fileSystem.Path.Combine(temporaryRoot, "lunapack", "git-sources", "temporary")
-            );
+            .IsEqualTo(fileSystem.Path.Combine(temporaryRoot, "git"));
         await Assert
             .That(GetRoot(locations, CacheLocationKind.Operations))
-            .IsEqualTo(fileSystem.Path.Combine(temporaryRoot, "lunapack", "operations"));
+            .IsEqualTo(fileSystem.Path.Combine(temporaryRoot, "ops"));
         await Assert
             .That(GetRoot(locations, CacheLocationKind.Links))
-            .IsEqualTo(fileSystem.Path.Combine(temporaryRoot, "lunapack", "links"));
+            .IsEqualTo(fileSystem.Path.Combine(temporaryRoot, "links"));
         await Assert
             .That(GetRoot(locations, CacheLocationKind.Oci))
-            .IsEqualTo(fileSystem.Path.Combine(temporaryRoot, "lunapack", "oci"));
+            .IsEqualTo(fileSystem.Path.Combine(temporaryRoot, "oci"));
+        await AssertTemporaryLocationsArePrivate(locations, temporaryRoot, settingsDirectory);
     }
 
     [Test]
     public async Task Resolve_WhenRootsAreMissing_DoesNotCreateThem()
     {
         var fileSystem = new MockFileSystem();
-        var temporaryRoot = fileSystem.Path.Combine(
-            fileSystem.Path.GetTempPath(),
-            "cache-root-test"
-        );
         var projectDirectory = @"C:\work\lunapack";
 
         var locations = CacheLocationCatalog.Resolve(
             fileSystem,
             projectDirectory,
             @"C:\cache\sources",
-            temporaryRoot,
             @"C:\profile\.lunapack\cache\git-sources\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             GitSourceCache.GetLegacyCacheDirectory(fileSystem, projectDirectory),
             @"C:\profile\.lunapack",
@@ -162,6 +159,29 @@ public sealed class CacheLocationCatalogTests
             LunapackTemporaryPaths.CreateOciWorkspace(fileSystem),
             LunapackTemporaryPaths.GetOciRoot(fileSystem)
         );
+    }
+
+    private static async Task AssertTemporaryLocationsArePrivate(
+        IReadOnlyList<CacheLocation> locations,
+        string coordinationRoot,
+        string securityRoot
+    )
+    {
+        var temporaryKinds = new[]
+        {
+            CacheLocationKind.GitDiscovery,
+            CacheLocationKind.Operations,
+            CacheLocationKind.Links,
+            CacheLocationKind.Oci,
+        };
+        foreach (
+            var location in locations.Where(location => temporaryKinds.Contains(location.Kind))
+        )
+        {
+            await Assert.That(location.CoordinationRoot).IsEqualTo(coordinationRoot);
+            await Assert.That(location.CoordinationSecurityRoot).IsEqualTo(securityRoot);
+            await Assert.That(location.RejectRootAliases).IsTrue();
+        }
     }
 
     private static string GetRoot(IReadOnlyList<CacheLocation> locations, CacheLocationKind kind) =>

@@ -108,7 +108,7 @@ internal sealed class LifecycleHookPolicyStore
 
         try
         {
-            var pathError = _sidecarFile.ValidateExistingPaths();
+            var pathError = _sidecarFile.PrepareForWrite();
             if (pathError is not null)
             {
                 return Task.FromResult(ManifestOperationResult<bool>.Failure(pathError));

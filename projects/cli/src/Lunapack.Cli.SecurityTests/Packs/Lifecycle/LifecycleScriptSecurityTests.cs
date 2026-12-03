@@ -152,6 +152,103 @@ public sealed class LifecycleScriptSecurityTests
         }
     }
 
+    [Test]
+    public async Task AppendAsync_WhenLockIsSymbolicLink_RejectsAliasedPath()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"lunapack-history-{Guid.NewGuid():N}");
+        var settingsDirectory = Path.Combine(root, ".lunapack");
+        var target = Path.Combine(root, "outside.lock");
+        var lockPath = Path.Combine(settingsDirectory, ".lifecycle-hook-history.lock");
+        Directory.CreateDirectory(settingsDirectory);
+        UserSettingsPathSecurity.Apply(settingsDirectory, directory: true);
+        File.WriteAllText(target, "outside");
+
+        try
+        {
+            try
+            {
+                File.CreateSymbolicLink(lockPath, target);
+            }
+            catch (Exception exception)
+                when (exception is IOException or UnauthorizedAccessException)
+            {
+                Skip.Test($"Symbolic links are unavailable: {exception.Message}");
+            }
+
+            var result = await new LifecycleHookHistoryStore(
+                new FileSystem(),
+                settingsDirectory
+            ).AppendAsync(CreateHistoryEntry());
+
+            await Assert.That(result.IsSuccess).IsFalse();
+            await Assert.That(result.Error).Contains("cannot be a link or reparse point");
+            await Assert.That(File.ReadAllText(target)).IsEqualTo("outside");
+        }
+        finally
+        {
+            if (File.Exists(lockPath))
+            {
+                File.Delete(lockPath);
+            }
+
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    public async Task AppendAsync_WhenLockIsCreated_UsesPrivateSecurity()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"lunapack-history-{Guid.NewGuid():N}");
+        var settingsDirectory = Path.Combine(root, ".lunapack");
+        var lockPath = Path.Combine(settingsDirectory, ".lifecycle-hook-history.lock");
+
+        try
+        {
+            var result = await new LifecycleHookHistoryStore(
+                new FileSystem(),
+                settingsDirectory
+            ).AppendAsync(CreateHistoryEntry());
+
+            await Assert.That(result.IsSuccess).IsTrue().Because(result.Error ?? string.Empty);
+            await Assert
+                .That(
+                    UserSettingsPathSecurity.ValidateExisting(
+                        new FileSystem(),
+                        lockPath,
+                        directory: false
+                    )
+                )
+                .IsNull();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    private static LifecycleHookHistoryEntry CreateHistoryEntry() =>
+        new()
+        {
+            Version = LifecycleHookHistoryEntry.CurrentVersion,
+            Timestamp = new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero),
+            Event = "preInstall",
+            Executable = "tool",
+            PackId = "pack",
+            PackVersion = "1.0.0",
+            Arguments = [],
+            AuthorizationSource = "scripts-run",
+            TrustScopes = [],
+            DurationMilliseconds = 1,
+            Outcome = "succeeded",
+            ExitCode = 0,
+        };
+
     private static ResolvedLifecycleHookInvocation CreateInvocation(
         string[] arguments,
         string? description = null

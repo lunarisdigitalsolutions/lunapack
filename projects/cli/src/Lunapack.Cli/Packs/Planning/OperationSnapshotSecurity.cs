@@ -9,7 +9,8 @@ internal sealed class OperationSnapshotSecurity : IOperationSnapshotSecurity
     public void ApplyDirectory(string path) =>
         UserSettingsPathSecurity.Apply(path, directory: true);
 
-    public void ApplyFile(string path) => UserSettingsPathSecurity.Apply(path, directory: false);
+    public Stream CreateFile(IFileSystem fileSystem, string path) =>
+        UserSettingsPathSecurity.CreatePrivateFile(fileSystem, path);
 
     public void MakeReadOnly(IFileSystem fileSystem, string root)
     {

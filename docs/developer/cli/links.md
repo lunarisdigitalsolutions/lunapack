@@ -72,9 +72,10 @@ source path, declared target, effective target, and SHA-256 digest.
 
 Git link content is cached by configured-source identity and commit:
 
-- Windows: `%LOCALAPPDATA%\LunaPack\cache\sources`
-- Linux: `$XDG_CACHE_HOME/lunapack/sources` or `~/.cache/lunapack/sources`
-- macOS: `~/Library/Caches/LunaPack/sources`
+- Windows: `%LOCALAPPDATA%\LunaPack\cache\sources\entries`
+- Linux: `$XDG_CACHE_HOME/lunapack/sources/entries` or
+  `~/.cache/lunapack/sources/entries`
+- macOS: `~/Library/Caches/LunaPack/sources/entries`
 
 If selected blob bytes are missing, Luna fetches them from the resolved commit
 before installation.

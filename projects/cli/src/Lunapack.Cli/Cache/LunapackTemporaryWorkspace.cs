@@ -1,4 +1,5 @@
 using System.IO.Abstractions;
+using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.Cache;
 
@@ -29,7 +30,30 @@ internal sealed class LunapackTemporaryWorkspace : IDisposable
         ArgumentNullException.ThrowIfNull(cleanup);
         var location = CacheLocationCatalog.ResolveTemporary(fileSystem, kind);
         var lease = CacheEntryLease.Acquire(fileSystem, location, path, cancellationToken);
-        return new(path, lease, cleanup);
+        try
+        {
+            if (location.CoordinationSecurityRoot is not { } securityRoot)
+            {
+                throw new IOException("The temporary cache location has no private security root.");
+            }
+
+            var error = UserSettingsPathSecurity.EnsurePrivateDirectoryTree(
+                fileSystem,
+                securityRoot,
+                path
+            );
+            if (error is not null)
+            {
+                throw new IOException(error);
+            }
+
+            return new(path, lease, cleanup);
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
     }
 
     public void Dispose()

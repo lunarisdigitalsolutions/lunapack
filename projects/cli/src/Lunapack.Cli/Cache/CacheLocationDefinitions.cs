@@ -17,7 +17,7 @@ internal static class CacheLocationDefinitions
             new CacheLocationDefinition(
                 CacheLocationKind.GitLinkContent,
                 "Git link content",
-                context => new(CacheLocationKind.GitLinkContent, context.GitLinkCacheRoot),
+                context => ResolveGitLink(context.GitLinkCacheRoot),
                 _gitLinkCandidates
             ),
             new CacheLocationDefinition(
@@ -71,6 +71,18 @@ internal static class CacheLocationDefinitions
             ),
         ]);
 
+    internal static CacheLocation ResolveGitLink(string cacheRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheRoot);
+        return new(
+            CacheLocationKind.GitLinkContent,
+            cacheRoot,
+            cacheRoot,
+            cacheRoot,
+            RejectRootAliases: true
+        );
+    }
+
     private static CacheLocationDefinition CreateTemporary(
         CacheLocationKind kind,
         string displayName,
@@ -80,8 +92,33 @@ internal static class CacheLocationDefinitions
         new(
             kind,
             displayName,
-            context => new(kind, resolveRoot(context.FileSystem, context.TemporaryRoot)),
+            context =>
+                ResolveTemporary(
+                    kind,
+                    resolveRoot(context.FileSystem, context.SettingsDirectory),
+                    LunapackTemporaryPaths.GetTemporaryRoot(
+                        context.FileSystem,
+                        context.SettingsDirectory
+                    ),
+                    context.SettingsDirectory
+                ),
             candidateEnumerator,
-            fileSystem => new(kind, resolveRoot(fileSystem, fileSystem.Path.GetTempPath()))
+            fileSystem =>
+            {
+                var securityRoot = LunapackTemporaryPaths.GetSecurityRoot(fileSystem);
+                return ResolveTemporary(
+                    kind,
+                    resolveRoot(fileSystem, securityRoot),
+                    LunapackTemporaryPaths.GetTemporaryRoot(fileSystem, securityRoot),
+                    securityRoot
+                );
+            }
         );
+
+    private static CacheLocation ResolveTemporary(
+        CacheLocationKind kind,
+        string root,
+        string coordinationRoot,
+        string securityRoot
+    ) => new(kind, root, coordinationRoot, securityRoot, RejectRootAliases: true);
 }

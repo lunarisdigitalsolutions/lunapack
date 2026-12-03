@@ -6,6 +6,7 @@ using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Sources;
+using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.Links;
 
@@ -13,7 +14,7 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
 {
     public const int CacheVersion = 2;
 
-    public string CacheRoot => cacheRoot;
+    public string CacheRoot => LinkSourceCacheRoot.ResolveEntriesRoot(fileSystem, cacheRoot);
 
     public GitLinkCacheMetadata? LoadMetadata(
         ConfiguredSourceIdentity identity,
@@ -152,8 +153,14 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
                 );
             }
 
-            fileSystem.Directory.CreateDirectory(directory);
-            fileSystem.File.WriteAllBytes(temporaryPath, contents);
+            EnsurePrivateDirectory(directory);
+            using (
+                var stream = UserSettingsPathSecurity.CreatePrivateFile(fileSystem, temporaryPath)
+            )
+            {
+                stream.Write(contents);
+            }
+
             fileSystem.File.Move(temporaryPath, path, overwrite: true);
             return ManifestOperationResult<bool>.Success(true);
         }
@@ -184,8 +191,18 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
                 );
             }
 
-            fileSystem.Directory.CreateDirectory(directory);
-            fileSystem.File.Copy(sourcePath, temporaryPath, overwrite: true);
+            EnsurePrivateDirectory(directory);
+            using (var source = fileSystem.File.OpenRead(sourcePath))
+            using (
+                var destination = UserSettingsPathSecurity.CreatePrivateFile(
+                    fileSystem,
+                    temporaryPath
+                )
+            )
+            {
+                source.CopyTo(destination);
+            }
+
             fileSystem.File.Move(temporaryPath, path, overwrite: true);
             return ManifestOperationResult<bool>.Success(true);
         }
@@ -204,6 +221,19 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
         }
     }
 
+    private void EnsurePrivateDirectory(string directory)
+    {
+        var error = UserSettingsPathSecurity.EnsurePrivateDirectoryTree(
+            fileSystem,
+            CacheRoot,
+            directory
+        );
+        if (error is not null)
+        {
+            throw new IOException(error);
+        }
+    }
+
     private string GetMetadataPath(ConfiguredSourceIdentity identity, string commit) =>
         fileSystem.Path.Combine(GetCommitDirectory(identity, commit), "metadata.json");
 
@@ -211,7 +241,7 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
         fileSystem.Path.Combine(GetCommitDirectory(identity, commit), "blobs", blobId);
 
     internal string GetCommitDirectory(ConfiguredSourceIdentity identity, string commit) =>
-        fileSystem.Path.Combine(cacheRoot, CreateSourceKey(identity), commit);
+        fileSystem.Path.Combine(CacheRoot, CreateSourceKey(identity), commit);
 
     private static string CreateSourceKey(ConfiguredSourceIdentity identity) =>
         Convert
