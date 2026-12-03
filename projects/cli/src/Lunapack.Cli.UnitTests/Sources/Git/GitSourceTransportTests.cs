@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
+using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
@@ -693,7 +694,7 @@ public sealed class GitSourceTransportTests
     }
 
     [Test]
-    public async Task Discovery_WhenHttpIsEnabled_PropagatesTransportToLazyBlobRead()
+    public async Task Discovery_WhenHttpIsEnabled_PropagatesTransportToManifestBlobReads()
     {
         using var workspace = new TestWorkspace();
         var preferences = new CliPreferenceService(
@@ -719,13 +720,18 @@ public sealed class GitSourceTransportTests
         var source = CreateSource() with { Url = "http://example.test/packs.git" };
 
         var result = await discovery.BrowseAsync(workspace.Path, source, 0);
-        var show = processRunner.Calls.Single(call =>
-            call.Arguments.Contains("show", StringComparer.Ordinal)
+        var prefetch = processRunner.Calls.Single(call =>
+            call.Arguments.Contains("--stdin", StringComparer.Ordinal)
+        );
+        var batchRead = processRunner.Calls.Single(call =>
+            call.Arguments.Contains("cat-file", StringComparer.Ordinal)
         );
 
         await Assert.That(result.IsSuccess).IsTrue().Because(result.Error ?? string.Empty);
-        await Assert.That(show.TransportMode).IsEqualTo(GitTransportMode.AllowHttp);
-        await Assert.That(show.RepositoryUrl).IsEqualTo(source.Url);
+        await Assert.That(prefetch.TransportMode).IsEqualTo(GitTransportMode.AllowHttp);
+        await Assert.That(prefetch.RepositoryUrl).IsEqualTo(source.Url);
+        await Assert.That(batchRead.TransportMode).IsEqualTo(GitTransportMode.AllowHttp);
+        await Assert.That(batchRead.RepositoryUrl).IsEqualTo(source.Url);
     }
 
     [Test]
@@ -945,6 +951,30 @@ public sealed class GitSourceTransportTests
             return ExecuteAsync(arguments);
         }
 
+        private const string ManifestObjectId = "2222222222222222222222222222222222222222";
+        private const string Manifest =
+            "id: example\nversion: 1.0.0\nauthor: Example\nlicense: MIT\nparameters:\n  enabled:\n    type: bool\n    default: true\n";
+
+        public Task<ManifestOperationResult<byte[]>> RunBinaryAsync(
+            IReadOnlyList<string> arguments,
+            string standardInput,
+            TimeSpan timeout,
+            long standardOutputByteLimit,
+            string outputName,
+            GitTransportMode transportMode,
+            string? repositoryUrl,
+            CancellationToken cancellationToken
+        )
+        {
+            Calls.Add(new GitProcessCall(arguments, transportMode, repositoryUrl));
+            var output = arguments.Contains("cat-file", StringComparer.Ordinal)
+                ? $"{ManifestObjectId} blob {Encoding.UTF8.GetByteCount(Manifest)}\n{Manifest}\n"
+                : string.Empty;
+            return Task.FromResult(
+                ManifestOperationResult<byte[]>.Success(Encoding.UTF8.GetBytes(output))
+            );
+        }
+
         private static Task<ManifestOperationResult<GitProcessOutput>> ExecuteAsync(
             IReadOnlyList<string> arguments
         )
@@ -952,9 +982,8 @@ public sealed class GitSourceTransportTests
             var output =
                 string.Equals(arguments[0], "ls-remote", StringComparison.Ordinal)
                     ? $"ref: refs/heads/main\tHEAD\n{Commit}\tHEAD\n"
-                : arguments.Contains("ls-tree", StringComparer.Ordinal) ? "packs/example/pack.yml\n"
-                : arguments.Contains("show", StringComparer.Ordinal)
-                    ? "id: example\nversion: 1.0.0\nauthor: Example\nlicense: MIT\nparameters:\n  enabled:\n    type: bool\n    default: true\n"
+                : arguments.Contains("ls-tree", StringComparer.Ordinal)
+                    ? $"100644 blob {ManifestObjectId}\tpacks/example/pack.yml\0"
                 : string.Empty;
             return Task.FromResult(
                 ManifestOperationResult<GitProcessOutput>.Success(

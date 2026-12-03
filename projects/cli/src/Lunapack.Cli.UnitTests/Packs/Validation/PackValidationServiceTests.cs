@@ -1,3 +1,4 @@
+using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Validation;
@@ -143,6 +144,28 @@ public sealed class PackValidationServiceTests
     private sealed class DraftPackGitProcessRunner : IGitProcessRunner
     {
         private const string Commit = "1111111111111111111111111111111111111111";
+        private const string ManifestObjectId = "2222222222222222222222222222222222222222";
+        private const string Manifest =
+            "id: draft-example\nversion: 1.0.0\ndraft: true\nauthor: Example\nlicense: MIT\n";
+
+        public Task<ManifestOperationResult<byte[]>> RunBinaryAsync(
+            IReadOnlyList<string> arguments,
+            string standardInput,
+            TimeSpan timeout,
+            long standardOutputByteLimit,
+            string outputName,
+            GitTransportMode transportMode,
+            string? repositoryUrl,
+            CancellationToken cancellationToken
+        )
+        {
+            var output = arguments.Contains("cat-file", StringComparer.Ordinal)
+                ? $"{ManifestObjectId} blob {Encoding.UTF8.GetByteCount(Manifest)}\n{Manifest}\n"
+                : string.Empty;
+            return Task.FromResult(
+                ManifestOperationResult<byte[]>.Success(Encoding.UTF8.GetBytes(output))
+            );
+        }
 
         public Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
             IReadOnlyList<string> arguments,
@@ -154,9 +177,7 @@ public sealed class PackValidationServiceTests
                 string.Equals(arguments[0], "ls-remote", StringComparison.Ordinal)
                     ? $"{Commit}\trefs/heads/main\n"
                 : arguments.Contains("ls-tree", StringComparer.Ordinal)
-                    ? "packs/draft-example/pack.yml\n"
-                : arguments.Contains("show", StringComparer.Ordinal)
-                    ? "id: draft-example\nversion: 1.0.0\ndraft: true\nauthor: Example\nlicense: MIT\n"
+                    ? $"100644 blob {ManifestObjectId}\tpacks/draft-example/pack.yml\0"
                 : string.Empty;
             return Task.FromResult(
                 ManifestOperationResult<GitProcessOutput>.Success(

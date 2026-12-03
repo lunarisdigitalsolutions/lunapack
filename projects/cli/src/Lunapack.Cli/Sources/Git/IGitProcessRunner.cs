@@ -26,6 +26,26 @@ internal interface IGitProcessRunner
         CancellationToken cancellationToken
     ) => RunAsync(arguments, timeout, transportMode, cancellationToken);
 
+    /// <summary>
+    /// Runs Git with <paramref name="standardInput"/> and returns the raw standard output bytes,
+    /// failing when they exceed <paramref name="standardOutputByteLimit"/>.
+    /// </summary>
+    Task<ManifestOperationResult<byte[]>> RunBinaryAsync(
+        IReadOnlyList<string> arguments,
+        string standardInput,
+        TimeSpan timeout,
+        long standardOutputByteLimit,
+        string outputName,
+        GitTransportMode transportMode,
+        string? repositoryUrl,
+        CancellationToken cancellationToken
+    ) =>
+        Task.FromResult(
+            ManifestOperationResult<byte[]>.Failure(
+                "Git standard input is not supported by this process runner."
+            )
+        );
+
     async Task<ManifestOperationResult<GitProcessOutput>> RunBoundedAsync(
         IReadOnlyList<string> arguments,
         TimeSpan timeout,

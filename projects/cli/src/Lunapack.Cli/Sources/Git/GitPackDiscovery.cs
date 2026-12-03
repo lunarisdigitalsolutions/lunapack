@@ -25,6 +25,12 @@ internal sealed class GitPackDiscovery(
     private const int DefaultTimeoutSeconds = 300;
     private const long MaximumEnumerationOutputBytes = 64L * 1024 * 1024;
     private const long MaximumEnumerationRecordBytes = 1L * 1024 * 1024;
+    private const long MaximumPrefetchOutputBytes = 64L * 1024;
+    private const long BatchHeaderAllowanceBytes = 128;
+    private static readonly System.Text.Encoding _manifestEncoding = new System.Text.UTF8Encoding(
+        false
+    );
+    private static ReadOnlySpan<byte> Utf8ByteOrderMark => [0xEF, 0xBB, 0xBF];
 
     private static readonly IDeserializer _deserializer = new StaticDeserializerBuilder(
         new LunapackYamlContext()
@@ -382,17 +388,7 @@ internal sealed class GitPackDiscovery(
         CancellationToken cancellationToken
     ) =>
         processRunner.RunBoundedRecordsAsync(
-            [
-                "-C",
-                workspace,
-                "ls-tree",
-                "-r",
-                "-z",
-                "--name-only",
-                resolvedCommit,
-                "--",
-                source.Path ?? ".",
-            ],
+            ["-C", workspace, "ls-tree", "-r", "-z", resolvedCommit, "--", source.Path ?? "."],
             timeout,
             resourceLimits.FilesPerGraph,
             "Git pack manifest enumeration",
@@ -404,56 +400,97 @@ internal sealed class GitPackDiscovery(
             cancellationToken
         );
 
-    private static string[] ParseRepositoryPaths(GitProcessOutput paths) =>
-        paths.StandardOutput.Split(
-            '\0',
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
-        );
+    private static List<RepositoryEntry> ParseRepositoryPaths(GitProcessOutput paths)
+    {
+        var entries = new List<RepositoryEntry>();
+        foreach (
+            var record in paths.StandardOutput.Split(
+                '\0',
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+            )
+        )
+        {
+            // ls-tree records are "<mode> SP <type> SP <object> TAB <path>".
+            var tab = record.IndexOf('\t', StringComparison.Ordinal);
+            var header = tab < 0 ? [] : record[..tab].Split(' ');
+            entries.Add(
+                header.Length == 3
+                    ? new RepositoryEntry(record[(tab + 1)..], header[1], header[2])
+                    : new RepositoryEntry(record, null, null)
+            );
+        }
+
+        return entries;
+    }
+
+    private sealed record RepositoryEntry(string Path, string? ObjectType, string? ObjectId);
 
     private async Task<ManifestOperationResult<List<GitCachedPack>>> DiscoverPacksAsync(
         ProjectConfiguration.GitSource source,
         string resolvedCommit,
         string workspace,
         TimeSpan timeout,
-        IReadOnlyList<string> repositoryPaths,
+        IReadOnlyList<RepositoryEntry> repositoryEntries,
         ResourceLimits resourceLimits,
         GitTransportMode transportMode,
         CancellationToken cancellationToken
     )
     {
         var packs = new List<GitCachedPack>();
-        long catalogManifestBytes = 0;
-        foreach (var path in repositoryPaths.Where(IsManifestPath))
+        var manifestEntries = repositoryEntries.Where(entry => IsManifestPath(entry.Path)).ToList();
+        if (manifestEntries.Count is 0)
         {
-            var manifestResult = await processRunner.RunBoundedAsync(
-                ["-C", workspace, "show", $"{resolvedCommit}:{path}"],
-                timeout,
-                resourceLimits.PackManifestBytes,
-                "Git pack manifest",
-                transportMode,
-                source.Url,
-                cancellationToken
-            );
-            if (manifestResult.Value is not { } manifestOutput)
-            {
-                return ManifestOperationResult<List<GitCachedPack>>.Failure(
-                    GitSourceFailureFormatter.Format(
-                        source.Name,
-                        manifestResult.Error,
-                        $"Unable to read Git source manifest '{path}' from '{source.Name}'."
-                    )
-                );
-            }
-            if (manifestOutput.StandardOutputTruncated)
-            {
-                return ManifestOperationResult<List<GitCachedPack>>.Failure(
-                    $"Git source manifest '{path}' was truncated.",
-                    ManifestOperationErrorKind.ResourceLimitExceeded
-                );
-            }
+            return ManifestOperationResult<List<GitCachedPack>>.Success(packs);
+        }
 
+        if (
+            manifestEntries.FirstOrDefault(entry =>
+                !string.Equals(entry.ObjectType, "blob", StringComparison.Ordinal)
+                || entry.ObjectId is null
+                || !IsObjectId(entry.ObjectId)
+            ) is
+            { } unreadable
+        )
+        {
+            return ManifestOperationResult<List<GitCachedPack>>.Failure(
+                $"Unable to read Git source manifest '{unreadable.Path}' from '{source.Name}'."
+            );
+        }
+
+        var objectIds = string.Join('\n', manifestEntries.Select(entry => entry.ObjectId)) + "\n";
+        await PrefetchManifestBlobsAsync(
+            source,
+            workspace,
+            timeout,
+            objectIds,
+            transportMode,
+            cancellationToken
+        );
+        var contents = await ReadManifestBlobsAsync(
+            source,
+            workspace,
+            timeout,
+            objectIds,
+            manifestEntries,
+            resourceLimits,
+            transportMode,
+            cancellationToken
+        );
+        if (contents.Value is not { } manifestContents)
+        {
+            return ManifestOperationResult<List<GitCachedPack>>.Failure(
+                contents.Error ?? "Unable to read Git source manifests.",
+                contents.ErrorKind
+            );
+        }
+
+        var repositoryPaths = repositoryEntries.Select(entry => entry.Path).ToList();
+        long catalogManifestBytes = 0;
+        for (var index = 0; index < manifestEntries.Count; index++)
+        {
+            var path = manifestEntries[index].Path;
             var manifest = await TryParseAsync(
-                manifestOutput.StandardOutput,
+                manifestContents[index],
                 GetPackSourceFiles(repositoryPaths, GetPackPath(path))
             );
             if (manifest is null)
@@ -478,6 +515,160 @@ internal sealed class GitPackDiscovery(
 
         return ManifestOperationResult<List<GitCachedPack>>.Success(packs);
     }
+
+    /// <summary>
+    /// Fetches every manifest blob in one request. The discovery workspace is a blobless
+    /// partial clone, so reading manifests one by one would trigger one lazy fetch (a full
+    /// network round trip) per manifest. Failure is not fatal: the subsequent read falls back
+    /// to Git's lazy fetch for any blob that is still missing.
+    /// </summary>
+    private async Task PrefetchManifestBlobsAsync(
+        ProjectConfiguration.GitSource source,
+        string workspace,
+        TimeSpan timeout,
+        string objectIds,
+        GitTransportMode transportMode,
+        CancellationToken cancellationToken
+    )
+    {
+        var prefetch = await processRunner.RunBinaryAsync(
+            [
+                "-C",
+                workspace,
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--recurse-submodules=no",
+                "--filter=blob:none",
+                "--stdin",
+                "origin",
+            ],
+            objectIds,
+            timeout,
+            MaximumPrefetchOutputBytes,
+            "Git pack manifest prefetch",
+            transportMode,
+            source.Url,
+            cancellationToken
+        );
+        if (!prefetch.IsSuccess)
+        {
+            _console.Debug(
+                $"Batch manifest prefetch for Git source '{source.Name}' failed; reading manifests individually. {prefetch.Error}"
+            );
+        }
+    }
+
+    private async Task<ManifestOperationResult<List<string>>> ReadManifestBlobsAsync(
+        ProjectConfiguration.GitSource source,
+        string workspace,
+        TimeSpan timeout,
+        string objectIds,
+        IReadOnlyList<RepositoryEntry> manifestEntries,
+        ResourceLimits resourceLimits,
+        GitTransportMode transportMode,
+        CancellationToken cancellationToken
+    )
+    {
+        var outputLimit = checked(
+            manifestEntries.Count * (resourceLimits.PackManifestBytes + BatchHeaderAllowanceBytes)
+        );
+        var read = await processRunner.RunBinaryAsync(
+            ["-C", workspace, "cat-file", "--batch"],
+            objectIds,
+            timeout,
+            outputLimit,
+            "Git pack manifests",
+            transportMode,
+            source.Url,
+            cancellationToken
+        );
+        if (read.Value is not { } output)
+        {
+            return ManifestOperationResult<List<string>>.Failure(
+                GitSourceFailureFormatter.Format(
+                    source.Name,
+                    read.Error,
+                    $"Unable to read Git source manifests from '{source.Name}'."
+                ),
+                read.ErrorKind
+            );
+        }
+
+        return ParseBatchOutput(output, manifestEntries, resourceLimits.PackManifestBytes);
+    }
+
+    /// <summary>
+    /// Parses <c>git cat-file --batch</c> output: for each requested object a
+    /// "&lt;oid&gt; SP &lt;type&gt; SP &lt;size&gt; LF" header, the raw content, then LF.
+    /// </summary>
+    private static ManifestOperationResult<List<string>> ParseBatchOutput(
+        byte[] output,
+        IReadOnlyList<RepositoryEntry> manifestEntries,
+        long manifestByteLimit
+    )
+    {
+        var contents = new List<string>(manifestEntries.Count);
+        var position = 0;
+        foreach (var entry in manifestEntries)
+        {
+            var headerEnd = Array.IndexOf(output, (byte)'\n', position);
+            if (headerEnd < 0)
+            {
+                return UnreadableManifest(entry.Path);
+            }
+
+            var header = System
+                .Text.Encoding.ASCII.GetString(output, position, headerEnd - position)
+                .Split(' ');
+            if (
+                header.Length != 3
+                || !string.Equals(header[0], entry.ObjectId, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(header[1], "blob", StringComparison.Ordinal)
+                || !long.TryParse(
+                    header[2],
+                    System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var size
+                )
+            )
+            {
+                return UnreadableManifest(entry.Path);
+            }
+            if (size > manifestByteLimit)
+            {
+                return ManifestOperationResult<List<string>>.Failure(
+                    $"Git pack manifest '{entry.Path}' exceeds its {manifestByteLimit} byte limit (at least {size} bytes read).",
+                    ManifestOperationErrorKind.ResourceLimitExceeded
+                );
+            }
+
+            var contentStart = headerEnd + 1;
+            if (size > output.Length - contentStart - 1 || output[contentStart + size] != '\n')
+            {
+                return UnreadableManifest(entry.Path);
+            }
+
+            var content = new ReadOnlySpan<byte>(output, contentStart, (int)size);
+            if (content.StartsWith(Utf8ByteOrderMark))
+            {
+                content = content[Utf8ByteOrderMark.Length..];
+            }
+            contents.Add(_manifestEncoding.GetString(content));
+            position = contentStart + (int)size + 1;
+        }
+
+        return ManifestOperationResult<List<string>>.Success(contents);
+    }
+
+    private static ManifestOperationResult<List<string>> UnreadableManifest(string path) =>
+        ManifestOperationResult<List<string>>.Failure(
+            $"Git source manifest '{path}' could not be read from the batch output."
+        );
+
+    private static bool IsObjectId(string value) =>
+        value.Length is 40 or 64 && value.All(char.IsAsciiHexDigit);
 
     private static List<CatalogPack> CreateCatalog(
         ProjectConfiguration.GitSource source,

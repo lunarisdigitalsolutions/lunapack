@@ -177,6 +177,7 @@ internal sealed class PackCatalog : IDisposable
         var activeSourceCount = 0;
         var successfulSourceCount = 0;
         var failedSources = new List<string>();
+        var activeSources = new List<(ProjectConfiguration.Source Source, int Order)>();
         for (var sourceOrder = 0; sourceOrder < configuration.Sources.Count; sourceOrder++)
         {
             var source = configuration.Sources[sourceOrder];
@@ -194,15 +195,22 @@ internal sealed class PackCatalog : IDisposable
                 continue;
             }
 
+            activeSources.Add((source, sourceOrder));
+        }
+
+        var sourceCatalogs = await BrowseSourcesConcurrentlyAsync(
+            projectDirectory,
+            activeSources,
+            requestedPacks,
+            resourceLimits,
+            requireComplete
+        );
+
+        for (var index = 0; index < activeSources.Count; index++)
+        {
+            var source = activeSources[index].Source;
             activeSourceCount++;
-            var sourceCatalog = await BrowseSourceAsync(
-                projectDirectory,
-                source,
-                sourceOrder,
-                requestedPacks,
-                resourceLimits,
-                requireComplete
-            );
+            var sourceCatalog = sourceCatalogs[index];
             if (sourceCatalog.Value is not { } sourcePacks)
             {
                 var error = sourceCatalog.Error ?? "Source returned no catalog.";
@@ -405,6 +413,30 @@ internal sealed class PackCatalog : IDisposable
             )
             : ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(catalog);
     }
+
+    // Remote sources are dominated by network latency, so browse them concurrently. Results
+    // keep the configured source order so the merged catalog stays deterministic.
+    private Task<ManifestOperationResult<
+        IReadOnlyList<CatalogPack>
+    >[]> BrowseSourcesConcurrentlyAsync(
+        string projectDirectory,
+        IReadOnlyList<(ProjectConfiguration.Source Source, int Order)> sources,
+        IReadOnlyDictionary<string, string?>? requestedPacks,
+        ResourceLimits resourceLimits,
+        bool requireComplete
+    ) =>
+        Task.WhenAll(
+            sources.Select(active =>
+                BrowseSourceAsync(
+                    projectDirectory,
+                    active.Source,
+                    active.Order,
+                    requestedPacks,
+                    resourceLimits,
+                    requireComplete
+                )
+            )
+        );
 
     private Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseSourceAsync(
         string projectDirectory,
