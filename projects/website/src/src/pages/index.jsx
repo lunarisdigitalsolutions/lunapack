@@ -22,7 +22,7 @@ import { useState } from 'react'
 
 import styles from './index.module.css'
 
-const reviewedLunaPackCommit = '7015afee5956138060d58620b6d40f82346e7849'
+const reviewedLunaPackCommit = '0bd590910e6e66f3eb45f02d0a7d55458cbd11ef'
 
 const skillInstallCommand = `npx --yes skills@1.9.0 add lunarisdigitalsolutions/lunapack@${reviewedLunaPackCommit} --skill luna-cli --copy`
 

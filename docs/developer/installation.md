@@ -22,7 +22,7 @@ agent should be able to use LunaPack:
 
 ```powershell
 npx --yes skills@1.9.0 add `
-  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
+  lunarisdigitalsolutions/lunapack@0bd590910e6e66f3eb45f02d0a7d55458cbd11ef `
   --skill luna-cli `
   --copy
 ```
@@ -37,7 +37,7 @@ For Claude Code, select its destination explicitly so the skill is written under
 
 ```powershell
 npx --yes skills@1.9.0 add `
-  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
+  lunarisdigitalsolutions/lunapack@0bd590910e6e66f3eb45f02d0a7d55458cbd11ef `
   --skill luna-cli `
   --agent claude-code `
   --copy `
@@ -49,7 +49,7 @@ route is also verified for Claude Code:
 
 ```powershell
 apm install `
-  "lunarisdigitalsolutions/lunapack/projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli#7015afee5956138060d58620b6d40f82346e7849" `
+  "lunarisdigitalsolutions/lunapack/projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli#0bd590910e6e66f3eb45f02d0a7d55458cbd11ef" `
   --target claude
 ```
 

@@ -148,7 +148,7 @@ only `luna-cli`:
 
 ```powershell
 npx --yes skills@1.9.0 add `
-  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
+  lunarisdigitalsolutions/lunapack@0bd590910e6e66f3eb45f02d0a7d55458cbd11ef `
   --skill luna-cli `
   --copy
 ```
@@ -164,7 +164,7 @@ Claude Code uses `.claude/skills`, so select the target explicitly:
 
 ```powershell
 npx --yes skills@1.9.0 add `
-  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
+  lunarisdigitalsolutions/lunapack@0bd590910e6e66f3eb45f02d0a7d55458cbd11ef `
   --skill luna-cli `
   --agent claude-code `
   --copy `
@@ -199,7 +199,7 @@ local binary with an explicit agent:
 ```powershell
 npm install --save-dev --save-exact skills@1.9.0
 npm exec -- skills add `
-  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
+  lunarisdigitalsolutions/lunapack@0bd590910e6e66f3eb45f02d0a7d55458cbd11ef `
   --skill luna-cli `
   --agent claude-code `
   --copy `
@@ -218,7 +218,7 @@ path and select the intended harness explicitly:
 
 ```powershell
 apm install `
-  "lunarisdigitalsolutions/lunapack/projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli#7015afee5956138060d58620b6d40f82346e7849" `
+  "lunarisdigitalsolutions/lunapack/projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli#0bd590910e6e66f3eb45f02d0a7d55458cbd11ef" `
   --target claude
 ```
 
@@ -265,7 +265,7 @@ not configured, add the public repository as a Git source:
 ```powershell
 luna sources add github repository-packs `
   lunarisdigitalsolutions/lunapack `
-  --ref 7015afee5956138060d58620b6d40f82346e7849 `
+  --ref 0bd590910e6e66f3eb45f02d0a7d55458cbd11ef `
   --path projects/packs
 ```
 
