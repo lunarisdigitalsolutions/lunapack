@@ -58,17 +58,17 @@ internal static class UserSettingsPathSecurity
         FileSystemSecurity security = directory
             ? new DirectoryInfo(path).GetAccessControl()
             : new FileInfo(path).GetAccessControl();
-        var hasUnsafeAccessControl =
-            !security.AreAccessRulesProtected
-            || security.GetOwner(typeof(SecurityIdentifier)) != identity;
-        if (hasUnsafeAccessControl)
+        if (security.GetOwner(typeof(SecurityIdentifier)) != identity)
         {
             return $"User settings path '{path}' must be owned only by the current user.";
         }
 
+        // Newly created children may briefly inherit a safe parent ACL. Validate the
+        // effective DACL, including inherited rules, instead of treating inheritance as
+        // foreign ownership.
         var rules = security.GetAccessRules(
             includeExplicit: true,
-            includeInherited: false,
+            includeInherited: true,
             typeof(SecurityIdentifier)
         );
         return rules

@@ -1,6 +1,10 @@
 using System.IO.Abstractions;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Lunapack.Cli.Cache;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.SecurityTests.Cache;
 
@@ -228,6 +232,157 @@ public sealed class CachePathGuardSecurityTests
             DeleteTemporaryRoot(temporaryRoot);
         }
     }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task Acquire_WhenCoordinationDirectoryInheritsCurrentUserAcl_HardensAcl()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        try
+        {
+            var scenario = CreateInheritingLeaseScenario(temporaryRoot);
+            var inheritedSecurity = new DirectoryInfo(
+                scenario.InheritedDirectory
+            ).GetAccessControl();
+            var inheritedRules = inheritedSecurity
+                .GetAccessRules(
+                    includeExplicit: true,
+                    includeInherited: true,
+                    typeof(SecurityIdentifier)
+                )
+                .OfType<FileSystemAccessRule>()
+                .ToList();
+            await Assert.That(inheritedSecurity.AreAccessRulesProtected).IsFalse();
+            await Assert.That(inheritedRules).IsNotEmpty();
+            await Assert
+                .That(inheritedRules.All(rule => rule.IdentityReference.Equals(scenario.UserSid)))
+                .IsTrue();
+
+            using (
+                var attempt = CacheEntryLease.TryAcquire(
+                    new FileSystem(),
+                    scenario.Location,
+                    scenario.EntryPath,
+                    createIfMissing: true
+                )
+            )
+            {
+                await Assert.That(attempt.Status).IsEqualTo(CacheEntryLeaseStatus.Acquired);
+            }
+
+            var secured = new DirectoryInfo(scenario.InheritedDirectory).GetAccessControl();
+            await Assert.That(secured.AreAccessRulesProtected).IsTrue();
+            await Assert
+                .That(
+                    secured
+                        .GetAccessRules(
+                            includeExplicit: true,
+                            includeInherited: true,
+                            typeof(SecurityIdentifier)
+                        )
+                        .OfType<FileSystemAccessRule>()
+                        .All(rule => rule.IdentityReference.Equals(scenario.UserSid))
+                )
+                .IsTrue();
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
+    public async Task ValidateExisting_WhenDirectoryInheritsForeignAcl_RejectsPath()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        try
+        {
+            var securityRoot = Path.Combine(temporaryRoot, ".lunapack");
+            Directory.CreateDirectory(securityRoot);
+            UserSettingsPathSecurity.Apply(securityRoot, directory: true);
+            var security = new DirectoryInfo(securityRoot).GetAccessControl();
+            security.AddAccessRule(
+                new FileSystemAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                    FileSystemRights.ReadAndExecute,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow
+                )
+            );
+            new DirectoryInfo(securityRoot).SetAccessControl(security);
+            var inheritedDirectory = Directory
+                .CreateDirectory(Path.Combine(securityRoot, "inherited"))
+                .FullName;
+
+            var error = UserSettingsPathSecurity.ValidateExisting(
+                new FileSystem(),
+                inheritedDirectory,
+                directory: true
+            );
+
+            await Assert.That(error).Contains("grants access to another identity");
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static WindowsLeaseScenario CreateInheritingLeaseScenario(string temporaryRoot)
+    {
+        var securityRoot = Path.Combine(temporaryRoot, ".lunapack");
+        var cacheRoot = Path.Combine(securityRoot, "cache");
+        var coordinationRoot = Path.Combine(cacheRoot, "git-sources");
+        var entryRoot = Path.Combine(coordinationRoot, "project");
+        var inheritedDirectory = Path.Combine(
+            coordinationRoot,
+            CacheEntryLease.CoordinationDirectoryName
+        );
+        Directory.CreateDirectory(securityRoot);
+        UserSettingsPathSecurity.Apply(securityRoot, directory: true);
+        Directory.CreateDirectory(cacheRoot);
+        UserSettingsPathSecurity.Apply(cacheRoot, directory: true);
+        Directory.CreateDirectory(coordinationRoot);
+        UserSettingsPathSecurity.Apply(coordinationRoot, directory: true);
+        Directory.CreateDirectory(entryRoot);
+        Directory.CreateDirectory(inheritedDirectory);
+        using var windowsIdentity = WindowsIdentity.GetCurrent();
+        var userSid =
+            windowsIdentity.User
+            ?? throw new InvalidOperationException("The current Windows user has no SID.");
+        return new(
+            new CacheLocation(
+                CacheLocationKind.ProjectGitMetadata,
+                entryRoot,
+                coordinationRoot,
+                securityRoot
+            ),
+            Path.Combine(entryRoot, "entry"),
+            inheritedDirectory,
+            userSid
+        );
+    }
+
+    [SupportedOSPlatform("windows")]
+    private sealed record WindowsLeaseScenario(
+        CacheLocation Location,
+        string EntryPath,
+        string InheritedDirectory,
+        SecurityIdentifier UserSid
+    );
 
     private static string CreateTemporaryRoot()
     {

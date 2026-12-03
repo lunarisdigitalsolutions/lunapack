@@ -7,6 +7,9 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 ### Fixed
 
+- Luna now accepts current-user-only inherited Windows ACLs while preparing Git
+  source cache leases, so `luna discover` no longer rejects otherwise private
+  cache directories as foreign-owned.
 - Luna now formats OCI source identities in trust confirmations and trust
   listings without rejecting or failing the command.
 
