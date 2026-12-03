@@ -1,22 +1,14 @@
-# Install Luna
+# Install LunaPack
 
-Luna is the LunaPack command-line interface. Install it from a GitHub Release,
-npm, or NuGet.
+LunaPack versions reusable project setup—such as CI, tooling, documentation,
+and team standards—in packs that can be reviewed and updated. Install the
+`luna` executable first to use those packs from a terminal or a coding agent.
 
-## GitHub Release
+## Install the Luna CLI
 
-Download the archive for your operating system, extract it, and add the
-contained executable to your process path.
+Choose the distribution that fits your environment.
 
-- Windows x64: `luna-cli-<version>-win-x64.zip`, containing `luna.exe`.
-- Linux x64: `luna-cli-<version>-linux-x64.tar.gz`, containing `luna`.
-- Linux Arm64: `luna-cli-<version>-linux-arm64.tar.gz`, containing `luna`.
-- macOS x64: `luna-cli-<version>-osx-x64.tar.gz`, containing `luna`.
-- macOS Arm64: `luna-cli-<version>-osx-arm64.tar.gz`, containing `luna`.
-
-Verify downloaded archives with the release `SHA256SUMS.txt` file.
-
-## npm
+### npm
 
 ```powershell
 npm install --global @lunarisdigitalsolutions/lunapack
@@ -25,16 +17,30 @@ npm install --global @lunarisdigitalsolutions/lunapack
 The entry package installs the matching native payload through npm optional
 dependencies.
 
-## .NET Tool
+### .NET Tool
 
 ```powershell
 dotnet tool install --global Lunaris.Lunapack.Luna
 ```
 
-The .NET SDK automatically installs the self-contained package matching your
-supported operating system and architecture.
+The .NET SDK installs the self-contained package matching your operating system
+and architecture.
 
-## Docker
+### GitHub Release
+
+Download the archive for your operating system from the
+[latest release](https://github.com/lunarisdigitalsolutions/lunapack/releases/latest),
+extract it, and add the contained executable to your process path.
+
+- Windows x64: `luna-cli-<version>-win-x64.zip`
+- Linux x64: `luna-cli-<version>-linux-x64.tar.gz`
+- Linux Arm64: `luna-cli-<version>-linux-arm64.tar.gz`
+- macOS x64: `luna-cli-<version>-osx-x64.tar.gz`
+- macOS Arm64: `luna-cli-<version>-osx-arm64.tar.gz`
+
+Verify downloaded archives with the release `SHA256SUMS.txt` file.
+
+### Docker
 
 Run the Linux x64 image from GitHub Container Registry with the project mounted
 at `/workspace`:
@@ -45,11 +51,18 @@ docker run --rm --volume "${PWD}:/workspace" ghcr.io/lunarisdigitalsolutions/lun
 
 The image runs as a non-root user. On Linux, pass
 `--user "$(id -u):$(id -g)"` when generated files must use the invoking user's
-host ownership. Luna reads and writes only through the mounted project path.
+host ownership.
+
+## Verify the installation
+
+```powershell
+luna --version
+luna --help
+```
 
 ## Update Luna
 
-Update the installation method already in use:
+Use the update method for the installation you chose:
 
 ```powershell
 dotnet tool update --global Lunaris.Lunapack.Luna
@@ -57,27 +70,20 @@ npm install --global @lunarisdigitalsolutions/lunapack@latest
 docker pull ghcr.io/lunarisdigitalsolutions/lunapack:latest
 ```
 
-For reproducible automation, pin an exact package or image version instead of
-using `latest`.
+## Enable tab completion
 
-Confirm the executable is available before starting a project:
-
-```powershell
-luna --help
-```
-
-## Enable Tab Completion
-
-Install native completion for your current shell:
+Install completion for the current shell:
 
 ```powershell
 luna completions script --install
 ```
 
-Luna previews the profile change and asks for confirmation, defaulting to No.
-Restart the shell after accepting it. See
-[Enable Tab completion](cli/commands.md#enable-tab-completion) for supported
-shells, manual setup, installation destinations, and available suggestions.
+Luna previews the profile change and asks for confirmation. Restart the shell
+after accepting it. See [Enable tab completion](cli/commands.md#enable-tab-completion)
+for manual setup and supported shells.
 
-When seeking help, include the binary version, operating system and
-architecture, workspace path, command, and complete error output.
+## Use LunaPack from your coding agent
+
+To let an agent find and preview packs before project files change, install the
+[Luna CLI skill](luna-cli-skill.md). The skill uses this same `luna` executable;
+it does not replace it.

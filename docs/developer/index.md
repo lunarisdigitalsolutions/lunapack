@@ -1,12 +1,15 @@
 # What is LunaPack?
 
-LunaPack is a command-line tool and manifest format for reusable, versioned
-engineering packs. Its `luna` CLI applies and maintains selected files without
-copying an entire repository and losing ownership history.
+LunaPack is a manifest format and CLI for reusable, versioned engineering
+packs. Its `luna` CLI applies and maintains selected files without copying an
+entire repository and losing ownership history. A coding agent can drive the
+same reviewed workflow through the `luna-cli` skill, so you can discover and
+maintain packs in conversation instead of typing every command.
 
 ## What you can do
 
 - Start a project with a pack from a local folder or Git repository.
+- Ask a coding agent to find, compare, and evaluate the right pack.
 - Preview installation before files or project state change.
 - Check available updates and apply them deliberately.
 - Get selected files from Git without a pack.
@@ -14,20 +17,23 @@ copying an entire repository and losing ownership history.
 
 ## Get started
 
-1. [Install Luna](installation.md).
+1. [Install Luna and choose an interface](installation.md): use the CLI
+   directly, install the agent skill, or do both.
 2. [Add a pack source](sources.md).
 3. [Evaluate a pack](evaluate-packs.md) before changing project files.
 4. [Discover and install a pack](install-packs.md).
 5. [Update packs](update-packs.md) when a newer release is available.
-6. [Install the Luna CLI agent skill](luna-cli-skill.md) to guide agent
-   workflows.
+
+For agent-first setup, including Claude Code and Microsoft APM destinations, use
+[Install the Luna CLI skill](luna-cli-skill.md).
 
 ```text
-pack.yml -> luna -> project files
+pack.yml -> agent or shell -> luna -> reviewed project files
 ```
 
-A pack defines reusable content. LunaPack resolves and applies it. The project
-records its requested packs and resolved state so the next change is clear.
+A pack defines reusable content. The agent skill can guide discovery and
+review; Luna resolves and applies the approved plan. The project records its
+requested packs and resolved state so the next change is clear.
 
 ## Choose a guide
 
