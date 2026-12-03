@@ -22,18 +22,19 @@ import { useState } from 'react'
 
 import styles from './index.module.css'
 
-const skillInstallCommand =
-  'npx --yes skills@1.9.0 add lunarisdigitalsolutions/lunapack --skill luna-cli --copy --yes'
+const reviewedLunaPackCommit = '7015afee5956138060d58620b6d40f82346e7849'
+
+const skillInstallCommand = `npx --yes skills@1.9.0 add lunarisdigitalsolutions/lunapack@${reviewedLunaPackCommit} --skill luna-cli --copy`
 
 const quickStartCommand = `luna init
-luna sources add github lunapack lunarisdigitalsolutions/lunapack --ref main --path projects/packs
+luna sources add github lunapack lunarisdigitalsolutions/lunapack --ref ${reviewedLunaPackCommit} --path projects/packs
 luna discover
-luna install dotnet-project --dry-run --scripts skip --skip-instructions
+luna install dotnet-project@1.0.0 --dry-run --scripts skip --skip-instructions
 
 # Apply only after reviewing the plan
-luna install dotnet-project --scripts skip --skip-instructions
+luna install dotnet-project@1.0.0 --scripts skip --skip-instructions
 luna outdated
-luna update dotnet-project --dry-run --scripts skip --skip-instructions`
+luna update dotnet-project@1.0.0 --dry-run --scripts skip --skip-instructions`
 
 const authorCommand = `mkdir my-packs
 mkdir my-packs/example-my-pack
@@ -250,7 +251,8 @@ export default function Home() {
                 </div>
                 <div className={styles.terminalLine}>
                   <span className={styles.prompt}>$</span> luna install
-                  dotnet-project --dry-run --scripts skip --skip-instructions
+                  dotnet-project@1.0.0 --dry-run --scripts skip
+                  --skip-instructions
                 </div>
                 <div className={styles.terminalOutput}>
                   No project files changed. Approve the exact plan to continue.

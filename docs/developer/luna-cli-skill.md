@@ -10,6 +10,17 @@ The skill is guidance, not a second Luna executable. Install Luna first from
 environment where the agent runs. The agent can then execute Luna for you
 without requiring you to type the CLI commands manually.
 
+## Prerequisites
+
+- For the Skills CLI route, install Node.js 22.20.0 or newer. `skills@1.9.0`
+  rejects older Node.js runtimes. Run `node --version` before installation.
+- Run all commands from the consumer project, not from the LunaPack source
+  checkout unless that source checkout is the intended consumer.
+- Select the exact agent destination before installation and review the
+  ownership preflight below.
+- For the APM route, install APM 0.39.4 or newer and verify it with
+  `apm --version`.
+
 ## Choose one installation route
 
 All routes deploy the same canonical skill from the versioned LunaPack catalog:
@@ -28,14 +39,60 @@ switching routes.
 ## Check ownership before installation
 
 Run this PowerShell preflight in the intended project. It covers the destinations
-used by the documented Skills CLI, APM, and LunaPack routes:
+used by the documented Skills CLI, APM, and LunaPack routes. Add every other
+agent-specific destination you select to `$targetPaths` before running it:
 
 ```powershell
+$targetPaths = @(
+  '.agents/skills/luna-cli',
+  '.claude/skills/luna-cli'
+)
+
 $targetCollisions = @(
-  @(
-    '.agents/skills/luna-cli',
-    '.claude/skills/luna-cli'
-  ) | Where-Object { Test-Path -LiteralPath $_ }
+  foreach ($targetPath in $targetPaths) {
+    $pathParts = @(
+      $targetPath -split '[\\/]+' | Where-Object { $_ }
+    )
+    $candidatePath = '.'
+    $reparseAncestor = $false
+
+    foreach ($pathPart in $pathParts) {
+      $candidatePath = Join-Path -Path $candidatePath -ChildPath $pathPart
+      $candidateItem = Get-Item `
+        -LiteralPath $candidatePath `
+        -Force `
+        -ErrorAction SilentlyContinue
+
+      if (
+        $null -ne $candidateItem -and
+        ($candidateItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+      ) {
+        $reparseAncestor = $true
+        break
+      }
+    }
+
+    if ($reparseAncestor) {
+      $targetPath
+      continue
+    }
+
+    $targetItem = Get-Item `
+      -LiteralPath $targetPath `
+      -Force `
+      -ErrorAction SilentlyContinue
+
+    if ($null -eq $targetItem) {
+      continue
+    }
+
+    if (
+      -not $targetItem.PSIsContainer -or
+      @(Get-ChildItem -LiteralPath $targetPath -Force -Recurse).Count -gt 0
+    ) {
+      $targetPath
+    }
+  }
 )
 
 $ownershipFiles = @(
@@ -65,10 +122,12 @@ if ($targetCollisions.Count -gt 0 -or $recordedOwners.Count -gt 0) {
 }
 ```
 
-The preflight stops on an occupied target or a matching lock/configuration entry.
-Do not bypass it with `--force`, `--rename`, or a manual copy. If you intentionally
-use an agent-specific destination other than the two above, also run that
-installer's list command and inspect its lock file before installation.
+The preflight stops on files, links at the target or any existing ancestor,
+nonempty directories, or a matching lock/configuration entry. An empty, ordinary
+directory is available for reuse; LunaPack uninstall can leave that directory
+behind. Add other agent destinations to `$targetPaths`, then rerun the preflight
+before installation. Do not bypass a collision with `--force`, `--rename`, or a
+manual copy.
 
 ## Install with the Skills CLI
 
@@ -78,15 +137,15 @@ only `luna-cli`:
 
 ```powershell
 npx --yes skills@1.9.0 add `
-  lunarisdigitalsolutions/lunapack `
+  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
   --skill luna-cli `
-  --copy `
-  --yes
+  --copy
 ```
 
-Run this command from the project, not from the LunaPack source checkout where
-you want to publish a change. For a multi-agent project, review which agents the
-CLI selects before accepting the result.
+Run this command from the consumer project. It intentionally does not pass the
+installer's `--yes` option: select only the agents intended for the project and
+review the destination before confirming. In automation, require explicit
+`--agent` IDs and preflight each destination before adding `--yes`.
 
 ### Claude Code
 
@@ -94,7 +153,7 @@ Claude Code uses `.claude/skills`, so select the target explicitly:
 
 ```powershell
 npx --yes skills@1.9.0 add `
-  lunarisdigitalsolutions/lunapack `
+  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
   --skill luna-cli `
   --agent claude-code `
   --copy `
@@ -104,22 +163,41 @@ npx --yes skills@1.9.0 add `
 Skills CLI 1.9.0 installs that copy at `.claude/skills/luna-cli/SKILL.md`.
 Universal targets such as OpenCode install under `.agents/skills/luna-cli`.
 
-Verify both the deployed skill and the installer record:
+Verify the deployed skill and inspect the installer record separately:
 
 ```powershell
 npx --yes skills@1.9.0 list --json
+Get-Content -LiteralPath skills-lock.json -Raw
 Test-Path .claude/skills/luna-cli/SKILL.md
 Test-Path .agents/skills/luna-cli/SKILL.md
 ```
 
-Only one of the path checks should be expected to return `True` when you selected
-one agent. Skills CLI 1.9.0 writes project ownership to `skills-lock.json`; older
-installs can have `.agents/skills-lock.json`. Review the resolved commit and
-source before committing the lock file.
+Only the selected agent's path should return `True`. In Skills CLI 1.9.0,
+`list --json` confirms the deployed path and source type, but it does not include
+the resolved commit. Inspect `skills-lock.json` and assert that the `luna-cli`
+entry records the reviewed source, `ref`, `commit`, canonical `skillPath`, and
+`computedHash` before committing it. Older installations can have
+`.agents/skills-lock.json`; retain that file until the original installer has
+removed its record. Do not migrate ownership by editing either lock by hand.
 
-For reproducible automation, replace the default repository ref with a reviewed
-40-character commit after `@` in the `owner/repository` source. The Skills CLI
-lock records both the requested source and the resolved commit.
+For audited automation, install the exact CLI package as a development
+dependency instead of downloading a transient `npx` package on every run. Commit
+`package.json` and `package-lock.json`, restore them with `npm ci`, and invoke the
+local binary with an explicit agent:
+
+```powershell
+npm install --save-dev --save-exact skills@1.9.0
+npm exec -- skills add `
+  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
+  --skill luna-cli `
+  --agent claude-code `
+  --copy `
+  --yes
+```
+
+Run the ownership preflight before that install, review the resulting
+`package-lock.json` and `skills-lock.json`, and keep both exact source revisions
+when no reviewed update has been approved.
 
 ## Install with Microsoft APM
 
@@ -129,7 +207,7 @@ path and select the intended harness explicitly:
 
 ```powershell
 apm install `
-  "lunarisdigitalsolutions/lunapack/projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli#main" `
+  "lunarisdigitalsolutions/lunapack/projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli#7015afee5956138060d58620b6d40f82346e7849" `
   --target claude
 ```
 
@@ -144,10 +222,10 @@ Use that option in the full install command, not as a separate command. APM
 `.claude/skills/luna-cli/SKILL.md` and the Copilot copy at
 `.agents/skills/luna-cli/SKILL.md`.
 
-`#main` selects the branch during resolution. The generated `apm.lock.yaml`
-records the exact commit that APM resolved. For a fully immutable source request,
-replace `#main` with `#` followed by a reviewed 40-character commit. Commit and
-review both `apm.yml` and `apm.lock.yaml` after the install.
+The `#` suffix is an exact reviewed 40-character commit, so APM cannot silently
+move the source during a later resolution. The generated `apm.lock.yaml` still
+records the resolved commit and deployment hashes. Commit and review both
+`apm.yml` and `apm.lock.yaml` after the install.
 
 Verify the APM dependency and deployed paths:
 
@@ -176,7 +254,7 @@ not configured, add the public repository as a Git source:
 ```powershell
 luna sources add github repository-packs `
   lunarisdigitalsolutions/lunapack `
-  --ref main `
+  --ref 7015afee5956138060d58620b6d40f82346e7849 `
   --path projects/packs
 ```
 
@@ -235,10 +313,10 @@ luna uninstall luna-cli `
   --skip-instructions
 ```
 
-Inspect the relevant generated project state after removal. If a target or
-ownership record remains, investigate it before running another installer. An
-empty directory is still evidence to review; do not assume it is safe to
-overwrite.
+Inspect the relevant generated project state after removal. If a nonempty
+target, link, or ownership record remains, investigate it before running another
+installer. An empty, ordinary directory may remain after LunaPack uninstall and
+is accepted by the preflight once all ownership records are gone.
 
 ## Use the skill safely
 

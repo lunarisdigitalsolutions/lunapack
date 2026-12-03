@@ -1,0 +1,47 @@
+name: 'PR: Agent skills'
+
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - ready_for_review
+      - synchronize
+    branches:
+      - main
+    paths:
+      - 'skills.sh.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'projects/packs/lunapack/guidance/luna-cli/**'
+      - '.github/scripts/verify-skills-discovery.mjs'
+      - '.github/workflows/skills-pr.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skills-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: ${{ !github.event.pull_request.draft }}
+    name: Verify Skills CLI discovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.20.0
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Verify skill discovery
+        run: node .github/scripts/verify-skills-discovery.mjs

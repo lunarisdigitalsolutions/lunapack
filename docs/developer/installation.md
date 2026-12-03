@@ -13,24 +13,28 @@ then let the agent run Luna instead of typing its commands yourself.
 
 ## Install the agent skill
 
-Run this from the project where the agent should be able to use LunaPack:
+The Skills CLI route requires Node.js 22.20.0 or newer. Confirm that `node
+--version` meets that minimum, then run this command from the project where the
+agent should be able to use LunaPack:
 
 ```powershell
 npx --yes skills@1.9.0 add `
-  lunarisdigitalsolutions/lunapack `
+  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
   --skill luna-cli `
-  --copy `
-  --yes
+  --copy
 ```
 
-The Skills CLI detects compatible agents and installs the selected copy in each
-agent's expected project directory. For Claude Code, select its destination
-explicitly so the skill is written under `.claude/skills` rather than relying
-on `.agents/skills`:
+This command intentionally remains interactive. Select only the agent
+destination that belongs to this project before confirming. For automation,
+pass one or more explicit `--agent` IDs and add the final `--yes` only after
+checking those exact destinations.
+
+For Claude Code, select its destination explicitly so the skill is written under
+`.claude/skills` rather than relying on `.agents/skills`:
 
 ```powershell
 npx --yes skills@1.9.0 add `
-  lunarisdigitalsolutions/lunapack `
+  lunarisdigitalsolutions/lunapack@7015afee5956138060d58620b6d40f82346e7849 `
   --skill luna-cli `
   --agent claude-code `
   --copy `
@@ -42,7 +46,7 @@ route is also verified for Claude Code:
 
 ```powershell
 apm install `
-  "lunarisdigitalsolutions/lunapack/projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli#main" `
+  "lunarisdigitalsolutions/lunapack/projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli#7015afee5956138060d58620b6d40f82346e7849" `
   --target claude
 ```
 
@@ -50,8 +54,8 @@ APM uses `.claude/skills/luna-cli` for Claude. To deploy the same dependency to
 Claude and Copilot, use `--target claude,copilot`; Copilot receives the copy
 under `.agents/skills/luna-cli`.
 
-Review the generated lock file after either install. For exact source pins,
-ownership checks, APM usage, updates, and safe removal, see [Install the Luna
+Review the generated lock file after either install. For source-pinning policy,
+ownership checks, audited automation, and safe removal, see [Install the Luna
 CLI skill](luna-cli-skill.md).
 
 ## Install the Luna CLI
