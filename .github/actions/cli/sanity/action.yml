@@ -8,6 +8,14 @@ inputs:
   source-ref:
     description: Git ref used to select LunaPack sanity source packs.
     required: true
+  cached-operation-budget-seconds:
+    description: Maximum seconds for commands served from the local workspace or Git source catalog cache. Use 0 to disable.
+    required: false
+    default: '3'
+  network-operation-budget-seconds:
+    description: Maximum seconds for commands that populate the catalog cache or fetch pack content. Use 0 to disable.
+    required: false
+    default: '8'
 
 runs:
   using: composite
@@ -15,6 +23,8 @@ runs:
     - name: Run CLI sanity check
       shell: pwsh
       env:
+        CACHED_OPERATION_BUDGET_SECONDS: ${{ inputs.cached-operation-budget-seconds }}
+        NETWORK_OPERATION_BUDGET_SECONDS: ${{ inputs.network-operation-budget-seconds }}
         GIT_CONFIG_GLOBAL: ${{ runner.temp }}/luna-sanity-gitconfig
         GIT_CONFIG_NOSYSTEM: '1'
         HOME: ${{ runner.temp }}/luna-sanity-home
@@ -40,4 +50,7 @@ runs:
         pwsh -NoLogo -NoProfile -NonInteractive -File $env:SANITY_SCRIPT `
           -LunaPath $lunaExecutable `
           -SourceRef $env:SOURCE_REF `
-          -Workspace $env:WORKSPACE
+          -Workspace $env:WORKSPACE `
+          -CachedOperationBudgetSeconds $env:CACHED_OPERATION_BUDGET_SECONDS `
+          -NetworkOperationBudgetSeconds $env:NETWORK_OPERATION_BUDGET_SECONDS `
+          -TimingReportPath $env:GITHUB_STEP_SUMMARY

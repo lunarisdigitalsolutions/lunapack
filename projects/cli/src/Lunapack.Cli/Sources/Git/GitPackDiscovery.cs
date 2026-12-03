@@ -109,10 +109,46 @@ internal sealed class GitPackDiscovery(
             );
         }
 
+        if (
+            TryReuseCachedCatalog(
+                projectDirectory,
+                source,
+                sourceOrder,
+                resolvedSource.ResolvedCommit,
+                effectiveResourceLimits,
+                resolvedSource
+            ) is
+            { } cachedCatalog
+        )
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(cachedCatalog);
+        }
+
+        return await DiscoverAndPersistAsync(
+            projectDirectory,
+            source,
+            sourceOrder,
+            resolvedSource,
+            effectiveResourceLimits,
+            transportMode,
+            cancellationToken
+        );
+    }
+
+    private async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> DiscoverAndPersistAsync(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        int sourceOrder,
+        GitSourceResolution resolution,
+        ResourceLimits resourceLimits,
+        GitTransportMode transportMode,
+        CancellationToken cancellationToken
+    )
+    {
         var discovered = await DiscoverAsync(
             source,
-            resolvedSource.ResolvedCommit,
-            effectiveResourceLimits,
+            resolution.ResolvedCommit,
+            resourceLimits,
             transportMode,
             cancellationToken
         );
@@ -127,9 +163,75 @@ internal sealed class GitPackDiscovery(
             projectDirectory,
             source,
             sourceOrder,
-            resolvedSource,
+            resolution,
             packs,
-            effectiveResourceLimits
+            resourceLimits
+        );
+    }
+
+    // Commits are immutable, so a validated cache entry for the same source identity and
+    // resolved commit already describes the catalog; re-enumerating the tree would only
+    // repeat network fetches.
+    private List<CatalogPack>? TryReuseCachedCatalog(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        int sourceOrder,
+        string resolvedCommit,
+        ResourceLimits resourceLimits,
+        GitSourceResolution? resolution = null
+    )
+    {
+        var loaded = cache.Load(projectDirectory, source, resourceLimits);
+        if (
+            loaded.Value is not { } entry
+            || entry.Source != GitSourceCacheIdentity.Create(source)
+            || !string.Equals(entry.ResolvedCommit, resolvedCommit, StringComparison.Ordinal)
+            || (
+                resolution is not null
+                && !string.Equals(
+                    entry.DefaultBranch,
+                    resolution.DefaultBranch,
+                    StringComparison.Ordinal
+                )
+            )
+        )
+        {
+            return null;
+        }
+
+        _console.Debug(
+            $"Reusing cached catalog for Git source '{source.Name}' at commit '{entry.ResolvedCommit}'."
+        );
+        return CreateCatalog(source, sourceOrder, entry.ResolvedCommit, entry.Packs);
+    }
+
+    private List<CatalogPack>? TryReuseCachedCommitCatalog(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        int sourceOrder,
+        string resolvedCommit,
+        ResourceLimits resourceLimits
+    )
+    {
+        var cacheSession = GitSourceCacheSession.Open(
+            fileSystem,
+            cache,
+            projectDirectory,
+            source,
+            resourceLimits
+        );
+        if (cacheSession.Value is not { } session)
+        {
+            return null;
+        }
+
+        using var cacheSessionScope = session;
+        return TryReuseCachedCatalog(
+            projectDirectory,
+            source,
+            sourceOrder,
+            resolvedCommit,
+            resourceLimits
         );
     }
 
@@ -175,6 +277,7 @@ internal sealed class GitPackDiscovery(
         int sourceOrder,
         string resolvedCommit,
         ResourceLimits? resourceLimits = null,
+        string? projectDirectory = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -190,6 +293,21 @@ internal sealed class GitPackDiscovery(
             return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
                 $"Git commit '{resolvedCommit}' is not a full commit identity."
             );
+        }
+
+        if (
+            projectDirectory is not null
+            && TryReuseCachedCommitCatalog(
+                projectDirectory,
+                source,
+                sourceOrder,
+                resolvedCommit,
+                resourceLimits ?? ResourceLimits.Default
+            )
+                is { } cachedCatalog
+        )
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(cachedCatalog);
         }
 
         var discovered = await DiscoverAsync(

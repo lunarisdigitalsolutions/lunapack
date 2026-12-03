@@ -19,6 +19,9 @@ Update this section before creating a release tag.
   sources concurrently, cutting discovery across large GitHub sources from
   minutes to seconds. Git sources whose file listing exceeds 64 KiB are no
   longer skipped as over their enumeration limit.
+- Catalog commands such as `search`, `validate`, `inspect`, and `outdated`
+  reuse the cached Git catalog when the source still resolves to the same
+  commit, instead of reading every manifest again.
 
 ## Version 1.9.0 - 2026-12-03
 

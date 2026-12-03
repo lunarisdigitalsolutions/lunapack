@@ -735,6 +735,49 @@ public sealed class GitSourceTransportTests
     }
 
     [Test]
+    public async Task Discovery_WhenCachedCatalogMatchesResolvedCommit_SkipsManifestReads()
+    {
+        using var workspace = new TestWorkspace();
+        var processRunner = new ParameterManifestGitProcessRunner();
+        var discovery = new GitPackDiscovery(
+            workspace.FileSystem,
+            processRunner,
+            new GitRefResolver(processRunner),
+            new GitSourceCache(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+        );
+        var source = CreateSource();
+
+        var first = await discovery.BrowseAsync(workspace.Path, source, 0);
+        var callsAfterFirstBrowse = processRunner.Calls.Count;
+        var second = await discovery.BrowseAsync(workspace.Path, source, 0);
+        var secondBrowseCalls = processRunner.Calls.Skip(callsAfterFirstBrowse).ToList();
+
+        await Assert.That(first.IsSuccess).IsTrue().Because(first.Error ?? string.Empty);
+        await Assert.That(second.IsSuccess).IsTrue().Because(second.Error ?? string.Empty);
+        await Assert
+            .That(second.RequireValue().Single().Manifest.Id)
+            .IsEqualTo(first.RequireValue().Single().Manifest.Id);
+        await Assert
+            .That(
+                secondBrowseCalls.Any(call =>
+                    call.Arguments.Contains("ls-tree", StringComparer.Ordinal)
+                    || call.Arguments.Contains("cat-file", StringComparer.Ordinal)
+                    || call.Arguments.Contains("fetch", StringComparer.Ordinal)
+                )
+            )
+            .IsFalse();
+        await Assert
+            .That(
+                processRunner.Calls.Count(call =>
+                    call.Arguments.Contains("cat-file", StringComparer.Ordinal)
+                )
+            )
+            .IsEqualTo(1);
+    }
+
+    [Test]
     public async Task RefResolver_WhenCachedDefaultBranchResolves_ReusesCachedBranch()
     {
         var processRunner = new FakeGitProcessRunner(

@@ -80,7 +80,8 @@ internal sealed class GitPackCatalogSourceProvider(GitPackDiscovery discovery)
             git,
             sourceOrder,
             provenance.ResolvedCommit,
-            resourceLimits
+            resourceLimits,
+            projectDirectory: projectDirectory
         );
     }
 
