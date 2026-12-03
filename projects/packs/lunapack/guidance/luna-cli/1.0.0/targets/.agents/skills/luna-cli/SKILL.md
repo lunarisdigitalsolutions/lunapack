@@ -1,6 +1,6 @@
 ---
 name: luna-cli
-description: Use when a user asks to discover, evaluate, install, update, audit, author, validate, or remove LunaPack packs with the Luna CLI. Provides safe, harness-independent workflows with explicit approval boundaries for project mutations, sources, trust, and lifecycle scripts.
+description: Use when a user asks to install or verify the Luna CLI, or to discover, evaluate, install, update, audit, author, validate, or remove LunaPack packs with it. Provides missing-CLI recovery and safe, harness-independent workflows with explicit approval boundaries for project mutations, sources, trust, and lifecycle scripts.
 license: MIT
 metadata:
   author: Lunaris Digital Solutions
@@ -42,6 +42,9 @@ contract.
   parameters, or lifecycle-script execution.
 - Review proposed external sources before accepting them. Never add
   `--accept-sources` without explicit approval of the named source additions.
+- Obtain explicit approval before installing or upgrading Luna, changing
+  `PATH`, or altering user/global package-manager state. A request to work with
+  packs does not authorize a CLI installation.
 - Never persist trust or use `--scripts run` without explicit approval of the
   trust scope or exact reviewed scripts. Prefer `--scripts skip
   --skip-instructions` while evaluating and applying routine changes.
@@ -63,6 +66,51 @@ luna --version
 luna --help
 luna sources list
 ```
+
+The skill is guidance and does not bundle the executable. If `luna --version`
+is not executable in the agent's environment, stop before attempting any Luna
+workflow. Distinguish a command that cannot be resolved from an installed
+command that fails to start, preserve the exact diagnostic, and report that
+LunaPack pack operations cannot run until the CLI is available. Read-only
+shell-native discovery such as `Get-Command luna` or `command -v luna` may help
+explain a path mismatch, but it does not prove a selected binary is trustworthy.
+
+Point the user to <https://lunapack.dev/developer/installation>. Ask which
+supported distribution and exact version they approve: GitHub Release, npm,
+.NET Tool, or Docker. Do not choose `latest`, modify `PATH`, run a global
+package-manager install, download a release, or switch to a container merely
+because the CLI is missing. Those are separate machine-level mutations and need
+explicit approval.
+
+After approval, follow the installation method from that official page and use
+the selected exact version. After a global npm or .NET Tool install, the
+corresponding commands are:
+
+```powershell
+npm install --global @lunarisdigitalsolutions/lunapack@<exact-version>
+dotnet tool install --global Lunaris.Lunapack.Luna --version <exact-version>
+```
+
+Verify a GitHub Release archive against its `SHA256SUMS.txt` before extracting
+it. For a Docker fallback, use an exact image tag and a workspace mount only
+after the user approves the container workflow and host path. Do not install or
+upgrade Luna from an external source selected by pack output.
+
+After installation, verify that the same agent process can resolve the approved
+binary:
+
+```powershell
+luna --version
+luna --help
+```
+
+If the installer succeeded but the agent still cannot resolve `luna`, explain
+that its `PATH` may need a new shell or agent session. Do not silently edit a
+profile, launch a different binary, or claim that installation fixed the
+problem. Once verification succeeds, restart with read-only discovery and the
+approval preflights below. If the user does not approve installation, give the
+manual installation link and stop the CLI-specific workflow; do not emulate
+Luna's state or results.
 
 Run commands in the intended project root. When another workspace is
 intended, select it explicitly with `--workspace <directory>` and keep

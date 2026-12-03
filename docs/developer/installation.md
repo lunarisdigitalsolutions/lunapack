@@ -8,8 +8,11 @@ Choose how you want to work with packs:
 
 The `luna-cli` skill guides an agent; it does not contain or install the `luna`
 executable. For a complete agent workflow, install Luna from one of the methods
-below and make sure `luna --version` works in the project environment. You can
-then let the agent run Luna instead of typing its commands yourself.
+below and make sure `luna --version` works in the project environment. If the
+agent cannot resolve Luna, the skill stops before pack operations, explains the
+missing executable, and offers an exact-version installation method only after
+separate approval. You can then let the agent run Luna instead of typing its
+commands yourself.
 
 ## Install the agent skill
 

@@ -10,6 +10,17 @@ The skill is guidance, not a second Luna executable. Install Luna first from
 environment where the agent runs. The agent can then execute Luna for you
 without requiring you to type the CLI commands manually.
 
+If the executable is missing, the skill stops before pack operations and tells
+you that only the guidance was installed. It offers a supported, exact-version
+CLI installation route from [Install LunaPack](installation.md), but installing
+or upgrading Luna, changing `PATH`, or altering global package state requires a
+separate approval. After installation, verify `luna --version` and `luna --help`
+in the agent's environment. If the installer changed your shell but the agent
+cannot resolve `luna`, restart the shell or agent session rather than allowing
+the skill to guess another binary or silently edit a profile. Without approval,
+the skill supplies the manual installation link and leaves the project
+unchanged.
+
 ## Prerequisites
 
 - For the Skills CLI route, install Node.js 22.20.0 or newer. `skills@1.9.0`
