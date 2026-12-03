@@ -148,11 +148,12 @@ materialize unrelated repository content into the consuming workspace.
 
 LunaPack SHALL cache Git link content by stable configured-source identity and
 resolved commit under the operating system's user cache location:
-`%LOCALAPPDATA%\LunaPack\cache\sources-v2` on Windows,
-`$XDG_CACHE_HOME/lunapack/sources-v2` or `~/.cache/lunapack/sources-v2` on Linux,
-and `~/Library/Caches/LunaPack/sources-v2` on macOS. Cache reuse SHALL require an
-exact source identity and commit match. Cache contents SHALL remain generated
-source material rather than project configuration or lock state.
+`%LOCALAPPDATA%\LunaPack\cache\sources\entries` on Windows,
+`$XDG_CACHE_HOME/lunapack/sources/entries` or
+`~/.cache/lunapack/sources/entries` on Linux, and
+`~/Library/Caches/LunaPack/sources/entries` on macOS. Cache reuse SHALL require
+an exact source identity and commit match. Cache contents SHALL remain
+generated source material rather than project configuration or lock state.
 
 #### Scenario: Reuse an immutable cached commit
 

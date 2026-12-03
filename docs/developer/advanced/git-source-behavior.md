@@ -66,13 +66,13 @@ operation snapshot before planning files or hooks.
 Discovery workspaces use:
 
 ```text
-<profile>/.lunapack/cache/tmp-v2/git/<guid>
+<profile>/.lunapack/cache/tmp/git/<guid>
 ```
 
 Pack, hook, and external-content operations use:
 
 ```text
-<profile>/.lunapack/cache/tmp-v2/ops/<guid>
+<profile>/.lunapack/cache/tmp/ops/<guid>
 ```
 
 Normal completion and handled failures remove these directories on a

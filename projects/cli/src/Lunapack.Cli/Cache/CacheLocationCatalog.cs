@@ -52,7 +52,7 @@ internal static class CacheLocationCatalog
 
         var context = new CacheLocationResolutionContext(
             fileSystem,
-            gitLinkCacheRoot,
+            LinkSourceCacheRoot.ResolveEntriesRoot(fileSystem, gitLinkCacheRoot),
             projectGitCacheRoot,
             legacyProjectGitCacheRoot,
             settingsDirectory,

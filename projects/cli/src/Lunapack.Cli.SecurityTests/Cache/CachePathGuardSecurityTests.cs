@@ -3,7 +3,10 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Lunapack.Cli.Cache;
+using Lunapack.Cli.Links;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Project;
+using Lunapack.Cli.Sources;
 using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.SecurityTests.Cache;
@@ -454,6 +457,90 @@ public sealed class CachePathGuardSecurityTests
 
     [Test]
     [SupportedOSPlatform("windows")]
+    public async Task Save_WhenLegacyGitLinkBaseHasForeignAcl_UsesPrivateEntriesRoot()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("Windows access control lists are required for this test.");
+        }
+
+        var temporaryRoot = CreateTemporaryRoot();
+        try
+        {
+            var scenario = CreateLegacyGitLinkScenario(temporaryRoot);
+            var baseSecurity = new DirectoryInfo(scenario.BaseRoot).GetAccessControl();
+            var legacySecurity = new FileInfo(scenario.LegacyMetadataPath).GetAccessControl();
+            var baseSddl = baseSecurity.GetSecurityDescriptorSddlForm(AccessControlSections.All);
+            var legacySddl = legacySecurity.GetSecurityDescriptorSddlForm(
+                AccessControlSections.All
+            );
+            await Assert
+                .That(
+                    UserSettingsPathSecurity.ValidateExisting(
+                        new FileSystem(),
+                        scenario.BaseRoot,
+                        directory: true
+                    )
+                )
+                .IsNotNull();
+
+            var save = scenario.Cache.SaveMetadata(scenario.Metadata);
+            var location = CacheLocationCatalog.ResolveGitLink(scenario.Cache.CacheRoot);
+            using var attempt = CacheEntryLease.TryAcquire(
+                new FileSystem(),
+                location,
+                scenario.EntryPath,
+                createIfMissing: true
+            );
+            using var identity = WindowsIdentity.GetCurrent();
+            var userSid =
+                identity.User
+                ?? throw new InvalidOperationException("The current Windows user has no SID.");
+
+            await Assert.That(save.IsSuccess).IsTrue();
+            await Assert.That(attempt.Status).IsEqualTo(CacheEntryLeaseStatus.Acquired);
+            await AssertPrivateWindowsDirectoryAsync(scenario.Cache.CacheRoot, userSid);
+            await AssertPrivateWindowsDirectoryAsync(scenario.EntryPath, userSid);
+            await AssertPrivateWindowsFileAsync(
+                Path.Combine(scenario.EntryPath, "metadata.json"),
+                userSid
+            );
+            await AssertPrivateWindowsFileAsync(
+                CacheEntryLease.GetBucketPath(new FileSystem(), location, scenario.EntryPath),
+                userSid
+            );
+            await Assert
+                .That(
+                    scenario.Cache.LoadMetadata(
+                        scenario.Metadata.Source,
+                        scenario.Metadata.ResolvedCommit
+                    )
+                )
+                .IsNotNull();
+            await Assert
+                .That(
+                    new DirectoryInfo(scenario.BaseRoot)
+                        .GetAccessControl()
+                        .GetSecurityDescriptorSddlForm(AccessControlSections.All)
+                )
+                .IsEqualTo(baseSddl);
+            await Assert
+                .That(
+                    new FileInfo(scenario.LegacyMetadataPath)
+                        .GetAccessControl()
+                        .GetSecurityDescriptorSddlForm(AccessControlSections.All)
+                )
+                .IsEqualTo(legacySddl);
+            await Assert.That(File.ReadAllText(scenario.LegacyMetadataPath)).IsEqualTo("legacy");
+        }
+        finally
+        {
+            DeleteTemporaryRoot(temporaryRoot);
+        }
+    }
+
+    [Test]
+    [SupportedOSPlatform("windows")]
     public async Task ValidateExisting_WhenDirectoryInheritsForeignAcl_RejectsPath()
     {
         if (!OperatingSystem.IsWindows())
@@ -748,6 +835,70 @@ public sealed class CachePathGuardSecurityTests
     }
 
     [SupportedOSPlatform("windows")]
+    private static GitLinkLegacyScenario CreateLegacyGitLinkScenario(string temporaryRoot)
+    {
+        const string commit = "0123456789abcdef0123456789abcdef01234567";
+        var baseRoot = Path.Combine(temporaryRoot, "LunaPack", "cache", "sources");
+        Directory.CreateDirectory(baseRoot);
+        var baseSecurity = new DirectoryInfo(baseRoot).GetAccessControl();
+        baseSecurity.AddAccessRule(
+            new FileSystemAccessRule(
+                new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow
+            )
+        );
+        new DirectoryInfo(baseRoot).SetAccessControl(baseSecurity);
+
+        var source = new ProjectConfiguration.GitSource
+        {
+            Name = "awesome-copilot",
+            Ref = "main",
+            Url = "https://example.test/awesome-copilot.git",
+        };
+        var identity = ConfiguredSourceIdentity.Create(source);
+        var cache = new GitLinkCache(new FileSystem(), baseRoot);
+        var entryPath = cache.GetCommitDirectory(identity, commit);
+        var sourceKey =
+            Path.GetFileName(Path.GetDirectoryName(entryPath))
+            ?? throw new InvalidOperationException("The Git link entry has no source key.");
+        var legacyMetadataPath = Path.Combine(baseRoot, sourceKey, commit, "metadata.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyMetadataPath)!);
+        File.WriteAllText(legacyMetadataPath, "legacy");
+        return new(
+            baseRoot,
+            legacyMetadataPath,
+            cache,
+            entryPath,
+            new GitLinkCacheMetadata
+            {
+                ResolvedCommit = commit,
+                Source = identity,
+                Tree = [],
+            }
+        );
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task AssertPrivateWindowsDirectoryAsync(
+        string path,
+        SecurityIdentifier userSid
+    )
+    {
+        var error = UserSettingsPathSecurity.ValidateExisting(
+            new FileSystem(),
+            path,
+            directory: true
+        );
+        var security = new DirectoryInfo(path).GetAccessControl();
+        await Assert.That(error).IsNull();
+        await Assert.That(security.AreAccessRulesProtected).IsTrue();
+        await Assert.That(security.GetOwner(typeof(SecurityIdentifier))).IsEqualTo(userSid);
+    }
+
+    [SupportedOSPlatform("windows")]
     private static async Task AssertPrivateWindowsFileAsync(string path, SecurityIdentifier userSid)
     {
         var security = new FileInfo(path).GetAccessControl();
@@ -828,6 +979,15 @@ public sealed class CachePathGuardSecurityTests
             userSid
         );
     }
+
+    [SupportedOSPlatform("windows")]
+    private sealed record GitLinkLegacyScenario(
+        string BaseRoot,
+        string LegacyMetadataPath,
+        GitLinkCache Cache,
+        string EntryPath,
+        GitLinkCacheMetadata Metadata
+    );
 
     [SupportedOSPlatform("windows")]
     private sealed record WindowsLeaseScenario(

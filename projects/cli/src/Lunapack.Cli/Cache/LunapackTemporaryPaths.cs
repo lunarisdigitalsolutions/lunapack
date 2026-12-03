@@ -5,7 +5,7 @@ namespace Lunapack.Cli.Cache;
 
 internal static class LunapackTemporaryPaths
 {
-    private const string TemporaryGeneration = "tmp-v2";
+    private const string TemporaryGeneration = "tmp";
 
     public static string GetSecurityRoot(IFileSystem fileSystem) =>
         GetSecurityRoot(fileSystem, new UserSettingsStore(fileSystem).SettingsDirectory);

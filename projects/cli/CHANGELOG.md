@@ -5,14 +5,21 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 ## Unreleased
 
+### Breaking Changes
+
+- Temporary workspaces now live under `<profile>/.lunapack/cache/tmp` instead of
+  shared system temporary-cache paths. Git-link cache content now lives below a
+  private `entries` directory under the platform `sources` cache. Luna recreates
+  generated content as needed; integrations that depend on the previous
+  locations must use the new paths.
+
 ### Fixed
 
 - Luna now safely hardens newly inherited Windows ACLs while preparing Git
   source caches and leases, so `luna discover` no longer rejects otherwise
-  private cache directories during concurrent cache creation. Temporary
-  workspaces now live under the private user profile, and Git-link content uses
-  the versioned `sources-v2` cache, so coordination does not trust shared or
-  legacy cache roots.
+  private cache directories during concurrent cache creation. Git-link content
+  uses a hardened `sources/entries` cache, and coordination does not trust
+  shared ancestors.
 - Luna now formats OCI source identities in trust confirmations and trust
   listings without rejecting or failing the command.
 

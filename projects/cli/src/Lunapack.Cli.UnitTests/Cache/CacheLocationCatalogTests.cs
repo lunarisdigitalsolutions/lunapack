@@ -32,6 +32,10 @@ public sealed class CacheLocationCatalogTests
             userProfile,
             null
         );
+        var gitLinkEntriesRoot = LinkSourceCacheRoot.ResolveEntriesRoot(
+            fileSystem,
+            gitLinkCacheRoot
+        );
         var projectGitCacheRoot = fileSystem.Path.Combine(
             userProfile,
             ".lunapack",
@@ -57,7 +61,7 @@ public sealed class CacheLocationCatalogTests
         await Assert.That(locations.Count).IsEqualTo(7);
         await Assert
             .That(GetRoot(locations, CacheLocationKind.GitLinkContent))
-            .IsEqualTo(gitLinkCacheRoot);
+            .IsEqualTo(gitLinkEntriesRoot);
         await Assert
             .That(GetRoot(locations, CacheLocationKind.ProjectGitMetadata))
             .IsEqualTo(projectGitCacheRoot);

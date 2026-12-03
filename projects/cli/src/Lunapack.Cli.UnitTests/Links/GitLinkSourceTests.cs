@@ -16,9 +16,9 @@ public sealed class GitLinkSourceTests
     private const string AgentBlobId = "9f2f8e0b0e4b8d1f5f2b1a0c3d4e5f60718293a4";
 
     [Test]
-    [Arguments("Windows", null, new[] { "LunaPack", "cache", "sources-v2" })]
-    [Arguments("MacOs", null, new[] { "Library", "Caches", "LunaPack", "sources-v2" })]
-    [Arguments("Linux", null, new[] { ".cache", "lunapack", "sources-v2" })]
+    [Arguments("Windows", null, new[] { "LunaPack", "cache", "sources" })]
+    [Arguments("MacOs", null, new[] { "Library", "Caches", "LunaPack", "sources" })]
+    [Arguments("Linux", null, new[] { ".cache", "lunapack", "sources" })]
     public async Task Resolve_WhenPlatformIsKnown_UsesUserCacheLayout(
         string platformName,
         string? xdgCacheHome,
@@ -52,7 +52,47 @@ public sealed class GitLinkSourceTests
             "/cache"
         );
 
-        await Assert.That(cacheRoot).IsEqualTo(Path.Combine("/cache", "lunapack", "sources-v2"));
+        await Assert.That(cacheRoot).IsEqualTo(Path.Combine("/cache", "lunapack", "sources"));
+    }
+
+    [Test]
+    public async Task SaveMetadata_WhenLegacyTopLevelEntryExists_UsesPrivateEntriesRoot()
+    {
+        var fileSystem = new MockFileSystem();
+        var cache = new GitLinkCache(fileSystem, "/cache/sources");
+        var identity = ConfiguredSourceIdentity.Create(CreateSource());
+        var currentCommitDirectory = cache.GetCommitDirectory(identity, Commit);
+        var sourceKey = fileSystem.Path.GetFileName(
+            fileSystem.Path.GetDirectoryName(currentCommitDirectory).RequireNotNull()
+        );
+        var legacyMetadata = fileSystem.Path.Combine(
+            "/cache/sources",
+            sourceKey,
+            Commit,
+            "metadata.json"
+        );
+        fileSystem.Directory.CreateDirectory(
+            fileSystem.Path.GetDirectoryName(legacyMetadata).RequireNotNull()
+        );
+        fileSystem.File.WriteAllText(legacyMetadata, "legacy");
+
+        var save = cache.SaveMetadata(
+            new GitLinkCacheMetadata
+            {
+                ResolvedCommit = Commit,
+                Source = identity,
+                Tree = [new GitLinkCacheEntry { BlobId = AgentBlobId, Path = "agents/a.md" }],
+            }
+        );
+
+        await Assert.That(save.IsSuccess).IsTrue();
+        await Assert
+            .That(cache.CacheRoot)
+            .IsEqualTo(fileSystem.Path.Combine("/cache/sources", "entries"));
+        await Assert
+            .That(cache.LoadMetadata(identity, Commit)?.Tree.Single().Path)
+            .IsEqualTo("agents/a.md");
+        await Assert.That(fileSystem.File.ReadAllText(legacyMetadata)).IsEqualTo("legacy");
     }
 
     [Test]
