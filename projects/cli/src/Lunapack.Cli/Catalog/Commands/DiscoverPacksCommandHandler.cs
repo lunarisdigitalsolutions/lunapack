@@ -133,8 +133,21 @@ internal sealed class DiscoverPacksCommandHandler(
             return 0;
         }
 
+        var hiddenPacksHint = filterComposites
+            ? CompositeFilterHint.Format(
+                CompositeFilterHint.SelectHiddenPacks(catalogPacks, allowDraft),
+                effectivePreferences.DiscoverOnlyComposites,
+                "discover.only-composites"
+            )
+            : null;
+        return RenderPacks(packs, hiddenPacksHint, startedAt);
+    }
+
+    private int RenderPacks(List<CatalogPack> packs, string? hiddenPacksHint, long startedAt)
+    {
         if (packs.Count == 0)
         {
+            WriteHint(hiddenPacksHint);
             return console.Fail("No packs were found in configured sources.");
         }
 
@@ -159,8 +172,17 @@ internal sealed class DiscoverPacksCommandHandler(
         console.Info(
             $"Found {packs.Count} packs ({CliDuration.Format(Stopwatch.GetElapsedTime(startedAt))})."
         );
+        WriteHint(hiddenPacksHint);
         nextStepRenderer.Render(nextStepAdvisor.Recommend(NextStepContext.PacksDiscovered));
         return 0;
+    }
+
+    private void WriteHint(string? hint)
+    {
+        if (hint is not null)
+        {
+            console.Info(hint);
+        }
     }
 
     private int Fail(string? message, TextWriter? jsonOutput)

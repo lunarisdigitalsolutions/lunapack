@@ -636,9 +636,11 @@ up to that many distinct eligible releases for each pack. Both commands show
 the latest release by default, use separate Pack and Version columns, and order
 requested releases by descending Semantic Version. The count must be from one
 through 10. Both raw and composite packs appear unless `--only-composites` or
-the corresponding preference enables composite-only filtering. Releases with
-`directInstallable: false` never appear, even with `--allow-draft`; draft packs
-remain hidden unless `--allow-draft` is passed. Dependency-only releases remain
+the corresponding preference enables composite-only filtering. When that filter
+hides raw packs, text output ends with a hint that counts the hidden packs and
+names the flag or preference that hid them; JSON output omits the hint.
+Releases with `directInstallable: false` never appear, even with
+`--allow-draft`; draft packs remain hidden unless `--allow-draft` is passed. Dependency-only releases remain
 available to composite resolution, validation, and inspection. See the
 [pack manifest reference](../packs/reference/manifest.md) for
 `directInstallable`.

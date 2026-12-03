@@ -130,12 +130,9 @@ internal sealed class SearchPacksCommandHandler(
         }
 
         var normalizedSearchTerm = searchTerm.Trim();
+        var filterComposites = onlyComposites || effectivePreferences.SearchOnlyComposites;
         var packs = PackCatalog.Search(
-            SelectSearchablePacks(
-                catalogPacks,
-                allowDraft,
-                onlyComposites || effectivePreferences.SearchOnlyComposites
-            ),
+            SelectSearchablePacks(catalogPacks, allowDraft, filterComposites),
             normalizedSearchTerm
         );
         var linkSummaries = await linkInspectionService.ListAsync(projectDirectory);
@@ -155,13 +152,47 @@ internal sealed class SearchPacksCommandHandler(
             return 0;
         }
 
+        var hiddenPacksHint = filterComposites
+            ? FormatHiddenPacksHint(
+                catalogPacks,
+                allowDraft,
+                normalizedSearchTerm,
+                effectivePreferences.SearchOnlyComposites
+            )
+            : null;
         if (packs.Count == 0 && matchingLinks.Count == 0)
         {
+            WriteHint(hiddenPacksHint);
             return console.Fail($"No packs or links were found for '{normalizedSearchTerm}'.");
         }
 
         RenderResults(releases, matchingLinks, startedAt);
+        WriteHint(hiddenPacksHint);
+        nextStepRenderer.Render(nextStepAdvisor.Recommend(NextStepContext.PacksSearched));
         return 0;
+    }
+
+    private static string? FormatHiddenPacksHint(
+        IReadOnlyList<CatalogPack> catalogPacks,
+        bool allowDraft,
+        string searchTerm,
+        bool enabledByPreference
+    ) =>
+        CompositeFilterHint.Format(
+            PackCatalog.Search(
+                CompositeFilterHint.SelectHiddenPacks(catalogPacks, allowDraft),
+                searchTerm
+            ),
+            enabledByPreference,
+            "search.only-composites"
+        );
+
+    private void WriteHint(string? hint)
+    {
+        if (hint is not null)
+        {
+            console.Info(hint);
+        }
     }
 
     private static List<CatalogPack> SelectSearchablePacks(
@@ -194,7 +225,6 @@ internal sealed class SearchPacksCommandHandler(
         console.Info(
             $"Found {releases.Count} matching packs and {matchingLinks.Count} matching links ({CliDuration.Format(Stopwatch.GetElapsedTime(startedAt))})."
         );
-        nextStepRenderer.Render(nextStepAdvisor.Recommend(NextStepContext.PacksSearched));
     }
 
     private int Fail(string? message, TextWriter? jsonOutput)

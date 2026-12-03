@@ -12,6 +12,9 @@ Update this section before creating a release tag.
 - `luna discover` and `luna search` accept `--format json` and emit the
   versioned machine-readable envelope used by `audit`, `outdated`, and
   `validate`.
+- `luna discover` and `luna search` print a hint in text output when
+  composite-only filtering hides raw packs, naming the flag or preference to
+  change.
 
 ### Fixed
 
