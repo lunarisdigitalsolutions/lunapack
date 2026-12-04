@@ -386,6 +386,141 @@ public sealed class CliApplicationJsonOutputTests
             .IsEqualTo(JsonValueKind.Null);
     }
 
+    [Test]
+    public async Task Scenario_DiscoverJson_WritesAvailablePacksToOutput()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await AddLocalPackAsync(workspace, createSourceFile: true);
+        var existingOutput = ansiConsole.Output;
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["discover", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsZero();
+        await Assert.That(ansiConsole.Output).IsEqualTo(existingOutput);
+        using var document = JsonDocument.Parse(output.ToString());
+        await Assert
+            .That(document.RootElement.GetProperty("command").GetString())
+            .IsEqualTo("discover");
+        var packs = document.RootElement.GetProperty("result").GetProperty("packs");
+        await Assert.That(packs.GetArrayLength()).IsEqualTo(1);
+        var pack = packs[0];
+        await Assert.That(pack.GetProperty("id").GetString()).IsEqualTo("example");
+        await Assert.That(pack.GetProperty("version").GetString()).IsEqualTo("1.0.0");
+        await Assert.That(pack.GetProperty("sourceName").GetString()).IsEqualTo("local");
+        await Assert.That(pack.GetProperty("composite").GetBoolean()).IsFalse();
+        await Assert.That(pack.GetProperty("description").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(output.ToString()).DoesNotContain("Next step");
+    }
+
+    [Test]
+    public async Task Scenario_DiscoverJsonWithoutWorkspace_WritesNullResult()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["discover", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsNotZero();
+        await Assert.That(ansiConsole.Output).IsEmpty();
+        await Assert.That(error.ToString()).Contains("No LunaPack workspace found.");
+        using var document = JsonDocument.Parse(output.ToString());
+        await Assert
+            .That(document.RootElement.GetProperty("command").GetString())
+            .IsEqualTo("discover");
+        await Assert
+            .That(document.RootElement.GetProperty("result").ValueKind)
+            .IsEqualTo(JsonValueKind.Null);
+    }
+
+    [Test]
+    public async Task Scenario_SearchJson_WritesMatchingPacksAndLinks()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await AddLocalPackAsync(workspace, createSourceFile: true);
+        var existingOutput = ansiConsole.Output;
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["search", " exam ", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsZero();
+        await Assert.That(ansiConsole.Output).IsEqualTo(existingOutput);
+        using var document = JsonDocument.Parse(output.ToString());
+        await Assert
+            .That(document.RootElement.GetProperty("command").GetString())
+            .IsEqualTo("search");
+        var result = document.RootElement.GetProperty("result");
+        await Assert.That(result.GetProperty("term").GetString()).IsEqualTo("exam");
+        await Assert.That(result.GetProperty("packs").GetArrayLength()).IsEqualTo(1);
+        await Assert
+            .That(result.GetProperty("packs")[0].GetProperty("id").GetString())
+            .IsEqualTo("example");
+        await Assert.That(result.GetProperty("links").GetArrayLength()).IsZero();
+    }
+
+    [Test]
+    public async Task Scenario_SearchJsonWithoutMatches_WritesEmptyResult()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await AddLocalPackAsync(workspace, createSourceFile: true);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["search", "missing", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsZero();
+        using var document = JsonDocument.Parse(output.ToString());
+        var result = document.RootElement.GetProperty("result");
+        await Assert.That(result.GetProperty("packs").GetArrayLength()).IsZero();
+        await Assert.That(result.GetProperty("links").GetArrayLength()).IsZero();
+    }
+
+    [Test]
+    public async Task Scenario_SearchJsonWithUnsupportedFormat_FailsWithoutJson()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["search", "example", "--format", "yaml"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsNotZero();
+        await Assert.That(error.ToString()).Contains("Unsupported output format 'yaml'");
+    }
+
     private static async Task AddLocalPackAsync(TestWorkspace workspace, bool createSourceFile)
     {
         var packDirectory = Path.Combine(workspace.Path, "source", "example");

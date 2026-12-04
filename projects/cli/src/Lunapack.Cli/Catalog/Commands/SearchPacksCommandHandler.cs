@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Diagnostics;
 using Lunapack.Cli.Application;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Links;
@@ -42,29 +43,40 @@ internal sealed class SearchPacksCommandHandler(
         {
             Description = "Show only composite packs.",
         };
+        var formatOption = CliOutputFormatOption.Create();
         var command = new Command("search", "Search available packs.")
         {
             searchTermArgument,
             versionCountOption,
             allowDraftOption,
             onlyCompositesOption,
+            formatOption,
         };
         command.SetAction(async parseResult =>
         {
+            if (!CliOutputFormatOption.TryParse(parseResult.GetValue(formatOption), out var format))
+            {
+                return console.Fail(
+                    CliOutputFormatOption.FormatUnsupportedMessage(
+                        parseResult.GetValue(formatOption)
+                    )
+                );
+            }
+
             var searchTerm = parseResult.GetValue(searchTermArgument);
             var versionCount = parseResult.GetValue(versionCountOption) ?? DefaultVersionCount;
-            return searchTerm is null
-                ? console.Fail("Search term must not be empty.")
-                : await SearchAsync(
-                    workspaceDirectoryResolver.Resolve(
-                        projectDirectory,
-                        parseResult.GetValue(workspaceOption)
-                    ),
-                    searchTerm,
-                    versionCount,
-                    parseResult.GetValue(allowDraftOption),
-                    parseResult.GetValue(onlyCompositesOption)
-                );
+            return await SearchAsync(
+                workspaceDirectoryResolver.Resolve(
+                    projectDirectory,
+                    parseResult.GetValue(workspaceOption)
+                ),
+                searchTerm ?? string.Empty,
+                versionCount,
+                parseResult.GetValue(allowDraftOption),
+                parseResult.GetValue(onlyCompositesOption),
+                format,
+                parseResult.InvocationConfiguration.Output
+            );
         });
 
         return command;
@@ -75,24 +87,29 @@ internal sealed class SearchPacksCommandHandler(
         string searchTerm,
         int versionCount,
         bool allowDraft = false,
-        bool onlyComposites = false
+        bool onlyComposites = false,
+        CliOutputFormat format = CliOutputFormat.Text,
+        TextWriter? output = null
     )
     {
+        var jsonOutput = format == CliOutputFormat.Json ? output ?? Console.Out : null;
         if (string.IsNullOrWhiteSpace(searchTerm))
         {
-            return console.Fail("Search term must not be empty.");
+            return Fail("Search term must not be empty.", jsonOutput);
         }
 
         if (versionCount is < 1 or > PackCatalog.MaximumVersionCount)
         {
-            return console.Fail(
-                $"The version limit must be between 1 and {PackCatalog.MaximumVersionCount}."
+            return Fail(
+                $"The version limit must be between 1 and {PackCatalog.MaximumVersionCount}.",
+                jsonOutput
             );
         }
 
         var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(projectDirectory);
         if (prerequisiteFailure is not null)
         {
+            WriteJsonFailure(jsonOutput);
             return prerequisiteFailure.Value;
         }
 
@@ -103,40 +120,98 @@ internal sealed class SearchPacksCommandHandler(
         );
         if (catalog.Value is not { } catalogPacks)
         {
-            return console.Fail(catalog.Error);
+            return Fail(catalog.Error, jsonOutput);
         }
 
         var preferences = await preferenceService.ResolveAsync(projectDirectory);
         if (preferences.Value is not { } effectivePreferences)
         {
-            return console.Fail(preferences.Error);
+            return Fail(preferences.Error, jsonOutput);
         }
 
-        var filterComposites = onlyComposites || effectivePreferences.SearchOnlyComposites;
         var normalizedSearchTerm = searchTerm.Trim();
-        IEnumerable<CatalogPack> searchablePacks = CatalogPackFilter.ForBrowsing(
-            catalogPacks,
-            filterComposites
+        var filterComposites = onlyComposites || effectivePreferences.SearchOnlyComposites;
+        var packs = PackCatalog.Search(
+            SelectSearchablePacks(catalogPacks, allowDraft, filterComposites),
+            normalizedSearchTerm
         );
-        if (!allowDraft)
-        {
-            searchablePacks = searchablePacks.Where(pack => !pack.Manifest.Draft);
-        }
-
-        var packs = PackCatalog.Search([.. searchablePacks], normalizedSearchTerm);
         var linkSummaries = await linkInspectionService.ListAsync(projectDirectory);
         if (linkSummaries.Value is not { } links)
         {
-            return console.Fail(linkSummaries.Error);
+            return Fail(linkSummaries.Error, jsonOutput);
         }
 
         var matchingLinks = SearchLinks(links, normalizedSearchTerm);
+        var releases = PackCatalog.GetRecentReleases(packs, versionCount);
+        if (jsonOutput is not null)
+        {
+            CliJsonWriter.WriteSearch(
+                jsonOutput,
+                CatalogJsonMapper.MapSearch(normalizedSearchTerm, releases, matchingLinks)
+            );
+            return 0;
+        }
+
+        var hiddenPacksHint = filterComposites
+            ? FormatHiddenPacksHint(
+                catalogPacks,
+                allowDraft,
+                normalizedSearchTerm,
+                effectivePreferences.SearchOnlyComposites
+            )
+            : null;
         if (packs.Count == 0 && matchingLinks.Count == 0)
         {
+            WriteHint(hiddenPacksHint);
             return console.Fail($"No packs or links were found for '{normalizedSearchTerm}'.");
         }
 
-        var releases = PackCatalog.GetRecentReleases(packs, versionCount);
+        RenderResults(releases, matchingLinks, startedAt);
+        WriteHint(hiddenPacksHint);
+        nextStepRenderer.Render(nextStepAdvisor.Recommend(NextStepContext.PacksSearched));
+        return 0;
+    }
+
+    private static string? FormatHiddenPacksHint(
+        IReadOnlyList<CatalogPack> catalogPacks,
+        bool allowDraft,
+        string searchTerm,
+        bool enabledByPreference
+    ) =>
+        CompositeFilterHint.Format(
+            PackCatalog.Search(
+                CompositeFilterHint.SelectHiddenPacks(catalogPacks, allowDraft),
+                searchTerm
+            ),
+            enabledByPreference,
+            "search.only-composites"
+        );
+
+    private void WriteHint(string? hint)
+    {
+        if (hint is not null)
+        {
+            console.Info(hint);
+        }
+    }
+
+    private static List<CatalogPack> SelectSearchablePacks(
+        IReadOnlyList<CatalogPack> catalogPacks,
+        bool allowDraft,
+        bool onlyComposites
+    ) =>
+        [
+            .. CatalogPackFilter
+                .ForBrowsing(catalogPacks, onlyComposites)
+                .Where(pack => allowDraft || !pack.Manifest.Draft),
+        ];
+
+    private void RenderResults(
+        IReadOnlyList<CatalogPack> releases,
+        IReadOnlyList<LinkSummary> matchingLinks,
+        long startedAt
+    )
+    {
         if (releases.Count > 0)
         {
             console.Render(CreatePackTable(releases));
@@ -150,8 +225,21 @@ internal sealed class SearchPacksCommandHandler(
         console.Info(
             $"Found {releases.Count} matching packs and {matchingLinks.Count} matching links ({CliDuration.Format(Stopwatch.GetElapsedTime(startedAt))})."
         );
-        nextStepRenderer.Render(nextStepAdvisor.Recommend(NextStepContext.PacksSearched));
-        return 0;
+    }
+
+    private int Fail(string? message, TextWriter? jsonOutput)
+    {
+        var exitCode = console.Fail(message);
+        WriteJsonFailure(jsonOutput);
+        return exitCode;
+    }
+
+    private static void WriteJsonFailure(TextWriter? jsonOutput)
+    {
+        if (jsonOutput is not null)
+        {
+            CliJsonWriter.WriteSearch(jsonOutput, null);
+        }
     }
 
     private static Table CreatePackTable(IReadOnlyList<CatalogPack> packs)

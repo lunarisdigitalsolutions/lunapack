@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
@@ -12,7 +13,8 @@ internal sealed class OciPackReleaseLoader(
     IFileSystem fileSystem,
     IOciRegistryClient registryClient,
     OciSourceCredentialCoordinator credentialCoordinator,
-    PackManifestStore packManifestStore
+    PackManifestStore packManifestStore,
+    PackContentCache packContentCache
 )
 {
     public async Task<ManifestOperationResult<OciPackRelease?>> FetchAsync(
@@ -202,6 +204,84 @@ internal sealed class OciPackReleaseLoader(
         CancellationToken cancellationToken
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        fileSystem.Directory.CreateDirectory(workspace);
+        var cacheIdentity = CreateCacheIdentity(
+            context,
+            repository,
+            repositoryPackId,
+            tag,
+            artifact
+        );
+        var restored = packContentCache.Restore(
+            cacheIdentity,
+            workspace,
+            resourceLimits,
+            cancellationToken
+        );
+        if (!restored.IsSuccess)
+        {
+            return Failure<OciPackRelease?>(restored.Error!);
+        }
+
+        if (restored.Value is { } restoredPackDirectory)
+        {
+            var hit = await ValidateRestoredReleaseAsync(
+                restoredPackDirectory,
+                source,
+                repositoryPackId,
+                tag,
+                artifact,
+                context,
+                repository,
+                resourceLimits,
+                cancellationToken
+            );
+            if (hit.IsSuccess)
+            {
+                return hit;
+            }
+
+            var invalidation = packContentCache.Invalidate(
+                cacheIdentity,
+                resourceLimits,
+                cancellationToken
+            );
+            if (!invalidation.IsSuccess)
+            {
+                return Failure<OciPackRelease?>(invalidation.Error!);
+            }
+        }
+
+        return await MaterializeCacheMissAsync(
+            projectDirectory,
+            source,
+            repository,
+            repositoryPackId,
+            tag,
+            workspace,
+            context,
+            artifact,
+            cacheIdentity,
+            resourceLimits,
+            cancellationToken
+        );
+    }
+
+    private async Task<ManifestOperationResult<OciPackRelease?>> MaterializeCacheMissAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        string repository,
+        string repositoryPackId,
+        string tag,
+        string workspace,
+        ReleaseContext context,
+        RemoteOciArtifact artifact,
+        PackContentCacheIdentity cacheIdentity,
+        ResourceLimits resourceLimits,
+        CancellationToken cancellationToken
+    )
+    {
         var configResult = await FetchConfigAsync(
             projectDirectory,
             source,
@@ -260,7 +340,122 @@ internal sealed class OciPackReleaseLoader(
             );
         }
 
-        return ManifestOperationResult<OciPackRelease?>.Success(
+        var published = packContentCache.PublishReplacing(
+            cacheIdentity,
+            packDirectory,
+            resourceLimits,
+            cancellationToken
+        );
+        if (!published.IsSuccess)
+        {
+            return Failure<OciPackRelease?>(published.Error!);
+        }
+
+        return CreateReleaseResult(
+            manifest,
+            version,
+            packDirectory,
+            artifact,
+            context,
+            repository,
+            tag
+        );
+    }
+
+    private static PackContentCacheIdentity CreateCacheIdentity(
+        ReleaseContext context,
+        string repository,
+        string packId,
+        string tag,
+        RemoteOciArtifact artifact
+    ) =>
+        new(
+            PackContentCacheProvider.Oci,
+            $"{context.RegistryUrl}/{repository}",
+            artifact.Manifest.Descriptor.Digest,
+            packId,
+            OciManifestDigest: artifact.Manifest.Descriptor.Digest,
+            OciMetadataDigest: artifact.Metadata.Config.Digest,
+            OciContentLayerDigest: artifact.Metadata.Content.Digest
+        );
+
+    private async Task<ManifestOperationResult<OciPackRelease?>> ValidateRestoredReleaseAsync(
+        string packDirectory,
+        ProjectConfiguration.OciSource source,
+        string repositoryPackId,
+        string tag,
+        RemoteOciArtifact artifact,
+        ReleaseContext context,
+        string repository,
+        ResourceLimits resourceLimits,
+        CancellationToken cancellationToken
+    )
+    {
+        var loaded = await packManifestStore.LoadAsync(
+            packDirectory,
+            resourceLimits.PackManifestBytes
+        );
+        if (loaded.Value is not { } manifest)
+        {
+            return Failure<OciPackRelease?>(
+                loaded.Error ?? "The cached OCI pack manifest is invalid.",
+                loaded.ErrorKind
+            );
+        }
+
+        var expectedTag = OciRepositoryTagMapper.CreateTag(manifest.Version);
+        if (
+            !string.Equals(manifest.Id, repositoryPackId, StringComparison.Ordinal)
+            || expectedTag.Value is not { } mappedTag
+            || !string.Equals(mappedTag, tag, StringComparison.Ordinal)
+            || !NuGetVersion.TryParse(manifest.Version, out var version)
+        )
+        {
+            return Failure<OciPackRelease?>(
+                $"OCI source '{source.Name}' returned an inconsistent cached pack identity."
+            );
+        }
+
+        var files = new List<string>();
+        foreach (
+            var path in fileSystem.Directory.EnumerateFiles(
+                packDirectory,
+                "*",
+                SearchOption.AllDirectories
+            )
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            files.Add(fileSystem.Path.GetRelativePath(packDirectory, path).Replace('\\', '/'));
+        }
+
+        var issues = await PackManifestValidator.ValidateAsync(manifest, files);
+        if (issues.Count != 0)
+        {
+            return Failure<OciPackRelease?>(string.Join(" ", issues));
+        }
+
+        return CreateReleaseResult(
+            manifest,
+            version,
+            packDirectory,
+            artifact,
+            context,
+            repository,
+            tag
+        );
+    }
+
+    private ManifestOperationResult<OciPackRelease?> CreateReleaseResult(
+        PackManifest manifest,
+        NuGetVersion version,
+        string packDirectory,
+        RemoteOciArtifact artifact,
+        ReleaseContext context,
+        string repository,
+        string tag
+    ) =>
+        ManifestOperationResult<OciPackRelease?>.Success(
             new OciPackRelease(
                 manifest,
                 version,
@@ -281,7 +476,6 @@ internal sealed class OciPackReleaseLoader(
                     .Length
             )
         );
-    }
 
     private async Task<ManifestOperationResult<PackManifest>> FetchAndValidatePackAsync(
         string projectDirectory,

@@ -120,15 +120,26 @@ represented as appropriate OCI annotations.
 
 ### Requirement: Verify content before trusting extraction
 
-Luna SHALL validate OCI descriptor sizes and digests for metadata and ZIP
-content before trusting them. Missing content, corrupt ZIPs, invalid manifests,
-and digest mismatches SHALL produce actionable source-specific failures and
-SHALL NOT mutate managed files, configuration, or lock state.
+Luna SHALL verify OCI metadata and content descriptor sizes and digests before
+use. Missing or corrupt blobs, invalid manifests or ZIPs, and digest mismatches
+SHALL fail with source-specific diagnostics before managed-state mutation or
+cache publication. Persistent hits SHALL additionally verify immutable identity,
+recorded manifest, layer descriptor, file inventory, and hashes before isolated
+restoration.
 
 #### Scenario: Reject a substituted blob
 
-- **WHEN** the registry returns ZIP bytes whose digest differs from the descriptor
-- **THEN** Luna rejects the blob before extraction or lifecycle application
+- **WHEN** the registry returns ZIP bytes whose digest differs from the
+  descriptor
+- **THEN** Luna rejects the blob before extraction and does not publish a cache
+  entry
+
+#### Scenario: Reject a substituted cached entry
+
+- **WHEN** material under an OCI digest cache entry no longer matches its
+  integrity manifest
+- **THEN** Luna rejects that entry and does not restore or apply the altered
+  content
 
 ### Requirement: Confine and bound ZIP extraction
 
@@ -149,22 +160,32 @@ entry-count, download, per-entry, and total expansion limits.
   archive exceeds an extraction limit
 - **THEN** Luna reports unsafe ZIP content and removes temporary extracted files
 
-### Requirement: Query current state without a persistent OCI cache
+### Requirement: Resolve current OCI state before immutable cache reuse
 
-Commands needing current OCI state SHALL query the registry directly.
-Downloaded artifacts, extracted directories, and publish archives SHALL be
-temporary and cleaned on success, failure, and cancellation. Project files
-and digest provenance in normal lock state SHALL not be treated as an OCI cache.
+Online LunaPack commands SHALL resolve current OCI tags and descriptors before
+selecting immutable pack-content. Verified downloaded material MAY be cached
+only after descriptor and pack validation. Temporary workspaces SHALL be cleaned
+on every outcome, and cache reuse SHALL NOT hide newly published or moved tags.
 
 #### Scenario: Observe a newly published version
 
 - **WHEN** a release is published between two online discovery or update checks
-- **THEN** the second check queries current registry state rather than stale cache
+- **THEN** the second check queries current registry state and resolves current
+  descriptors rather than reusing stale catalog or tag metadata
+
+#### Scenario: Reuse an immutable OCI digest
+
+- **WHEN** a tag resolves to the same manifest digest whose verified content is
+  present in the pack-content cache
+- **THEN** Luna may restore the selected pack from that digest entry without
+  downloading the content layer again
 
 #### Scenario: Clean up cancelled retrieval
 
-- **WHEN** a pull is cancelled during download, validation, or extraction
-- **THEN** Luna cleans temporary resources and preserves project state
+- **WHEN** a pull is cancelled during download, validation, extraction, or cache
+  publication
+- **THEN** Luna cleans temporary resources, leaves no partial cache hit, and
+  preserves project state
 
 ### Requirement: Report OCI access and artifact errors precisely
 
@@ -178,3 +199,18 @@ and unsafe ZIP content. Diagnostics SHALL not contain credentials.
 - **WHEN** an authenticated request is forbidden
 - **THEN** Luna reports insufficient permission rather than claiming the pack
   does not exist or repeatedly prompting for the same credentials
+
+### Requirement: Keep OCI cache identity digest-addressed
+
+OCI pack-content cache identity SHALL use normalized registry/repository
+identity, resolved manifest digest, selected pack root, and cache format
+version. A repository tag MAY select the initial digest but SHALL NOT be a
+substitute for that digest in a reusable entry. Credentials and configured
+source aliases SHALL NOT appear in persisted cache identity or diagnostics.
+
+#### Scenario: Share digest content across aliases
+
+- **WHEN** two OCI source aliases resolve to the same normalized repository and
+  manifest digest and request the same pack root
+- **THEN** Luna may restore one verified cache entry without persisting either
+  alias or registry credentials in its identity

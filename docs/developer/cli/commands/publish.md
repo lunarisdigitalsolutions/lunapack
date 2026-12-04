@@ -28,6 +28,10 @@ Luna validates the complete authoring tree and pack manifest, applies finite
 project resource limits and compiled safety ceilings, creates a pack archive,
 and publishes a version tag to the target registry. Publication does not run
 pack lifecycle hooks and does not change project configuration or lock state.
+Consumers still resolve the published tag online, then may reuse verified pack
+bytes from the user-profile OCI content cache only under the resolved immutable
+manifest/config/content digests. Publication state is not written into that
+consumer cache.
 
 ## Exit behavior
 

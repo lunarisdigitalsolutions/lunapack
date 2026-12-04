@@ -12,8 +12,10 @@ the required OCI Distribution operations; domain models validate a single
 ZIP-layer LunaPack artifact and record registry, repository, tag, manifest
 digest, and content digest in lock state. Metadata reads are bounded, pagination
 and bearer realms remain on the registry origin, and uploads stay within the
-target repository. OCI content is materialized in a private operation directory
-and is not persistently cached. Publication resolves the tag and verifies the
+target repository. Luna resolves the current manifest digest before lookup,
+then restores verified immutable pack material through a private operation
+directory. The generated content is persisted separately and never replaces
+fresh source resolution. Publication resolves the tag and verifies the
 registry's manifest digest. Native credentials use Windows Credential Manager,
 macOS Keychain, or Linux Secret Service through isolated platform adapters.
 See [ADR-0084](adr/0084-use-oci-distribution-artifacts-for-pack-releases.md).
@@ -259,20 +261,27 @@ external managed files also record source-relative and effective target paths.
 ## Cache And Operation Lifetime
 
 Catalog Git sources retain validated metadata in a project-scoped user-profile
-cache below `.lunapack/cache/git-sources`. Pack-defined external content instead
-uses an access-restricted temporary
-workspace per lifecycle or validation operation. One operation reuses a sparse
-checkout only when fingerprint and resolved commit both match. Disposal and
-every handled failure prepare that workspace for deletion and remove it; no
-pack-declared alias or fetched working tree becomes persistent source authority.
-OCI downloads and extracted trees follow the same private-operation lifetime and
-are removed after validation or lifecycle work; they are not kept as a registry
-cache.
+cache below `.lunapack/cache/git-sources`. Selected Git and OCI pack trees retain
+verified generated material below `.lunapack/cache/pack-content/{git,oci}`. Git
+identity includes a credential-free normalized repository, base and pack paths,
+resolved commit, manifest identity, and format version. OCI identity includes
+the normalized registry/repository, manifest and descriptor digests, selected
+pack path, and format version. Online Git ref or OCI tag resolution always
+precedes lookup, and current authorization, availability, and transport
+policy are never cached. Invalid entries are misses, not stale fallback.
+
+A cache hit restores through a private operation workspace and reruns the normal
+manifest, content, policy, script, and provenance boundaries. Pack-defined Git
+external content and cache misses use an access-restricted temporary sparse
+repository; OCI misses use a confined temporary extraction. Disposal and every
+handled failure prepare those workspaces for deletion. No restored cache tree,
+pack-declared alias, fetched working tree, or extracted release becomes direct
+lifecycle authority.
 
 The cache location catalog owns the path contract for user-scoped project Git
-metadata, legacy project metadata, Git link content, and Luna's Git discovery,
-operation, link, and OCI temporary
-roots. Cache producers resolve those roots through shared authorities rather
+metadata, legacy project metadata, immutable Git and OCI pack content, Git link
+content, and Luna's Git discovery, operation, link, and OCI temporary roots.
+Cache producers resolve those roots through shared authorities rather
 than rebuilding platform or temporary paths. Kind-specific inventory entry
 shapes and display names are explicit cache-location definitions behind that
 catalog. Each producer also holds an

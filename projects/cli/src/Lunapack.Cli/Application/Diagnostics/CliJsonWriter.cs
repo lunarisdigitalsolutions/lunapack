@@ -43,10 +43,30 @@ internal static class CliJsonWriter
             LunapackJsonContext.Default.CliJsonValidationEnvelope
         );
 
+    public static void WriteDiscover(TextWriter output, CliJsonDiscoverResult? result) =>
+        Write(
+            output,
+            new CliJsonEnvelope<CliJsonDiscoverResult>(SchemaVersion, "discover", result),
+            LunapackJsonContext.Default.CliJsonDiscoverEnvelope
+        );
+
+    public static void WriteSearch(TextWriter output, CliJsonSearchResult? result) =>
+        Write(
+            output,
+            new CliJsonEnvelope<CliJsonSearchResult>(SchemaVersion, "search", result),
+            LunapackJsonContext.Default.CliJsonSearchEnvelope
+        );
+
     public static void WriteFailure(TextWriter output, string command)
     {
         switch (command)
         {
+            case "discover":
+                WriteDiscover(output, null);
+                break;
+            case "search":
+                WriteSearch(output, null);
+                break;
             case "audit":
                 WriteAuditFailure(output);
                 break;

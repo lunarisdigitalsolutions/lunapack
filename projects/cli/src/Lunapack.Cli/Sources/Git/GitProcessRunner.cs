@@ -41,11 +41,70 @@ internal sealed class GitProcessRunner : IGitProcessRunner
         CancellationToken cancellationToken
     ) => RunAsync(arguments, timeout, transportMode, null, cancellationToken);
 
-    public async Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
+    public Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
         GitTransportMode transportMode,
         string? repositoryUrl,
+        CancellationToken cancellationToken
+    ) =>
+        RunCoreAsync(
+            arguments,
+            timeout,
+            transportMode,
+            repositoryUrl,
+            ProcessCapture.Diagnostic,
+            cancellationToken
+        );
+
+    public async Task<ManifestOperationResult<byte[]>> RunBinaryAsync(
+        IReadOnlyList<string> arguments,
+        string standardInput,
+        TimeSpan timeout,
+        long standardOutputByteLimit,
+        string outputName,
+        GitTransportMode transportMode,
+        string? repositoryUrl,
+        CancellationToken cancellationToken
+    )
+    {
+        // Latin-1 maps every byte to exactly one character, so the captured text round-trips
+        // to the original bytes and the character bound is a byte bound.
+        var result = await RunCoreAsync(
+            arguments,
+            timeout,
+            transportMode,
+            repositoryUrl,
+            new ProcessCapture(
+                standardInput,
+                GetCaptureCharacters(standardOutputByteLimit),
+                Encoding.Latin1
+            ),
+            cancellationToken
+        );
+        if (result.Value is not { } output)
+        {
+            return ManifestOperationResult<byte[]>.Failure(
+                result.Error ?? "Git operation failed.",
+                result.ErrorKind
+            );
+        }
+
+        var bytes = Encoding.Latin1.GetBytes(output.StandardOutput);
+        return output.StandardOutputTruncated || bytes.LongLength > standardOutputByteLimit
+            ? ManifestOperationResult<byte[]>.Failure(
+                $"{outputName} exceeds its {standardOutputByteLimit} byte limit (at least {bytes.LongLength} bytes read).",
+                ManifestOperationErrorKind.ResourceLimitExceeded
+            )
+            : ManifestOperationResult<byte[]>.Success(bytes);
+    }
+
+    private async Task<ManifestOperationResult<GitProcessOutput>> RunCoreAsync(
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        GitTransportMode transportMode,
+        string? repositoryUrl,
+        ProcessCapture capture,
         CancellationToken cancellationToken
     )
     {
@@ -91,6 +150,7 @@ internal sealed class GitProcessRunner : IGitProcessRunner
                 timeout,
                 transportMode,
                 repositoryUrl,
+                capture,
                 operationCancellation.Token,
                 cancellationToken
             );
@@ -113,11 +173,14 @@ internal sealed class GitProcessRunner : IGitProcessRunner
         CancellationToken cancellationToken
     )
     {
-        var result = await RunAsync(
+        // Capture one character past the byte limit: UTF-8 never encodes a character in fewer
+        // than one byte, so a capture over the limit proves the output exceeds it.
+        var result = await RunCoreAsync(
             arguments,
             timeout,
             transportMode,
             repositoryUrl,
+            ProcessCapture.ForByteLimit(standardOutputByteLimit),
             cancellationToken
         );
         if (result.Value is not { } output)
@@ -147,11 +210,14 @@ internal sealed class GitProcessRunner : IGitProcessRunner
         CancellationToken cancellationToken
     )
     {
-        var result = await RunAsync(
+        var result = await RunCoreAsync(
             arguments,
             timeout,
             transportMode,
             repositoryUrl,
+            outputByteLimit is { } captureLimit
+                ? ProcessCapture.ForByteLimit(captureLimit)
+                : ProcessCapture.Diagnostic,
             cancellationToken
         );
         if (result.Value is not { } output)
@@ -204,12 +270,13 @@ internal sealed class GitProcessRunner : IGitProcessRunner
         TimeSpan timeout,
         GitTransportMode transportMode,
         string? repositoryUrl,
+        ProcessCapture capture,
         CancellationToken operationCancellation,
         CancellationToken callerCancellation
     )
     {
         var workingDirectory = GitTransportSecurity.GetGitWorkingDirectory(arguments);
-        var effectiveRepository = await ResolveEffectiveRepositoryIfNeededAsync(
+        var effectiveRepository = await ResolveVerifiedRepositoryAsync(
             repositoryUrl,
             timeout,
             transportMode,
@@ -226,6 +293,7 @@ internal sealed class GitProcessRunner : IGitProcessRunner
         var effectiveRepositoryUrl = effectiveRepository.Value;
 
         var startInfo = CreateStartInfo(resolvedExecutable, arguments, transportMode);
+        startInfo.StandardOutputEncoding = capture.OutputEncoding;
         if (_isGitExecutable)
         {
             GitTransportSecurity.ConfigureTransportEnvironment(
@@ -241,21 +309,6 @@ internal sealed class GitProcessRunner : IGitProcessRunner
             if (configurationError is not null)
             {
                 return ManifestOperationResult<GitProcessOutput>.Failure(configurationError);
-            }
-
-            var verification = await _transportSecurity.VerifySecureHttpsAsync(
-                timeout,
-                transportMode,
-                effectiveRepositoryUrl,
-                workingDirectory,
-                operationCancellation,
-                callerCancellation
-            );
-            if (!verification.IsSuccess)
-            {
-                return ManifestOperationResult<GitProcessOutput>.Failure(
-                    verification.Error ?? "Unable to verify secure Git HTTPS settings."
-                );
             }
 
             var checkoutVerification = await _checkoutFilterGuard.VerifyAsync(
@@ -278,8 +331,89 @@ internal sealed class GitProcessRunner : IGitProcessRunner
             startInfo,
             timeout,
             operationCancellation,
+            callerCancellation,
+            capture.StandardInput,
+            capture.MaximumOutputCharacters
+        );
+    }
+
+    private static int GetCaptureCharacters(long byteLimit) =>
+        (int)Math.Clamp(byteLimit + 1, 1, Array.MaxLength);
+
+    private sealed record ProcessCapture(
+        string? StandardInput,
+        int MaximumOutputCharacters,
+        Encoding OutputEncoding
+    )
+    {
+        public static ProcessCapture Diagnostic { get; } =
+            new(null, MaximumDiagnosticCharacters, _gitTextEncoding);
+
+        public static ProcessCapture ForByteLimit(long byteLimit) =>
+            new(
+                null,
+                Math.Max(MaximumDiagnosticCharacters, GetCaptureCharacters(byteLimit)),
+                _gitTextEncoding
+            );
+    }
+
+    private async Task<ManifestOperationResult<string?>> ResolveVerifiedRepositoryAsync(
+        string? repositoryUrl,
+        TimeSpan timeout,
+        GitTransportMode transportMode,
+        string? workingDirectory,
+        CancellationToken operationCancellation,
+        CancellationToken callerCancellation
+    )
+    {
+        // Verify the configured URL while its effective URL is still being resolved. The
+        // speculative result is only used when Git does not rewrite the URL.
+        var speculativeVerification = _isGitExecutable
+            ? _transportSecurity.VerifySecureHttpsAsync(
+                timeout,
+                transportMode,
+                repositoryUrl,
+                workingDirectory,
+                operationCancellation,
+                callerCancellation
+            )
+            : null;
+        var effectiveRepository = await ResolveEffectiveRepositoryIfNeededAsync(
+            repositoryUrl,
+            timeout,
+            transportMode,
+            workingDirectory,
+            operationCancellation,
             callerCancellation
         );
+        var speculativeResult = speculativeVerification is null
+            ? null
+            : await speculativeVerification;
+        if (!effectiveRepository.IsSuccess || speculativeResult is null)
+        {
+            return effectiveRepository;
+        }
+
+        var effectiveRepositoryUrl = effectiveRepository.Value;
+        var verification = string.Equals(
+            effectiveRepositoryUrl,
+            repositoryUrl,
+            StringComparison.Ordinal
+        )
+            ? speculativeResult
+            : await _transportSecurity.VerifySecureHttpsAsync(
+                timeout,
+                transportMode,
+                effectiveRepositoryUrl,
+                workingDirectory,
+                operationCancellation,
+                callerCancellation
+            );
+        return verification.IsSuccess
+            ? effectiveRepository
+            : ManifestOperationResult<string?>.Failure(
+                verification.Error ?? "Unable to verify secure Git HTTPS settings."
+            );
     }
 
     private async Task<ManifestOperationResult<string?>> ResolveEffectiveRepositoryIfNeededAsync(
@@ -645,7 +779,7 @@ internal sealed class GitProcessRunner : IGitProcessRunner
     )
     {
         var buffer = new char[4096];
-        var captured = new StringBuilder(maximumCharacters);
+        var captured = new StringBuilder(Math.Min(maximumCharacters, MaximumDiagnosticCharacters));
         var truncated = false;
         while (true)
         {

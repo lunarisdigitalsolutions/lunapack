@@ -31,6 +31,11 @@ commands for the current workspace stage.
 | [Hook history](commands/hooks.md)      | `luna hooks history`                                             |
 | [Completions](commands/completions.md) | `luna completions`                                               |
 
+The cache commands include project Git catalog metadata, immutable Git and OCI
+pack content, Git link content, and abandoned operation workspaces. Pack-content
+reuse still requires successful online Git commit or OCI manifest resolution;
+cache entries never replace source freshness, credentials, trust, or policy.
+
 ## Global Options
 
 | Option                          | Default           | Behavior                                                   |
@@ -243,10 +248,10 @@ snapshots so a rejected file is not retained as an in-memory array.
 
 ## Catalog
 
-- `luna discover [--only-composites]`: Lists the latest directly installable
-  release of each pack. Raw packs have no `packs` references; composite packs
-  have one or more. Both types appear by default.
-- `luna search <term> [--only-composites]`: Lists matching directly
+- `luna discover [--only-composites] [--format text|json]`: Lists the latest
+  directly installable release of each pack. Raw packs have no `packs`
+  references; composite packs have one or more. Both types appear by default.
+- `luna search <term> [--only-composites] [--format text|json]`: Lists matching directly
   installable packs and configured links. Pack results include their latest
   eligible releases; link results include source, target, and installation
   status. Both raw and composite packs appear by default.
@@ -382,8 +387,9 @@ Actions](../advanced/publish-private-packs.md).
 
 ## Machine-readable command output
 
-The root `luna audit`, `luna outdated`, and `luna validate <pack-reference>`
-commands default to their existing text format. Pass `--format json` for one
+The root `luna audit`, `luna discover`, `luna outdated`, `luna search <term>`,
+and `luna validate <pack-reference>` commands default to their existing text
+format. Pass `--format json` for one
 machine-readable JSON object. The separate local-manifest `luna pack validate`
 command does not accept this option.
 
@@ -635,9 +641,11 @@ up to that many distinct eligible releases for each pack. Both commands show
 the latest release by default, use separate Pack and Version columns, and order
 requested releases by descending Semantic Version. The count must be from one
 through 10. Both raw and composite packs appear unless `--only-composites` or
-the corresponding preference enables composite-only filtering. Releases with
-`directInstallable: false` never appear, even with `--allow-draft`; draft packs
-remain hidden unless `--allow-draft` is passed. Dependency-only releases remain
+the corresponding preference enables composite-only filtering. When that filter
+hides raw packs, text output ends with a hint that counts the hidden packs and
+names the flag or preference that hid them; JSON output omits the hint.
+Releases with `directInstallable: false` never appear, even with
+`--allow-draft`; draft packs remain hidden unless `--allow-draft` is passed. Dependency-only releases remain
 available to composite resolution, validation, and inspection. See the
 [pack manifest reference](../packs/reference/manifest.md) for
 `directInstallable`.
@@ -664,8 +672,9 @@ Successful commands return exit code `0`. Invalid input, validation failures,
 resolution conflicts, denied trust, Git failures, and filesystem or state-write
 failures return a nonzero exit code. SBOM export errors are written to standard
 error so successful standard-output documents remain raw JSON. The audit,
-outdated, and validate commands use the versioned `--format json` contract
-described above.
+discover, outdated, search, and validate commands use the versioned
+`--format json` contract described above. In JSON mode, discover and search
+return `0` with empty arrays when nothing matches.
 
 Log-level completion uses the lower-case `verbose`, `debug`, `info`, `warning`,
 and `error` values.

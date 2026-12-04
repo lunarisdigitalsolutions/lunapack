@@ -8,9 +8,10 @@ date: 2026-08-17
 ## Context and Problem Statement
 
 LunaPack must consume packs from Git repositories without adding a Git client
-library, retaining repository content, or allowing a branch change to alter an
-in-progress installation. Local sources remain supported and must retain their
-current semantics.
+library or retaining repository metadata, while allowing verified immutable
+pack material to be reused after every current remote resolution. A branch change
+must not alter an in-progress installation. Local sources remain supported and
+must retain their current semantics.
 
 ## Decision Drivers
 
@@ -41,8 +42,15 @@ directory under the .NET environment temporary-directory root. The workspace is
 removed after planner input has been captured.
 
 Git lock provenance records repository URL, configured ref and path when set,
-and the immutable resolved commit. No credentials, command lines, Git objects,
-or pack content are retained in the metadata cache.
+and the immutable resolved commit. After the configured remote and ref are
+resolved online, Luna may restore verified selected pack content from
+`.lunapack/cache/pack-content/git`, keyed by credential-free normalized source
+identity, selected pack root, full commit, and cache format. Restores use a
+private operation workspace, rerun normal manifest and lifecycle validation,
+and never contain transport-policy decisions, credentials, or command lines.
+Repository `.git` state is isolated outside the selected pack before cache
+publication and snapshotting. Invalid entries are misses that are refetched;
+resolution or transport failure cannot fall back to stale pack content.
 
 ### Consequences
 
@@ -51,12 +59,16 @@ or pack content are retained in the metadata cache.
 - Good, because temporary workspaces do not pollute consuming projects.
 - Bad, because Git must be installed and compatible with shallow filtered fetches.
 - Bad, because every catalog operation resolves remote state before cache reuse.
+- Bad, because verified immutable pack bytes consume user-profile cache space
+  until normal cache cleanup.
 
 ### Confirmation
 
-Unit tests cover process failures, ref parsing, source paths, and cache handling.
-Real-local-Git integration tests cover default-branch discovery, sparse
-materialization, lifecycle state, and immutable lock provenance.
+Unit tests cover process failures, ref parsing, source paths, cache integrity,
+transport aliases, changed commits, corrupt-entry rebuilding, cancellation, and
+current transport-policy enforcement. Real-local-Git integration tests cover
+default-branch discovery, sparse materialization, repository-root selection,
+lifecycle state, cache-hit isolation, and immutable lock provenance.
 
 ## More Information
 

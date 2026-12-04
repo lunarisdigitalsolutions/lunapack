@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Diagnostics;
 using Lunapack.Cli.Application;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Project;
@@ -39,23 +40,37 @@ internal sealed class DiscoverPacksCommandHandler(
         {
             Description = "Show only composite packs.",
         };
+        var formatOption = CliOutputFormatOption.Create();
         var command = new Command("discover", "List available packs.")
         {
             versionCountOption,
             allowDraftOption,
             onlyCompositesOption,
+            formatOption,
         };
-        command.SetAction(parseResult =>
-            DiscoverAsync(
+        command.SetAction(async parseResult =>
+        {
+            if (!CliOutputFormatOption.TryParse(parseResult.GetValue(formatOption), out var format))
+            {
+                return console.Fail(
+                    CliOutputFormatOption.FormatUnsupportedMessage(
+                        parseResult.GetValue(formatOption)
+                    )
+                );
+            }
+
+            return await DiscoverAsync(
                 workspaceDirectoryResolver.Resolve(
                     projectDirectory,
                     parseResult.GetValue(workspaceOption)
                 ),
                 parseResult.GetValue(versionCountOption) ?? DefaultVersionCount,
                 parseResult.GetValue(allowDraftOption),
-                parseResult.GetValue(onlyCompositesOption)
-            )
-        );
+                parseResult.GetValue(onlyCompositesOption),
+                format,
+                parseResult.InvocationConfiguration.Output
+            );
+        });
 
         return command;
     }
@@ -64,19 +79,24 @@ internal sealed class DiscoverPacksCommandHandler(
         string projectDirectory,
         int versionCount,
         bool allowDraft = false,
-        bool onlyComposites = false
+        bool onlyComposites = false,
+        CliOutputFormat format = CliOutputFormat.Text,
+        TextWriter? output = null
     )
     {
+        var jsonOutput = format == CliOutputFormat.Json ? output ?? Console.Out : null;
         if (versionCount is < 1 or > PackCatalog.MaximumVersionCount)
         {
-            return console.Fail(
-                $"The version limit must be between 1 and {PackCatalog.MaximumVersionCount}."
+            return Fail(
+                $"The version limit must be between 1 and {PackCatalog.MaximumVersionCount}.",
+                jsonOutput
             );
         }
 
         var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(projectDirectory);
         if (prerequisiteFailure is not null)
         {
+            WriteJsonFailure(jsonOutput);
             return prerequisiteFailure.Value;
         }
 
@@ -87,13 +107,13 @@ internal sealed class DiscoverPacksCommandHandler(
         );
         if (catalog.Value is not { } catalogPacks)
         {
-            return console.Fail(catalog.Error);
+            return Fail(catalog.Error, jsonOutput);
         }
 
         var preferences = await preferenceService.ResolveAsync(projectDirectory);
         if (preferences.Value is not { } effectivePreferences)
         {
-            return console.Fail(preferences.Error);
+            return Fail(preferences.Error, jsonOutput);
         }
 
         var filterComposites = onlyComposites || effectivePreferences.DiscoverOnlyComposites;
@@ -107,8 +127,27 @@ internal sealed class DiscoverPacksCommandHandler(
             .OrderBy(pack => pack.Manifest.Id, StringComparer.Ordinal)
             .ThenByDescending(pack => pack.Version, NuGet.Versioning.VersionComparer.VersionRelease)
             .ToList();
+        if (jsonOutput is not null)
+        {
+            CliJsonWriter.WriteDiscover(jsonOutput, CatalogJsonMapper.MapDiscover(packs));
+            return 0;
+        }
+
+        var hiddenPacksHint = filterComposites
+            ? CompositeFilterHint.Format(
+                CompositeFilterHint.SelectHiddenPacks(catalogPacks, allowDraft),
+                effectivePreferences.DiscoverOnlyComposites,
+                "discover.only-composites"
+            )
+            : null;
+        return RenderPacks(packs, hiddenPacksHint, startedAt);
+    }
+
+    private int RenderPacks(List<CatalogPack> packs, string? hiddenPacksHint, long startedAt)
+    {
         if (packs.Count == 0)
         {
+            WriteHint(hiddenPacksHint);
             return console.Fail("No packs were found in configured sources.");
         }
 
@@ -133,7 +172,31 @@ internal sealed class DiscoverPacksCommandHandler(
         console.Info(
             $"Found {packs.Count} packs ({CliDuration.Format(Stopwatch.GetElapsedTime(startedAt))})."
         );
+        WriteHint(hiddenPacksHint);
         nextStepRenderer.Render(nextStepAdvisor.Recommend(NextStepContext.PacksDiscovered));
         return 0;
+    }
+
+    private void WriteHint(string? hint)
+    {
+        if (hint is not null)
+        {
+            console.Info(hint);
+        }
+    }
+
+    private int Fail(string? message, TextWriter? jsonOutput)
+    {
+        var exitCode = console.Fail(message);
+        WriteJsonFailure(jsonOutput);
+        return exitCode;
+    }
+
+    private static void WriteJsonFailure(TextWriter? jsonOutput)
+    {
+        if (jsonOutput is not null)
+        {
+            CliJsonWriter.WriteDiscover(jsonOutput, null);
+        }
     }
 }

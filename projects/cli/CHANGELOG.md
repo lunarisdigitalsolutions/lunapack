@@ -7,6 +7,35 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+### Added
+
+- `luna discover` and `luna search` accept `--format json` and emit the
+  versioned machine-readable envelope used by `audit`, `outdated`, and
+  `validate`.
+- `luna discover` and `luna search` print a hint in text output when
+  composite-only filtering hides raw packs, naming the flag or preference to
+  change.
+
+### Fixed
+
+- `luna discover` reads Git pack manifests in one batch and loads configured
+  sources concurrently, cutting discovery across large GitHub sources from
+  minutes to seconds. Git sources whose file listing exceeds 64 MiB are no
+  longer skipped as over their enumeration limit.
+- Catalog commands such as `search`, `validate`, `inspect`, and `outdated`
+  reuse the cached Git catalog when the source still resolves to the same
+  commit, instead of reading every manifest again.
+- Git commands spend less time on overhead. HTTPS security probes now run
+  concurrently, each source ref is resolved once per command, checkout filter
+  attributes are checked in one Git process, and sparse-checkout no longer runs
+  a redundant initialization process. Install, update, and uninstall each take
+  about a second less.
+- Repeated lifecycle operations now reuse verified immutable Git and OCI pack
+  content across workspaces after required online commit or manifest resolution.
+  Cache hits restore isolated copies and rerun normal pack, policy, script, and
+  provenance validation; corrupt entries are rebuilt instead of becoming stale
+  fallback.
+
 ## Version 1.9.0 - 2026-12-03
 
 ### Breaking Changes

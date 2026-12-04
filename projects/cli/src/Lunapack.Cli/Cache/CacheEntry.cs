@@ -1,3 +1,5 @@
+using Lunapack.Cli.Cache.PackContent;
+
 namespace Lunapack.Cli.Cache;
 
 internal sealed record CacheEntry(
@@ -7,7 +9,8 @@ internal sealed record CacheEntry(
     DateTimeOffset LastWriteTimeUtc,
     TimeSpan Age,
     bool IsActive,
-    string? LeasePath = null
+    string? LeasePath = null,
+    PackContentCacheEntryInspection? PackContentInspection = null
 )
 {
     public string CoordinatedPath => LeasePath ?? Path;

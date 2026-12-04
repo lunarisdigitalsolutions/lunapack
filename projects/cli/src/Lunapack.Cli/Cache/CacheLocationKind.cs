@@ -9,4 +9,6 @@ internal enum CacheLocationKind
     Operations,
     Links,
     Oci,
+    GitPackContent,
+    OciPackContent,
 }

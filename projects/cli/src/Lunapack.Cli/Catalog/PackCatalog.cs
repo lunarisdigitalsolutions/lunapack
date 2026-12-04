@@ -2,6 +2,7 @@ using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
@@ -15,6 +16,7 @@ namespace Lunapack.Cli.Catalog;
 
 internal sealed class PackCatalog : IDisposable
 {
+    internal const int MaximumConcurrentSourceBrowses = 4;
     internal const int MaximumVersionCount = 10;
 
     private enum ResolutionEligibility
@@ -66,14 +68,23 @@ internal sealed class PackCatalog : IDisposable
         _gitPackDiscovery = new GitPackDiscovery(
             fileSystem,
             effectiveProcessRunner,
-            new GitRefResolver(effectiveProcessRunner),
+            new GitRefResolver(effectiveProcessRunner, memoizeResolutions: true),
             new GitSourceCache(fileSystem, effectiveUserSettingsStore),
             console,
             effectiveTransportPolicy
         );
         _localPackDiscovery = new LocalPackDiscovery(fileSystem, console);
         _ownsOciPackSource = ociPackSource is null;
-        _ociPackSource = ociPackSource ?? new OciPackSource(fileSystem, console);
+        _ociPackSource =
+            ociPackSource
+            ?? new OciPackSource(
+                fileSystem,
+                console,
+                packContentCache: new PackContentCache(
+                    fileSystem,
+                    effectiveUserSettingsStore.SettingsDirectory
+                )
+            );
         _sourceProviders = new([
             new LocalPackCatalogSourceProvider(fileSystem, _localPackDiscovery),
             new GitPackCatalogSourceProvider(_gitPackDiscovery),
@@ -142,7 +153,29 @@ internal sealed class PackCatalog : IDisposable
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
-        _console.Debug($"Browsing {configuration.Sources.Count} configured pack sources");
+        var workLimit = effectiveResourceLimits.FilesPerGraph;
+        var sourceCount = configuration.Sources.Count;
+        if (sourceCount > workLimit)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                $"Pack catalog source count exceeds its {workLimit} source work limit (at least {sourceCount} sources configured).",
+                ManifestOperationErrorKind.ResourceLimitExceeded
+            );
+        }
+
+        if (sourceCount > 0 && requestedPacks is { Count: > 1 })
+        {
+            var sourceWorkCount = (long)sourceCount * requestedPacks.Count;
+            if (sourceWorkCount > workLimit)
+            {
+                return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                    $"Pack catalog source work exceeds its {workLimit} work limit (at least {sourceWorkCount} source/requested-pack operations required).",
+                    ManifestOperationErrorKind.ResourceLimitExceeded
+                );
+            }
+        }
+
+        _console.Debug($"Browsing {sourceCount} configured pack sources");
         var ignoreContextResult = await _sourceIgnoreService.LoadAsync(projectDirectory);
         if (ignoreContextResult.Value is not { } ignoreContext)
         {
@@ -177,6 +210,7 @@ internal sealed class PackCatalog : IDisposable
         var activeSourceCount = 0;
         var successfulSourceCount = 0;
         var failedSources = new List<string>();
+        var activeSources = new List<(ProjectConfiguration.Source Source, int Order)>();
         for (var sourceOrder = 0; sourceOrder < configuration.Sources.Count; sourceOrder++)
         {
             var source = configuration.Sources[sourceOrder];
@@ -194,42 +228,52 @@ internal sealed class PackCatalog : IDisposable
                 continue;
             }
 
-            activeSourceCount++;
-            var sourceCatalog = await BrowseSourceAsync(
+            activeSources.Add((source, sourceOrder));
+        }
+
+        for (
+            var batchStart = 0;
+            batchStart < activeSources.Count;
+            batchStart += MaximumConcurrentSourceBrowses
+        )
+        {
+            var batchCount = Math.Min(
+                MaximumConcurrentSourceBrowses,
+                activeSources.Count - batchStart
+            );
+            var sourceCatalogs = await BrowseSourcesConcurrentlyAsync(
                 projectDirectory,
-                source,
-                sourceOrder,
+                activeSources,
+                batchStart,
+                batchCount,
                 requestedPacks,
                 resourceLimits,
                 requireComplete
             );
-            if (sourceCatalog.Value is not { } sourcePacks)
+            for (var batchIndex = 0; batchIndex < sourceCatalogs.Length; batchIndex++)
             {
-                var error = sourceCatalog.Error ?? "Source returned no catalog.";
-                if (sourceCatalog.ErrorKind == ManifestOperationErrorKind.ResourceLimitExceeded)
+                var source = activeSources[batchStart + batchIndex].Source;
+                activeSourceCount++;
+                var merged = MergeSourceCatalog(
+                    source,
+                    sourceCatalogs[batchIndex],
+                    manifestBudget,
+                    catalog,
+                    failedSources
+                );
+                if (!merged.IsSuccess)
                 {
                     return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
-                        error,
-                        sourceCatalog.ErrorKind
+                        merged.Error!,
+                        merged.ErrorKind
                     );
                 }
 
-                failedSources.Add($"{source.Name}: {error}");
-                _console.Warning($"Skipping unavailable pack source '{source.Name}': {error}");
-                continue;
+                if (merged.Value)
+                {
+                    successfulSourceCount++;
+                }
             }
-
-            successfulSourceCount++;
-            var budget = manifestBudget.Observe(sourcePacks);
-            if (!budget.IsSuccess)
-            {
-                return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
-                    budget.Error!,
-                    budget.ErrorKind
-                );
-            }
-
-            catalog.AddRange(sourcePacks);
         }
 
         return CompleteConfiguredCatalog(
@@ -240,6 +284,37 @@ internal sealed class PackCatalog : IDisposable
             failedSources,
             requireComplete
         );
+    }
+
+    private ManifestOperationResult<bool> MergeSourceCatalog(
+        ProjectConfiguration.Source source,
+        ManifestOperationResult<IReadOnlyList<CatalogPack>> sourceCatalog,
+        CatalogManifestBudget manifestBudget,
+        List<CatalogPack> catalog,
+        List<string> failedSources
+    )
+    {
+        if (sourceCatalog.Value is not { } sourcePacks)
+        {
+            var error = sourceCatalog.Error ?? "Source returned no catalog.";
+            if (sourceCatalog.ErrorKind == ManifestOperationErrorKind.ResourceLimitExceeded)
+            {
+                return ManifestOperationResult<bool>.Failure(error, sourceCatalog.ErrorKind);
+            }
+
+            failedSources.Add($"{source.Name}: {error}");
+            _console.Warning($"Skipping unavailable pack source '{source.Name}': {error}");
+            return ManifestOperationResult<bool>.Success(false);
+        }
+
+        var budget = manifestBudget.Observe(sourcePacks);
+        if (!budget.IsSuccess)
+        {
+            return ManifestOperationResult<bool>.Failure(budget.Error!, budget.ErrorKind);
+        }
+
+        catalog.AddRange(sourcePacks);
+        return ManifestOperationResult<bool>.Success(true);
     }
 
     private ManifestOperationResult<IReadOnlyList<CatalogPack>> CompleteConfiguredCatalog(
@@ -405,6 +480,35 @@ internal sealed class PackCatalog : IDisposable
             )
             : ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(catalog);
     }
+
+    // Remote sources are dominated by network latency, so browse a bounded batch concurrently.
+    // Task.WhenAll preserves the configured source order in the returned array.
+    private Task<ManifestOperationResult<
+        IReadOnlyList<CatalogPack>
+    >[]> BrowseSourcesConcurrentlyAsync(
+        string projectDirectory,
+        List<(ProjectConfiguration.Source Source, int Order)> sources,
+        int batchStart,
+        int batchCount,
+        IReadOnlyDictionary<string, string?>? requestedPacks,
+        ResourceLimits resourceLimits,
+        bool requireComplete
+    ) =>
+        Task.WhenAll(
+            Enumerable
+                .Range(batchStart, batchCount)
+                .Select(index => sources[index])
+                .Select(active =>
+                    BrowseSourceAsync(
+                        projectDirectory,
+                        active.Source,
+                        active.Order,
+                        requestedPacks,
+                        resourceLimits,
+                        requireComplete
+                    )
+                )
+        );
 
     private Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseSourceAsync(
         string projectDirectory,

@@ -16,6 +16,19 @@ public sealed class CliOutputFormatOptionTests
     }
 
     [Test]
+    [Arguments("discover")]
+    [Arguments("search")]
+    public async Task Scenario_JsonFormatForCatalogCommand_ResolvesCommand(string expected)
+    {
+        var args = new[] { expected, "--format=json" };
+
+        var resolved = CliOutputFormatOption.TryGetJsonCommand(args, out var command);
+
+        await Assert.That(resolved).IsTrue();
+        await Assert.That(command).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task Scenario_InvalidFormat_RoutesDiagnosticsWithoutSelectingJsonCommand()
     {
         var args = new[] { "outdated", "--format", "yaml" };

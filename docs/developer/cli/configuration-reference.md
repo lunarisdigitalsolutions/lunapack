@@ -8,18 +8,19 @@ lookup behavior.
 
 ## Project files
 
-| File                                       | Owner        | Purpose                                                                                          |
-| ------------------------------------------ | ------------ | ------------------------------------------------------------------------------------------------ |
-| `lunapack.yml`                             | Project team | Sources, requested packs, variables, remaps, links, preferences, policy, and trust declarations. |
-| `lunapack-lock.yml`                        | LunaPack     | Exact resolved graph, source provenance, effective targets, and content digests.                 |
-| `~/.lunapack/config.yml`                   | Current user | Global and canonical-project trust, preferences, and acknowledgements.                           |
-| `~/.lunapack/source-ignores.yml`           | Current user | Project and source ignore state.                                                                 |
-| `~/.lunapack/lifecycle-hook-policy.yml`    | Current user | Lifecycle environment warning names and hook timeout policy.                                     |
-| `~/.lunapack/cache/git-sources/<project>/` | Current user | Generated Git catalog metadata for one canonical project.                                        |
+| File                                        | Owner        | Purpose                                                                                          |
+| ------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------ |
+| `lunapack.yml`                              | Project team | Sources, requested packs, variables, remaps, links, preferences, policy, and trust declarations. |
+| `lunapack-lock.yml`                         | LunaPack     | Exact resolved graph, source provenance, effective targets, and content digests.                 |
+| `~/.lunapack/config.yml`                    | Current user | Global and canonical-project trust, preferences, and acknowledgements.                           |
+| `~/.lunapack/source-ignores.yml`            | Current user | Project and source ignore state.                                                                 |
+| `~/.lunapack/lifecycle-hook-policy.yml`     | Current user | Lifecycle environment warning names and hook timeout policy.                                     |
+| `~/.lunapack/cache/git-sources/<project>/`  | Current user | Generated Git catalog metadata for one canonical project.                                        |
+| `~/.lunapack/cache/pack-content/{git,oci}/` | Current user | Verified immutable Git/OCI pack material shared across projects.                                 |
 
 `LUNAPACK_USER_PROFILE` replaces the user profile root for the user-owned
-files and project Git metadata cache. It does not move project documents or the
-platform-specific Git link content cache.
+files, project Git metadata cache, and immutable pack-content cache. It does not
+move project documents or the platform-specific Git link content cache.
 
 ## `lunapack.yml`
 

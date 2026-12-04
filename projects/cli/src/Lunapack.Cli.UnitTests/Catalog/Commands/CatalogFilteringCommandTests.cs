@@ -49,6 +49,56 @@ public sealed class CatalogFilteringCommandTests
         await Assert.That(ansiConsole.Output).DoesNotContain("hidden-pack");
         await Assert.That(ansiConsole.Output).DoesNotContain("hidden-composite");
         await Assert.That(ansiConsole.Output).DoesNotContain("hidden-draft");
+        await Assert
+            .That(Normalize(ansiConsole.Output))
+            .Contains(
+                "1 non-composite pack was hidden because only composite packs are shown; run without '--only-composites' to include them."
+            );
+    }
+
+    [Test]
+    [Arguments("discover")]
+    [Arguments("search")]
+    public async Task CatalogCommand_WhenOnlyCompositesUsedWithJson_OmitsHiddenPacksHint(
+        string command
+    )
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await ConfigureCatalogAsync(workspace);
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            CreateArguments(command, options: ["--only-composites", "--format", "json"]),
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(output.ToString()).Contains("composite-pack");
+        await Assert.That(output.ToString()).DoesNotContain("non-composite");
+        await Assert.That(error.ToString()).DoesNotContain("non-composite");
+        await Assert.That(ansiConsole.Output).DoesNotContain("non-composite");
+    }
+
+    [Test]
+    [Arguments("discover")]
+    [Arguments("search")]
+    public async Task CatalogCommand_WhenNothingIsFiltered_OmitsHiddenPacksHint(string command)
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await ConfigureCatalogAsync(workspace);
+
+        var exitCode = await workspace.Application.RunAsync(
+            CreateArguments(command),
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(ansiConsole.Output).DoesNotContain("non-composite");
     }
 
     [Test]
@@ -77,7 +127,16 @@ public sealed class CatalogFilteringCommandTests
         await Assert.That(ansiConsole.Output).Contains("composite-pack");
         await Assert.That(ansiConsole.Output).DoesNotContain("raw-pack");
         await Assert.That(ansiConsole.Output).DoesNotContain("hidden-composite");
+        await Assert
+            .That(Normalize(ansiConsole.Output))
+            .Contains($"set '{preferenceKey}' to false with 'luna config set' to include them.");
     }
+
+    private static string Normalize(string output) =>
+        string.Join(
+            ' ',
+            output.Split((char[])[' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)
+        );
 
     [Test]
     [Arguments("discover")]

@@ -29,9 +29,9 @@ rejected rather than followed.
 
 Luna stores local-user and global-user trust in
 `<profile>/.lunapack/config.yml`. A non-empty `LUNAPACK_USER_PROFILE` replaces
-the current user profile for settings, lifecycle sidecars, and project Git
-metadata. It does not change the selected workspace, Git link content cache, or
-process environment.
+the current user profile for settings, lifecycle sidecars, project Git
+metadata, and immutable Git/OCI pack-content caches. It does not change the
+selected workspace, Git link content cache, or process environment.
 Source-ignore preferences are stored alongside it in
 `<profile>/.lunapack/source-ignores.yml`.
 Lifecycle script policy is stored in
@@ -95,13 +95,20 @@ move these caches.
 
 Ordinary Git pack sources use a project-scoped metadata cache below
 `<profile>/.lunapack/cache/git-sources/<project-sha256>`, outside the
-repository. They do not keep persistent repository clones there. Discovery and
-pack materialization use best-effort-cleaned private roots below
-`<profile>/.lunapack/cache/tmp`; OCI content is not kept in a
-persistent cache. Legacy
+repository. Luna also keeps verified immutable pack material below
+`<profile>/.lunapack/cache/pack-content/{git,oci}`. Git entries are selected only
+after the configured ref resolves to an exact commit; OCI entries are selected
+only after the tag resolves to an exact manifest digest. A hit is restored into
+an isolated operation workspace and revalidated through the normal pack,
+policy, script, and provenance paths. Credentials, trust decisions, and
+transport-policy results are never persisted there.
+
+Discovery and pack lifecycle work continue to use best-effort-cleaned private
+roots below `<profile>/.lunapack/cache/tmp`. Legacy
 `<workspace>/.lunapack/git-sources` entries are migrated and removed on use. See
-[Understand Git source behavior](../advanced/git-source-behavior.md) for cache
-contents, temporary paths, and default-branch reuse.
+[Understand Git source behavior](../advanced/git-source-behavior.md) for Git
+identity, temporary paths, and default-branch reuse, and
+[`luna cache`](commands/cache.md) for all cleanup locations.
 `luna init` does not create or modify `.gitignore`. Use
 [`luna cache info`](commands/cache.md) to inspect these
 locations and `luna cache clean` or `luna cache prune --days <N>` to remove

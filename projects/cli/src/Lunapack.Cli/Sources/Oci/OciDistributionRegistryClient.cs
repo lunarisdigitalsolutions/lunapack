@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 
@@ -18,6 +19,7 @@ internal sealed class OciDistributionRegistryClient(
 ) : IOciRegistryClient, IOciRegistryAvailabilityClient
 {
     public const long MaximumMetadataBytes = 1024 * 1024;
+    internal const string TestCaEnvironmentVariable = "LUNAPACK_OCI_TEST_CA_CERTIFICATE";
     private static readonly TimeSpan _defaultTimeout = TimeSpan.FromSeconds(45);
     private static readonly SearchValues<char> _lowercaseHexCharacters = SearchValues.Create(
         "0123456789abcdef"
@@ -986,7 +988,66 @@ internal sealed class OciDistributionRegistryClient(
         };
 
     internal static SocketsHttpHandler CreateDefaultHandler(bool allowAutoRedirect) =>
-        new() { AllowAutoRedirect = allowAutoRedirect };
+        CreateDefaultHandler(
+            allowAutoRedirect,
+            Environment.GetEnvironmentVariable(TestCaEnvironmentVariable)
+        );
+
+    internal static SocketsHttpHandler CreateDefaultHandler(
+        bool allowAutoRedirect,
+        string? customTestCaPath
+    )
+    {
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = allowAutoRedirect };
+        if (string.IsNullOrWhiteSpace(customTestCaPath))
+        {
+            return handler;
+        }
+
+        try
+        {
+            // This opt-in replaces platform trust for the local fixture only. Its generated
+            // certificates have no CRL or OCSP endpoints, so revocation is checked nowhere.
+            var customRoot = LoadCustomTestRoot(customTestCaPath);
+            var chainPolicy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                RevocationMode = X509RevocationMode.NoCheck,
+                RevocationFlag = X509RevocationFlag.ExcludeRoot,
+                DisableCertificateDownloads = true,
+            };
+            chainPolicy.CustomTrustStore.Add(customRoot);
+
+            // The fixture root is the only trust override. Let the platform TLS stack retain
+            // certificate-name validation; its managed callback path is unreliable in Native AOT.
+            handler.UseProxy = false;
+            handler.SslOptions.CertificateRevocationCheckMode = X509RevocationMode.NoCheck;
+            handler.SslOptions.CertificateChainPolicy = chainPolicy;
+            return handler;
+        }
+        catch
+        {
+            handler.Dispose();
+            throw;
+        }
+    }
+
+    private static X509Certificate2 LoadCustomTestRoot(string path)
+    {
+        var certificate = X509CertificateLoader.LoadCertificateFromFile(path);
+        var basicConstraints = certificate
+            .Extensions.OfType<X509BasicConstraintsExtension>()
+            .FirstOrDefault();
+        if (basicConstraints?.CertificateAuthority != true)
+        {
+            certificate.Dispose();
+            throw new CryptographicException(
+                $"The {TestCaEnvironmentVariable} certificate must be a CA certificate."
+            );
+        }
+
+        return certificate;
+    }
 
     private async Task<OciRegistryResult<T>> ExecuteAsync<T>(
         Func<CancellationToken, Task<T>> operation,

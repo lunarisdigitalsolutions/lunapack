@@ -89,8 +89,24 @@ matching native GitHub-hosted runners: Windows x64, Linux x64/Arm64, and macOS
 x64/Arm64. Each runner also creates its Native AOT RID-specific NuGet package.
 After the shared build action completes, every native build matrix entry executes
 the complete pack lifecycle sanity check against its local publish output:
-`win-x64`, `linux-x64`, `linux-arm64`, `osx-x64`, and `osx-arm64`. Any native
-sanity failure fails the aggregate build job and blocks release.
+`win-x64`, `linux-x64`, `linux-arm64`, `osx-x64`, and `osx-arm64`. Each check
+runs Git and OCI in separate workspaces and source configurations. The OCI phase
+starts an ephemeral HTTPS Distribution-compatible registry, trusts only its
+generated CA for the Luna process, publishes the sanity pack with Luna, and
+verifies the repository, tag, and manifest digest without an external OCI client.
+The report separates provider, command, cache hit/miss state, raw elapsed time,
+budget, and outcome. The action inputs
+`git-cached-operation-budget-seconds`,
+`git-network-operation-budget-seconds`,
+`oci-cached-operation-budget-seconds`, and
+`oci-network-operation-budget-seconds` default to 15, 90, 30, and 120 seconds.
+The four limits are independent; a zero limit disables only that gate. Legacy
+common cached/network inputs remain available for callers that intentionally
+override both providers. The full report is emitted before any timing assertion
+fails. Native runners require PowerShell 7 and Go to build the pinned registry;
+Docker, globally installed certificates, and external OCI tooling are not
+required. Any native sanity failure fails the aggregate build job and blocks
+release, and the registry fixture is stopped and removed on every exit path.
 The release action rejects a missing, duplicate, or unexpected archive before
 dispatch. The NuGet publisher performs the equivalent RID package validation
 when its channel starts.

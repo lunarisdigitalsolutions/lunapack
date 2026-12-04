@@ -58,7 +58,7 @@ public sealed class CacheLocationCatalogTests
             fileSystem.Path.Combine(userProfile, ".lunapack", "cache", "git-sources")
         );
 
-        await Assert.That(locations.Count).IsEqualTo(7);
+        await Assert.That(locations.Count).IsEqualTo(9);
         await Assert
             .That(GetRoot(locations, CacheLocationKind.GitLinkContent))
             .IsEqualTo(gitLinkEntriesRoot);

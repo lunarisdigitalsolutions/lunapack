@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Sources.Git;
 
 namespace Lunapack.Cli.Cache;
@@ -10,17 +11,20 @@ internal sealed class CacheInventoryService
     private readonly IFileSystem _fileSystem;
     private readonly Func<string, IReadOnlyList<CacheLocation>> _locationResolver;
     private readonly TimeProvider _timeProvider;
+    private readonly ResourceLimits _resourceLimits;
 
     public CacheInventoryService(
         IFileSystem fileSystem,
         TimeProvider? timeProvider = null,
         Func<string, IReadOnlyList<CacheLocation>>? locationResolver = null,
-        GitSourceCache? gitSourceCache = null
+        GitSourceCache? gitSourceCache = null,
+        ResourceLimits? resourceLimits = null
     )
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
         _fileSystem = fileSystem;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _resourceLimits = resourceLimits ?? ResourceLimits.Default;
         _locationResolver =
             locationResolver
             ?? (
@@ -89,17 +93,14 @@ internal sealed class CacheInventoryService
             }
 
             var observedAtUtc = _timeProvider.GetUtcNow();
-            var (sizeBytes, lastWriteTimeUtc) = MeasureContents(entryPath);
-            var age =
-                lastWriteTimeUtc > observedAtUtc ? TimeSpan.Zero : observedAtUtc - lastWriteTimeUtc;
             return ManifestOperationResult<CacheEntry>.Success(
-                preview with
-                {
-                    SizeBytes = sizeBytes,
-                    LastWriteTimeUtc = lastWriteTimeUtc,
-                    Age = age,
-                    IsActive = false,
-                }
+                MeasureValidatedEntry(
+                    preview.Location,
+                    entryPath,
+                    preview.CoordinatedPath,
+                    observedAtUtc,
+                    isActive: false
+                )
             );
         }
         catch (Exception exception)
@@ -230,6 +231,7 @@ internal sealed class CacheInventoryService
         DateTimeOffset observedAtUtc
     )
     {
+        var provider = GetPackContentProvider(location.Kind);
         var validatedEntry = CachePathGuard.ValidateEntry(
             _fileSystem,
             location.Root,
@@ -238,6 +240,19 @@ internal sealed class CacheInventoryService
         );
         if (validatedEntry.Value is not { } entryPath)
         {
+            if (provider is { } packProvider)
+            {
+                return CreatePackContentTombstone(
+                    location,
+                    path,
+                    path,
+                    observedAtUtc,
+                    isActive: false,
+                    packProvider,
+                    validatedEntry.Error ?? "The pack-content cache entry path is invalid."
+                );
+            }
+
             throw new IOException(validatedEntry.Error ?? "The cache entry is invalid.");
         }
 
@@ -247,21 +262,145 @@ internal sealed class CacheInventoryService
         var probe = CacheEntryLease.Probe(_fileSystem, location, coordinatedPath);
         if (probe.Status is CacheEntryLeaseStatus.Failed)
         {
+            if (provider is { } packProvider)
+            {
+                return CreatePackContentTombstone(
+                    location,
+                    entryPath,
+                    coordinatedPath,
+                    observedAtUtc,
+                    isActive: false,
+                    packProvider,
+                    probe.Error ?? "Unable to determine cache entry activity."
+                );
+            }
+
             throw new IOException(probe.Error ?? "Unable to determine cache entry activity.");
         }
 
-        var (sizeBytes, lastWriteTimeUtc) = MeasureContents(entryPath);
+        return MeasureValidatedEntry(
+            location,
+            entryPath,
+            coordinatedPath,
+            observedAtUtc,
+            probe.Status is CacheEntryLeaseStatus.Active
+        );
+    }
+
+    private CacheEntry MeasureValidatedEntry(
+        CacheLocation location,
+        string entryPath,
+        string coordinatedPath,
+        DateTimeOffset observedAtUtc,
+        bool isActive
+    )
+    {
+        try
+        {
+            var (sizeBytes, lastWriteTimeUtc) = MeasureContents(entryPath);
+            var age =
+                lastWriteTimeUtc > observedAtUtc ? TimeSpan.Zero : observedAtUtc - lastWriteTimeUtc;
+            var inspection = GetPackContentInspection(location, entryPath);
+            return new(
+                location,
+                entryPath,
+                sizeBytes,
+                lastWriteTimeUtc,
+                age,
+                isActive,
+                coordinatedPath,
+                inspection
+            );
+        }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+                        or OverflowException
+            )
+        {
+            if (GetPackContentProvider(location.Kind) is not { } provider)
+            {
+                throw;
+            }
+
+            return CreatePackContentTombstone(
+                location,
+                entryPath,
+                coordinatedPath,
+                observedAtUtc,
+                isActive,
+                provider,
+                exception.Message
+            );
+        }
+    }
+
+    private PackContentCacheEntryInspection? GetPackContentInspection(
+        CacheLocation location,
+        string entryPath
+    ) =>
+        GetPackContentProvider(location.Kind) is { } provider
+            ? PackContentCacheVerifier.Inspect(
+                _fileSystem,
+                location.Root,
+                entryPath,
+                provider,
+                _resourceLimits
+            )
+            : null;
+
+    private CacheEntry CreatePackContentTombstone(
+        CacheLocation location,
+        string entryPath,
+        string coordinatedPath,
+        DateTimeOffset observedAtUtc,
+        bool isActive,
+        PackContentCacheProvider provider,
+        string error
+    )
+    {
+        var lastWriteTimeUtc = GetBoundedLastWriteTime(entryPath, observedAtUtc);
         var age =
             lastWriteTimeUtc > observedAtUtc ? TimeSpan.Zero : observedAtUtc - lastWriteTimeUtc;
         return new(
             location,
             entryPath,
-            sizeBytes,
+            SizeBytes: 0,
             lastWriteTimeUtc,
             age,
-            probe.Status is CacheEntryLeaseStatus.Active,
-            coordinatedPath
+            isActive,
+            coordinatedPath,
+            PackContentCacheVerifier.FailureInspection(provider, error)
         );
+    }
+
+    private DateTimeOffset GetBoundedLastWriteTime(string entryPath, DateTimeOffset fallback)
+    {
+        try
+        {
+            var attributes = _fileSystem.File.GetAttributes(entryPath);
+            if (attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return fallback;
+            }
+
+            return attributes.HasFlag(FileAttributes.Directory)
+                ? new(_fileSystem.Directory.GetLastWriteTimeUtc(entryPath))
+                : new(_fileSystem.File.GetLastWriteTimeUtc(entryPath));
+        }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+            )
+        {
+            return fallback;
+        }
     }
 
     private (long SizeBytes, DateTimeOffset LastWriteTimeUtc) MeasureContents(string entryPath)
@@ -274,20 +413,36 @@ internal sealed class CacheInventoryService
 
         if (!attributes.HasFlag(FileAttributes.Directory))
         {
+            if (attributes.HasFlag(FileAttributes.Device))
+            {
+                throw new IOException("Cache entry is not a regular file.");
+            }
+
             var length = _fileSystem.FileInfo.New(entryPath).Length;
-            return (checked(length), new(_fileSystem.File.GetLastWriteTimeUtc(entryPath)));
+            return (length, new(_fileSystem.File.GetLastWriteTimeUtc(entryPath)));
         }
 
-        var rootTimestamp = new DateTimeOffset(
+        return MeasureDirectoryContents(entryPath);
+    }
+
+    private (long SizeBytes, DateTimeOffset LastWriteTimeUtc) MeasureDirectoryContents(
+        string entryPath
+    )
+    {
+        var lastWriteTimeUtc = new DateTimeOffset(
             _fileSystem.Directory.GetLastWriteTimeUtc(entryPath)
         );
-        var lastWriteTimeUtc = rootTimestamp;
         long sizeBytes = 0;
         long entryCount = 0;
-        var pending = new Stack<string>();
-        pending.Push(entryPath);
+        var pending = new Stack<string>([entryPath]);
         while (pending.TryPop(out var directory))
         {
+            var directoryAttributes = _fileSystem.File.GetAttributes(directory);
+            if (directoryAttributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                throw new IOException("Cache entry contains a link or reparse point.");
+            }
+
             foreach (
                 var child in _fileSystem.Directory.EnumerateFileSystemEntries(
                     directory,
@@ -297,10 +452,10 @@ internal sealed class CacheInventoryService
             )
             {
                 entryCount++;
-                if (entryCount > ResourceLimits.Default.FilesPerGraph)
+                if (entryCount > _resourceLimits.FilesPerGraph)
                 {
                     throw new IOException(
-                        $"Cache entry contains more than {ResourceLimits.Default.FilesPerGraph} filesystem entries."
+                        $"Cache entry contains more than {_resourceLimits.FilesPerGraph} filesystem entries."
                     );
                 }
 
@@ -312,27 +467,32 @@ internal sealed class CacheInventoryService
 
                 if (childAttributes.HasFlag(FileAttributes.Directory))
                 {
-                    var timestamp = new DateTimeOffset(
+                    var directoryTimestamp = new DateTimeOffset(
                         _fileSystem.Directory.GetLastWriteTimeUtc(child)
                     );
-                    if (timestamp > lastWriteTimeUtc)
+                    if (directoryTimestamp > lastWriteTimeUtc)
                     {
-                        lastWriteTimeUtc = timestamp;
+                        lastWriteTimeUtc = directoryTimestamp;
                     }
 
                     pending.Push(child);
                     continue;
                 }
 
+                if (childAttributes.HasFlag(FileAttributes.Device))
+                {
+                    throw new IOException($"Cache entry contains a non-regular file '{child}'.");
+                }
+
                 var length = _fileSystem.FileInfo.New(child).Length;
-                sizeBytes = checked(sizeBytes + length);
-                if (sizeBytes > ResourceLimits.Default.OciExpandedBytes)
+                if (length > _resourceLimits.OciExpandedBytes - sizeBytes)
                 {
                     throw new IOException(
-                        $"Cache entry exceeds the {ResourceLimits.Default.OciExpandedBytes} byte inventory bound."
+                        $"Cache entry exceeds the {_resourceLimits.OciExpandedBytes} byte inventory bound."
                     );
                 }
 
+                sizeBytes += length;
                 var fileTimestamp = new DateTimeOffset(_fileSystem.File.GetLastWriteTimeUtc(child));
                 if (fileTimestamp > lastWriteTimeUtc)
                 {
@@ -343,4 +503,12 @@ internal sealed class CacheInventoryService
 
         return (sizeBytes, lastWriteTimeUtc);
     }
+
+    private static PackContentCacheProvider? GetPackContentProvider(CacheLocationKind kind) =>
+        kind switch
+        {
+            CacheLocationKind.GitPackContent => PackContentCacheProvider.Git,
+            CacheLocationKind.OciPackContent => PackContentCacheProvider.Oci,
+            _ => null,
+        };
 }

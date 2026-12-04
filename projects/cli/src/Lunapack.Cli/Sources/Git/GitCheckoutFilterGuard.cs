@@ -13,6 +13,11 @@ internal sealed class GitCheckoutFilterGuard(
 {
     private const int MaximumCheckoutPathCharacters = 4 * 1024 * 1024;
 
+    // One check-attr process per megabyte of paths keeps typical pack repositories to a single
+    // process, while each output record is bounded by its path plus the attribute name and value.
+    private const int MaximumBatchPathCharacters = 1024 * 1024;
+    private const int MaximumAttributeRecordOverheadCharacters = 64;
+
     internal async Task<ManifestOperationResult<bool>> VerifyAsync(
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
@@ -97,7 +102,10 @@ internal sealed class GitCheckoutFilterGuard(
         var pendingCharacters = 0;
         foreach (var path in paths)
         {
-            if (pendingPaths.Count > 0 && pendingCharacters + path.Length + 1 > 16 * 1024)
+            if (
+                pendingPaths.Count > 0
+                && pendingCharacters + path.Length + 1 > MaximumBatchPathCharacters
+            )
             {
                 var batch = await VerifyBatchAsync(
                     workingDirectory,
@@ -210,7 +218,9 @@ internal sealed class GitCheckoutFilterGuard(
                 transportMode,
                 repositoryUrl,
                 string.Join('\0', paths) + '\0',
-                gitIndexPath
+                gitIndexPath,
+                paths.Sum(path => path.Length + 1)
+                    + (paths.Count * MaximumAttributeRecordOverheadCharacters)
             ),
             operationCancellation,
             callerCancellation

@@ -1,0 +1,37 @@
+name: Start local OCI registry fixture
+description: >-
+  Build the pinned official distribution/cmd/registry with the installed Go toolchain,
+  start a loopback-only HTTPS registry, and return process-scoped test CA state. Docker
+  is not required and the fixture CA is never installed in a host trust store.
+
+inputs:
+  fixture-directory:
+    description: Private directory for registry binaries, certificates, logs, and data.
+    required: true
+
+outputs:
+  registry-url:
+    description: Loopback HTTPS registry URL.
+    value: ${{ steps.start.outputs.registry-url }}
+  ca-certificate:
+    description: Path to the generated root CA certificate for the consuming process.
+    value: ${{ steps.start.outputs.ca-certificate }}
+  state-directory:
+    description: Fixture state directory required for safe teardown.
+    value: ${{ steps.start.outputs.state-directory }}
+
+runs:
+  using: composite
+  steps:
+    - name: Start registry
+      id: start
+      shell: pwsh
+      env:
+        FIXTURE_DIRECTORY: ${{ inputs.fixture-directory }}
+        START_REGISTRY_SCRIPT: ${{ github.workspace }}/scripts/Start-LocalOciRegistry.ps1
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $fixture = & $env:START_REGISTRY_SCRIPT -FixtureDirectory $env:FIXTURE_DIRECTORY
+        "registry-url=$($fixture.RegistryUrl)" >> $env:GITHUB_OUTPUT
+        "ca-certificate=$($fixture.CaCertificatePath)" >> $env:GITHUB_OUTPUT
+        "state-directory=$($fixture.StateDirectory)" >> $env:GITHUB_OUTPUT

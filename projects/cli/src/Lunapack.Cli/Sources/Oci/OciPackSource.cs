@@ -2,6 +2,7 @@ using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Authoring;
 using Lunapack.Cli.Packs.Manifest;
@@ -26,7 +27,8 @@ internal sealed class OciPackSource : IDisposable
         ISourceCredentialStore? credentialStore = null,
         IOciCredentialPrompt? credentialPrompt = null,
         IOciAccessTokenProvider? accessTokenProvider = null,
-        IOperationSnapshotSecurity? operationSnapshotSecurity = null
+        IOperationSnapshotSecurity? operationSnapshotSecurity = null,
+        PackContentCache? packContentCache = null
     )
     {
         _registryClient =
@@ -42,7 +44,8 @@ internal sealed class OciPackSource : IDisposable
             fileSystem,
             _registryClient,
             _credentialCoordinator,
-            new PackManifestStore(fileSystem)
+            new PackManifestStore(fileSystem),
+            packContentCache ?? new PackContentCache(fileSystem)
         );
         _discovery = new OciPackDiscovery(
             fileSystem,

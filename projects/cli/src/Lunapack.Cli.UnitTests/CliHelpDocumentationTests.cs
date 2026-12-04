@@ -37,8 +37,16 @@ public sealed class CliHelpDocumentationTests
             "<id>... --source <name>",
             ["--source", "-s", "--project", "--global"]
         ),
-        new("discover", null, ["--versions", "-v", "--allow-draft", "--only-composites"]),
-        new("search", "<term>", ["--versions", "-v", "--allow-draft", "--only-composites"]),
+        new(
+            "discover",
+            null,
+            ["--versions", "-v", "--allow-draft", "--only-composites", "--format"]
+        ),
+        new(
+            "search",
+            "<term>",
+            ["--versions", "-v", "--allow-draft", "--only-composites", "--format"]
+        ),
         new("validate", "<pack-reference>", ["--format"]),
         new("pack validate", null, ["--allow-hidden-characters"]),
         new("publish", "<folder> --target <source>", ["--target", "--allow-hidden-characters"]),

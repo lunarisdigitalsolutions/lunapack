@@ -146,43 +146,69 @@ materialize unrelated repository content into the consuming workspace.
 
 ### Requirement: Cache immutable Git link source content
 
-LunaPack SHALL cache Git link content by stable configured-source identity and
-resolved commit under the operating system's user cache location:
-`%LOCALAPPDATA%\LunaPack\cache\sources\entries` on Windows,
-`$XDG_CACHE_HOME/lunapack/sources/entries` or
-`~/.cache/lunapack/sources/entries` on Linux, and
-`~/Library/Caches/LunaPack/sources/entries` on macOS. Cache reuse SHALL require
-an exact source identity and commit match. Cache contents SHALL remain
-generated source material rather than project configuration or lock state.
+LunaPack SHALL cache validated Git link material by stable configured-source
+identity and resolved commit under the documented platform user-cache namespace.
+Reuse SHALL require an exact source and commit match. Cached material SHALL remain
+generated source content rather than project configuration, lock state, or
+credentials, and one commit SHALL remain distinct from every other commit.
 
 #### Scenario: Reuse an immutable cached commit
 
-- **WHEN** a later link operation resolves the same configured-source identity and commit already present in cache
-- **THEN** LunaPack reuses validated cached content without changing resolved behavior
+- **WHEN** a later link operation resolves the same configured-source identity
+  and commit already present in cache
+- **THEN** LunaPack reuses validated cached content without changing resolved
+  behavior
 
 #### Scenario: Isolate commits in cache
 
 - **WHEN** one source resolves to a new commit
-- **THEN** LunaPack stores or reuses content under that commit without replacing content cached for the prior commit
+- **THEN** LunaPack stores or reuses content under that commit without replacing
+  content cached for the prior commit
+
+#### Scenario: Use the platform user-cache location
+
+- **WHEN** LunaPack persists Git link content
+- **THEN** it uses `%LOCALAPPDATA%\LunaPack\cache\sources\entries` on Windows,
+  `$XDG_CACHE_HOME/lunapack/sources/entries` or
+  `~/.cache/lunapack/sources/entries` on Linux, and
+  `~/Library/Caches/LunaPack/sources/entries` on macOS
 
 ### Requirement: Normalize source identity and enforce fingerprint uniqueness
 
-LunaPack SHALL derive a source fingerprint independently of its configured identifier. A Git fingerprint SHALL combine a sanitized normalized repository identity, canonical Git ref, and normalized repository-relative base path. Supported HTTPS, SSH, and scp-style URLs for the same repository SHALL share an identity; transport and embedded credentials SHALL not be part of it. For `github.com`, host, owner, and repository names SHALL be lowercase and an optional `.git` suffix and trailing separators SHALL be removed. The base path SHALL use `/`, collapse redundant separators and `.` segments, reject escaping `..` segments, omit unnecessary trailing separators, and represent the repository root as `/`. A local workspace source fingerprint SHALL use its canonical filesystem path and SHALL remain distinct from every Git fingerprint. `lunapack.yml` SHALL contain at most one source for each fingerprint.
+LunaPack SHALL derive each source fingerprint from a normalized source identity,
+canonical ref, and normalized repository-relative base path rather than the
+configured identifier. Supported transports for the same repository SHALL
+normalize together without persisting credentials or transport details. Local
+workspace identity SHALL remain distinct, and duplicate fingerprints SHALL be
+rejected. Base paths SHALL remain confined to the repository root and use a
+stable separator and segment form.
 
 #### Scenario: Match GitHub HTTPS and SSH forms
 
-- **WHEN** two Git declarations identify the same GitHub repository, canonical ref, and base path through supported HTTPS and SSH URL forms
-- **THEN** LunaPack computes the same fingerprint for both declarations
+- **WHEN** supported HTTPS, SSH, or scp-style declarations identify the same
+  GitHub repository, ref, and base path
+- **THEN** LunaPack computes one fingerprint without URL credentials, transport,
+  an optional `.git` suffix, or unnecessary trailing separators
+
+#### Scenario: Normalize GitHub and base-path spelling
+
+- **WHEN** GitHub host, owner, or repository casing differs, or a base path uses
+  redundant separators or `.` segments
+- **THEN** LunaPack lowercases the GitHub identity and canonicalizes the path to
+  `/` separators while representing the repository root as `/`
 
 #### Scenario: Distinguish source roots
 
-- **WHEN** two Git declarations use the same repository and canonical ref but different normalized base paths
+- **WHEN** two Git declarations use the same repository and canonical ref but
+  different normalized base paths
 - **THEN** LunaPack computes different fingerprints
 
-#### Scenario: Reject duplicate configured fingerprints
+#### Scenario: Reject escaping or duplicate identities
 
-- **WHEN** two workspace source identifiers normalize to the same fingerprint
-- **THEN** LunaPack rejects the workspace configuration before catalog or lifecycle mutation
+- **WHEN** a base path contains escaping `..` segments or two workspace source
+  identifiers normalize to one fingerprint
+- **THEN** LunaPack rejects the source configuration before catalog or lifecycle
+  mutation
 
 #### Scenario: Keep local and Git sources distinct
 
@@ -191,41 +217,65 @@ LunaPack SHALL derive a source fingerprint independently of its configured ident
 
 ### Requirement: Canonicalize requested Git refs
 
-LunaPack SHALL preserve an exact commit as an immutable ref identity and SHALL canonicalize a resolvable symbolic ref to its complete Git ref before fingerprint matching or persistence for a pack-defined source. A short branch name SHALL canonicalize to `refs/heads/<name>` and a short tag name SHALL canonicalize to `refs/tags/<name>`. LunaPack SHALL reject a short ref that resolves to both a branch and a tag and SHALL require the complete ref. Workspace Git sources MAY omit a ref and SHALL retain existing remote-HEAD behavior; a source without an unambiguous effective ref SHALL not satisfy a pack-defined source requirement.
+LunaPack SHALL preserve exact commit selectors and canonicalize symbolic Git refs
+before fingerprint matching or persistence for pack-defined sources. Short refs
+SHALL resolve to one complete branch or tag ref; ambiguous or unresolved
+selectors SHALL fail. Workspace sources without a ref MAY retain existing
+remote-HEAD behavior.
 
 #### Scenario: Canonicalize a branch
 
 - **WHEN** `main` resolves only as a remote branch
-- **THEN** LunaPack uses `refs/heads/main` in the source fingerprint and persisted pack-defined source
+- **THEN** LunaPack uses `refs/heads/main` in the fingerprint and persisted
+  pack-defined source
+
+#### Scenario: Canonicalize a tag
+
+- **WHEN** a short selector resolves only as a remote tag
+- **THEN** LunaPack uses `refs/tags/<name>` in the fingerprint and persisted
+  pack-defined source
 
 #### Scenario: Reject an ambiguous short ref
 
 - **WHEN** a short ref resolves to both a branch and a tag
-- **THEN** LunaPack returns a non-success result that identifies both complete ref choices
+- **THEN** LunaPack returns a non-success result that identifies both complete ref
+  choices
 
 #### Scenario: Distinguish commit and branch identities
 
 - **WHEN** a branch and an exact commit currently resolve to the same commit
-- **THEN** LunaPack computes different fingerprints because their update semantics differ
+- **THEN** LunaPack computes different fingerprints because their update semantics
+  differ
 
 ### Requirement: Materialize external source content safely
 
-LunaPack SHALL resolve each approved external Git source to an immutable commit before reading selected content. It SHALL confine source paths and followed symbolic links to the resolved source root, SHALL never execute external-source content, and SHALL use the existing Git timeout, cancellation, credential, and process-isolation rules. Equivalent source fingerprints at the same resolved commit SHALL share reconstructable cache content keyed by fingerprint and commit, regardless of URL transport or pack alias.
+LunaPack SHALL resolve each approved external Git source to an immutable commit
+before reading selected content. Paths and followed links SHALL remain under the
+resolved root, source content SHALL not execute, and normal timeout,
+cancellation, credential, and process-isolation protections SHALL apply.
+Equivalent source identities at the same commit MAY share reconstructable
+content.
 
 #### Scenario: Reuse one cached external source
 
-- **WHEN** multiple packs require equivalent source fingerprints that resolve to the same commit
-- **THEN** LunaPack may materialize one cache entry and use it for every mapped pack alias
+- **WHEN** multiple packs require equivalent source fingerprints that resolve to
+  the same commit
+- **THEN** LunaPack may materialize one cache entry and use it for every mapped
+  pack alias
 
 #### Scenario: Reject source-root escape
 
-- **WHEN** an external selector or followed symbolic link resolves outside the approved source root
-- **THEN** LunaPack returns a non-success result before changing project configuration, managed files, or lock state
+- **WHEN** an external selector or followed symbolic link resolves outside the
+  approved source root
+- **THEN** LunaPack returns a non-success result before changing project
+  configuration, managed files, or lock state
 
 #### Scenario: Keep credentials out of persisted identity
 
-- **WHEN** source access uses credentials supplied by supported Git credential handling
-- **THEN** LunaPack omits those credentials from fingerprints, configuration, lock state, console output, audit output, and logs
+- **WHEN** source access uses credentials supplied by supported Git credential
+  handling
+- **THEN** LunaPack omits those credentials from fingerprints, configuration,
+  lock state, console output, audit output, and logs
 
 ### Requirement: Deny insecure Git transports by default
 
@@ -373,3 +423,54 @@ Required Git sources SHALL still fail the affected operation without mutation.
 - **WHEN** update needs a pack's locked Git source and authentication fails
 - **THEN** Luna fails that update with Git authentication guidance and preserves
   files and project state
+
+### Requirement: Cache selected Git pack content by resolved commit
+
+After a configured Git source resolves successfully and selected pack content
+passes existing materialization and validation, LunaPack SHALL persist the
+materialized pack content under the shared immutable pack-content cache. Reuse
+SHALL require an exact normalized source, selected pack root, full commit, and
+cache format match. A hit SHALL avoid repository setup and selected blob
+transfer for that pack while retaining ref resolution and all normal lifecycle
+validation.
+
+#### Scenario: Reuse selected content from an unchanged commit
+
+- **WHEN** a Git source resolves to a commit already present for the selected
+  pack root in a verified cache entry
+- **THEN** Luna restores that content through isolated staging without creating a
+  fresh sparse Git workspace for the selected pack
+
+#### Scenario: Materialize changed commit content
+
+- **WHEN** a source resolves to a commit different from its cached entries
+- **THEN** Luna materializes the selected pack from the newly resolved commit and
+  stores a distinct immutable entry
+
+#### Scenario: Preserve transport security checks on reuse
+
+- **WHEN** restoring a cached Git pack requires resolving a mutable remote ref
+- **THEN** Luna performs the existing transport and URL-security checks for that
+  remote resolution and does not reuse cached transport trust
+
+#### Scenario: Verify an exact locked commit remains available
+
+- **WHEN** a configured ref is an exact commit and a verified entry for it exists
+- **THEN** Luna completes a bounded online availability and authentication check
+  under current transport policy before reuse; a failed check returns that
+  failure instead of cached content
+
+### Requirement: Include Git pack content cache in shared source cache management
+
+Git pack-content entries SHALL use the same user cache ownership, operation
+lease, confinement, inventory, clean, and prune rules as other persistent
+Git source material. Equivalent immutable content may be shared by multiple
+configured aliases only when their normalized Git source identity, pack root,
+and resolved commit match.
+
+#### Scenario: Keep credentials out of Git content cache metadata
+
+- **WHEN** a Git pack-content entry is created for a source accessed with Git
+  credentials
+- **THEN** cache metadata, names, inventory, and diagnostics contain no embedded
+  credentials
