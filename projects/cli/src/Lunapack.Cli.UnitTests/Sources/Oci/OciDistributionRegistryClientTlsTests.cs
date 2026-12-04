@@ -1,5 +1,3 @@
-using System.Net.Http;
-using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Lunapack.Cli.Sources.Oci;
@@ -17,6 +15,7 @@ public sealed class OciDistributionRegistryClientTlsTests
         );
 
         await Assert.That(handler.SslOptions.RemoteCertificateValidationCallback).IsNull();
+        await Assert.That(handler.SslOptions.CertificateChainPolicy).IsNull();
         await Assert.That(handler.UseProxy).IsTrue();
     }
 
@@ -32,17 +31,11 @@ public sealed class OciDistributionRegistryClientTlsTests
                 allowAutoRedirect: true,
                 customTestCaPath: caPath
             );
-            var validate = handler.SslOptions.RemoteCertificateValidationCallback;
+            var policy = handler.SslOptions.CertificateChainPolicy!;
 
+            await Assert.That(handler.SslOptions.RemoteCertificateValidationCallback).IsNull();
             await Assert.That(handler.UseProxy).IsFalse();
-            var accepted = validate!(
-                new HttpRequestMessage(),
-                leaf,
-                chain: null,
-                SslPolicyErrors.RemoteCertificateChainErrors
-            );
-
-            await Assert.That(accepted).IsTrue();
+            await Assert.That(BuildWithPolicy(leaf, policy)).IsTrue();
         }
         finally
         {
@@ -51,10 +44,9 @@ public sealed class OciDistributionRegistryClientTlsTests
     }
 
     [Test]
-    public async Task CustomTestCa_WhenHostnameDoesNotMatch_RejectsCertificate()
+    public async Task CustomTestCa_UsesNativeChainAndNameValidation()
     {
         using var root = CreateRootCertificate();
-        using var leaf = CreateServerCertificate(root);
         var caPath = WriteCertificate(root);
         try
         {
@@ -62,17 +54,14 @@ public sealed class OciDistributionRegistryClientTlsTests
                 allowAutoRedirect: true,
                 customTestCaPath: caPath
             );
-            var validate = handler.SslOptions.RemoteCertificateValidationCallback;
+            var policy = handler.SslOptions.CertificateChainPolicy!;
 
-            var accepted = validate!(
-                new HttpRequestMessage(),
-                leaf,
-                chain: null,
-                SslPolicyErrors.RemoteCertificateChainErrors
-                    | SslPolicyErrors.RemoteCertificateNameMismatch
-            );
-
-            await Assert.That(accepted).IsFalse();
+            await Assert.That(handler.SslOptions.RemoteCertificateValidationCallback).IsNull();
+            await Assert.That(policy.TrustMode).IsEqualTo(X509ChainTrustMode.CustomRootTrust);
+            await Assert.That(policy.CustomTrustStore).Contains(root);
+            await Assert.That(policy.VerificationFlags).IsEqualTo(X509VerificationFlags.NoFlag);
+            await Assert.That(policy.RevocationMode).IsEqualTo(X509RevocationMode.NoCheck);
+            await Assert.That(policy.DisableCertificateDownloads).IsTrue();
         }
         finally
         {
@@ -93,21 +82,27 @@ public sealed class OciDistributionRegistryClientTlsTests
                 allowAutoRedirect: true,
                 customTestCaPath: caPath
             );
-            var validate = handler.SslOptions.RemoteCertificateValidationCallback;
 
-            var accepted = validate!(
-                new HttpRequestMessage(),
-                leaf,
-                chain: null,
-                SslPolicyErrors.RemoteCertificateChainErrors
-            );
-
-            await Assert.That(accepted).IsFalse();
+            await Assert
+                .That(BuildWithPolicy(leaf, handler.SslOptions.CertificateChainPolicy!))
+                .IsFalse();
         }
         finally
         {
             File.Delete(caPath);
         }
+    }
+
+    private static bool BuildWithPolicy(X509Certificate2 leaf, X509ChainPolicy policy)
+    {
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = policy.TrustMode;
+        chain.ChainPolicy.CustomTrustStore.AddRange(policy.CustomTrustStore);
+        chain.ChainPolicy.RevocationMode = policy.RevocationMode;
+        chain.ChainPolicy.RevocationFlag = policy.RevocationFlag;
+        chain.ChainPolicy.DisableCertificateDownloads = policy.DisableCertificateDownloads;
+        chain.ChainPolicy.VerificationFlags = policy.VerificationFlags;
+        return chain.Build(leaf);
     }
 
     private static X509Certificate2 CreateRootCertificate(string name = "fixture.test")

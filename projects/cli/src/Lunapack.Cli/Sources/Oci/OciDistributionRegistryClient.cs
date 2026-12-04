@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -1010,16 +1009,20 @@ internal sealed class OciDistributionRegistryClient(
             // This opt-in replaces platform trust for the local fixture only. Its generated
             // certificates have no CRL or OCSP endpoints, so revocation is checked nowhere.
             var customRoot = LoadCustomTestRoot(customTestCaPath);
-            // The custom root is restricted to the loopback registry fixture. Bypass proxy
-            // discovery so Native AOT clients cannot route that fixture through a runner proxy.
+            var chainPolicy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                RevocationMode = X509RevocationMode.NoCheck,
+                RevocationFlag = X509RevocationFlag.ExcludeRoot,
+                DisableCertificateDownloads = true,
+            };
+            chainPolicy.CustomTrustStore.Add(customRoot);
+
+            // The fixture root is the only trust override. Let the platform TLS stack retain
+            // certificate-name validation; its managed callback path is unreliable in Native AOT.
             handler.UseProxy = false;
             handler.SslOptions.CertificateRevocationCheckMode = X509RevocationMode.NoCheck;
-            handler.SslOptions.RemoteCertificateValidationCallback = (
-                _,
-                certificate,
-                _,
-                policyErrors
-            ) => ValidateWithCustomTestRoot(customRoot, certificate, policyErrors);
+            handler.SslOptions.CertificateChainPolicy = chainPolicy;
             return handler;
         }
         catch
@@ -1029,52 +1032,21 @@ internal sealed class OciDistributionRegistryClient(
         }
     }
 
-    private static byte[] LoadCustomTestRoot(string path)
+    private static X509Certificate2 LoadCustomTestRoot(string path)
     {
-        using var certificate = X509CertificateLoader.LoadCertificateFromFile(path);
+        var certificate = X509CertificateLoader.LoadCertificateFromFile(path);
         var basicConstraints = certificate
             .Extensions.OfType<X509BasicConstraintsExtension>()
             .FirstOrDefault();
         if (basicConstraints?.CertificateAuthority != true)
         {
+            certificate.Dispose();
             throw new CryptographicException(
                 $"The {TestCaEnvironmentVariable} certificate must be a CA certificate."
             );
         }
 
-        return certificate.Export(X509ContentType.Cert);
-    }
-
-    private static bool ValidateWithCustomTestRoot(
-        byte[] customRoot,
-        X509Certificate? serverCertificate,
-        SslPolicyErrors policyErrors
-    )
-    {
-        const SslPolicyErrors unacceptablePolicyErrors =
-            SslPolicyErrors.RemoteCertificateNameMismatch
-            | SslPolicyErrors.RemoteCertificateNotAvailable;
-        if (
-            serverCertificate is null
-            || (policyErrors & unacceptablePolicyErrors) != SslPolicyErrors.None
-        )
-        {
-            return false;
-        }
-
-        var existingLeaf = serverCertificate as X509Certificate2;
-        using var ownedLeaf = existingLeaf is null
-            ? X509CertificateLoader.LoadCertificate(serverCertificate.GetRawCertData())
-            : null;
-        var leaf = existingLeaf ?? ownedLeaf!;
-        using var root = X509CertificateLoader.LoadCertificate(customRoot);
-        using var chain = new X509Chain();
-        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-        chain.ChainPolicy.CustomTrustStore.Add(root);
-        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-        chain.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot;
-        chain.ChainPolicy.DisableCertificateDownloads = true;
-        return chain.Build(leaf);
+        return certificate;
     }
 
     private async Task<OciRegistryResult<T>> ExecuteAsync<T>(
