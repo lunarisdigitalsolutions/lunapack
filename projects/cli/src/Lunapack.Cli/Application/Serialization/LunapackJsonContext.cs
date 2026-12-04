@@ -1,5 +1,6 @@
 ﻿using System.Text.Json.Serialization;
 using Lunapack.Cli.Application.Diagnostics;
+using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Links;
 using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.Manifest;
@@ -20,6 +21,8 @@ namespace Lunapack.Cli.Application.Serialization;
 [JsonSerializable(typeof(GitSourceCacheEntry))]
 [JsonSerializable(typeof(LifecycleHookHistoryEntry))]
 [JsonSerializable(typeof(GitLinkCacheMetadata))]
+[JsonSerializable(typeof(PackContentCacheMetadata))]
+[JsonSerializable(typeof(PackContentIntegrityManifest))]
 [JsonSerializable(typeof(OciPackArtifact.OciPackConfig))]
 [JsonSerializable(typeof(OciPackArtifact.OciPackImageManifest))]
 [JsonSerializable(

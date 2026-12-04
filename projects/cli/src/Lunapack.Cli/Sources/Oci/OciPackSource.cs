@@ -2,6 +2,7 @@ using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Authoring;
 using Lunapack.Cli.Packs.Manifest;
@@ -42,7 +43,8 @@ internal sealed class OciPackSource : IDisposable
             fileSystem,
             _registryClient,
             _credentialCoordinator,
-            new PackManifestStore(fileSystem)
+            new PackManifestStore(fileSystem),
+            new PackContentCache(fileSystem)
         );
         _discovery = new OciPackDiscovery(
             fileSystem,

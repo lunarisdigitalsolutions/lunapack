@@ -11,6 +11,8 @@ internal static class CacheLocationDefinitions
         new ProjectGitMetadataCacheCandidateEnumerator();
     private static readonly ICacheCandidateEnumerator _guidCandidates =
         new GuidCacheCandidateEnumerator();
+    private static readonly ICacheCandidateEnumerator _packContentCandidates =
+        new PackContentCacheCandidateEnumerator();
 
     public static CacheLocationRegistry Default { get; } =
         new([
@@ -45,6 +47,8 @@ internal static class CacheLocationDefinitions
                     ),
                 _projectGitCandidates
             ),
+            CreatePackContent(CacheLocationKind.GitPackContent, "Git pack content", "git"),
+            CreatePackContent(CacheLocationKind.OciPackContent, "OCI pack content", "oci"),
             CreateTemporary(
                 CacheLocationKind.GitDiscovery,
                 "Git discovery temporary workspaces",
@@ -70,6 +74,34 @@ internal static class CacheLocationDefinitions
                 _guidCandidates
             ),
         ]);
+
+    private static CacheLocationDefinition CreatePackContent(
+        CacheLocationKind kind,
+        string displayName,
+        string providerDirectory
+    ) =>
+        new(
+            kind,
+            displayName,
+            context =>
+                new(
+                    kind,
+                    context.FileSystem.Path.Combine(
+                        context.SettingsDirectory,
+                        "cache",
+                        "pack-content",
+                        providerDirectory
+                    ),
+                    context.FileSystem.Path.Combine(
+                        context.SettingsDirectory,
+                        "cache",
+                        "pack-content"
+                    ),
+                    context.SettingsDirectory,
+                    RejectRootAliases: true
+                ),
+            _packContentCandidates
+        );
 
     internal static CacheLocation ResolveGitLink(string cacheRoot)
     {
