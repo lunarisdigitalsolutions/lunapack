@@ -17,6 +17,7 @@ public sealed class OciDistributionRegistryClientTlsTests
         );
 
         await Assert.That(handler.SslOptions.RemoteCertificateValidationCallback).IsNull();
+        await Assert.That(handler.UseProxy).IsTrue();
     }
 
     [Test]
@@ -33,6 +34,7 @@ public sealed class OciDistributionRegistryClientTlsTests
             );
             var validate = handler.SslOptions.RemoteCertificateValidationCallback;
 
+            await Assert.That(handler.UseProxy).IsFalse();
             var accepted = validate!(
                 new HttpRequestMessage(),
                 leaf,

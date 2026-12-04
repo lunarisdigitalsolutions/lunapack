@@ -1010,6 +1010,9 @@ internal sealed class OciDistributionRegistryClient(
             // This opt-in replaces platform trust for the local fixture only. Its generated
             // certificates have no CRL or OCSP endpoints, so revocation is checked nowhere.
             var customRoot = LoadCustomTestRoot(customTestCaPath);
+            // The custom root is restricted to the loopback registry fixture. Bypass proxy
+            // discovery so Native AOT clients cannot route that fixture through a runner proxy.
+            handler.UseProxy = false;
             handler.SslOptions.CertificateRevocationCheckMode = X509RevocationMode.NoCheck;
             handler.SslOptions.RemoteCertificateValidationCallback = (
                 _,
