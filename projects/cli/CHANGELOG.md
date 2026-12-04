@@ -26,9 +26,10 @@ Update this section before creating a release tag.
   reuse the cached Git catalog when the source still resolves to the same
   commit, instead of reading every manifest again.
 - Git commands spend less time on overhead. HTTPS security probes now run
-  concurrently, each source ref is resolved once per command, and checkout
-  filter attributes are checked in a single Git process. Install, update, and
-  uninstall each take about a second less.
+  concurrently, each source ref is resolved once per command, checkout filter
+  attributes are checked in one Git process, and sparse-checkout no longer runs
+  a redundant initialization process. Install, update, and uninstall each take
+  about a second less.
 
 ## Version 1.9.0 - 2026-12-03
 

@@ -11,11 +11,11 @@ inputs:
   cached-operation-budget-seconds:
     description: Maximum seconds for commands served from the local workspace or Git source catalog cache. Use 0 to disable.
     required: false
-    default: '3'
+    default: '1.5'
   network-operation-budget-seconds:
     description: Maximum seconds for commands that populate the catalog cache or fetch pack content. Use 0 to disable.
     required: false
-    default: '8'
+    default: '5'
 
 runs:
   using: composite

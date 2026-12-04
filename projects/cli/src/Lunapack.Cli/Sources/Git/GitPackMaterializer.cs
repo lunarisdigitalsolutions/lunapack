@@ -418,11 +418,6 @@ internal sealed class GitPackMaterializer(
                 gitSource.Url
             ),
             (
-                ["-C", workspace, "sparse-checkout", "init", "--no-cone"],
-                GitTransportMode.SecureOnly,
-                null
-            ),
-            (
                 [
                     "-C",
                     workspace,

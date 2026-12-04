@@ -23,7 +23,7 @@ even though the project Git cache already held that commit's catalog.
 
 - Catch large performance regressions before merge without a separate benchmark
   job.
-- Give cached operations a 3-second target and network-bound operations a
+- Give cached operations a 1.5-second target and network-bound operations a
   5-second target, while keeping hosted-runner noise from causing false failures.
 - Keep the Git security probes that run on every network Git call.
 
@@ -43,9 +43,9 @@ native RID gets checked.
 `scripts/Test-CliSanity.ps1` sorts commands into tiers:
 
 - `Cached` covers commands that should only need a ref check and local state.
-  The budget is 3 seconds.
+  The budget is 1.5 seconds.
 - `Network` covers the first catalog read and pack materialization (`discover`,
-  `install`, `update`, `uninstall`). The budget is 8 seconds.
+  `install`, `update`, `uninstall`). The budget is 5 seconds.
 - `Untimed` covers the `luna --version` warm-up. It absorbs first-launch costs
   such as antivirus scans of a freshly published executable.
 
@@ -67,8 +67,9 @@ still runs, so new commits on branch refs are picked up.
 - Bad, because the budgets are coarse: regressions smaller than a few seconds
   are not caught.
 - Bad, because `install`, `update`, and `uninstall` still materialize packs in
-  a fresh sparse Git workspace. That takes around 30 Git processes plus security
-  probes, so these commands get the looser network budget for now.
+  a fresh sparse Git workspace. Sparse-checkout avoids a separate initialization
+  process, but the remaining Git setup, object reads, and security probes mean
+  these commands still get the looser network budget for now.
 
 ### Confirmation
 
