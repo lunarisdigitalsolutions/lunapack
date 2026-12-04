@@ -327,7 +327,29 @@ public static class LocalOciRegistryTlsValidator
                         if ($apiVersion -ne 'registry/2.0') {
                             throw "Registry readiness endpoint returned unexpected Distribution API version '$apiVersion'."
                         }
-                        return
+
+                        $manifestRequest = [System.Net.Http.HttpRequestMessage]::new(
+                            [System.Net.Http.HttpMethod]::Get,
+                            [uri]::new($RegistryUrl, 'v2/lunapack-readiness/manifests/not-found')
+                        )
+                        try {
+                            $null = $manifestRequest.Headers.Accept.ParseAdd(
+                                'application/vnd.oci.image.manifest.v1+json'
+                            )
+                            $manifestResponse = $client.SendAsync($manifestRequest).GetAwaiter().GetResult()
+                            try {
+                                if ([int]$manifestResponse.StatusCode -ne 404) {
+                                    throw "Registry manifest readiness endpoint returned HTTP $([int]$manifestResponse.StatusCode)."
+                                }
+                                return
+                            }
+                            finally {
+                                $manifestResponse.Dispose()
+                            }
+                        }
+                        finally {
+                            $manifestRequest.Dispose()
+                        }
                     }
                     $lastError = "registry returned HTTP $([int]$response.StatusCode)"
                 }
@@ -366,7 +388,7 @@ try {
     $registryExecutable = Install-DistributionRegistry -FixturePath $fixturePath
     $tls = New-LocalTlsCertificate -FixturePath $fixturePath
     $port = Get-AvailableLoopbackPort
-    $registryUrl = "https://localhost:$port"
+    $registryUrl = "https://127.0.0.1:$port"
     $storagePath = Join-Path $fixturePath 'registry-data'
     New-Item -ItemType Directory -Force -Path $storagePath | Out-Null
     $configPath = Join-Path $fixturePath 'config.yml'

@@ -720,8 +720,8 @@ try {
         $OciRegistryStateDirectory = $registryState.StateDirectory
     }
     $registryUri = [uri]$OciRegistryUrl
-    if ($registryUri.Scheme -ne 'https' -or $registryUri.Host -ne 'localhost') {
-        throw "Local OCI registry must use generated HTTPS on localhost: $OciRegistryUrl"
+    if ($registryUri.Scheme -ne 'https' -or $registryUri.Host -ne '127.0.0.1') {
+        throw "Local OCI registry must use generated HTTPS on IPv4 loopback: $OciRegistryUrl"
     }
     if (-not (Test-Path -LiteralPath $OciTestCaCertificate -PathType Leaf)) {
         throw "OCI test CA certificate is missing: $OciTestCaCertificate"
@@ -782,6 +782,17 @@ try {
 }
 catch {
     $failure = $_
+    if (-not [string]::IsNullOrWhiteSpace($OciRegistryStateDirectory)) {
+        foreach ($logName in @('registry-stdout.log', 'registry-stderr.log')) {
+            $logPath = Join-Path $OciRegistryStateDirectory $logName
+            if (Test-Path -LiteralPath $logPath -PathType Leaf) {
+                $log = Get-Content -LiteralPath $logPath -Raw -ErrorAction SilentlyContinue
+                if (-not [string]::IsNullOrWhiteSpace($log)) {
+                    Write-Warning "$logName`:$([Environment]::NewLine)$log"
+                }
+            }
+        }
+    }
 }
 finally {
     [System.Environment]::SetEnvironmentVariable(

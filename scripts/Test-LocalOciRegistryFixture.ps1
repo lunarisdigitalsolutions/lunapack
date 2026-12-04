@@ -17,7 +17,7 @@ try {
     $fixture = & $startScript `
         -FixtureDirectory $FixtureDirectory `
         -ReadinessTimeoutSeconds $ReadinessTimeoutSeconds
-    if (-not $fixture.RegistryUrl.StartsWith('https://localhost:')) {
+    if (-not $fixture.RegistryUrl.StartsWith('https://127.0.0.1:')) {
         throw "Unexpected registry URL: $($fixture.RegistryUrl)"
     }
     if (-not (Test-Path -LiteralPath $fixture.CaCertificatePath -PathType Leaf)) {
