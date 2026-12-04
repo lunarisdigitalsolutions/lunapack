@@ -84,6 +84,79 @@ function Get-AvailableLoopbackPort {
     }
 }
 
+function New-RegistryProcess {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)]
+        [string]$RegistryExecutable,
+        [Parameter(Mandatory)]
+        [string]$ConfigPath,
+        [Parameter(Mandatory)]
+        [string]$WorkingDirectory,
+        [Parameter(Mandatory)]
+        [string]$StdoutPath,
+        [Parameter(Mandatory)]
+        [string]$StderrPath
+    )
+
+    if (-not $PSCmdlet.ShouldProcess($RegistryExecutable, 'Start local OCI registry fixture')) {
+        return
+    }
+
+    if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+        [System.Runtime.InteropServices.OSPlatform]::Windows
+    )) {
+        return Start-Process `
+            -FilePath $RegistryExecutable `
+            -ArgumentList @('serve', "`"$ConfigPath`"") `
+            -WorkingDirectory $WorkingDirectory `
+            -RedirectStandardOutput $StdoutPath `
+            -RedirectStandardError $StderrPath `
+            -PassThru
+    }
+
+    $shell = Get-Command 'sh' -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($null -eq $shell) {
+        throw 'A POSIX shell is required to launch the local OCI registry fixture.'
+    }
+
+    $previousEnvironment = @{
+        LUNAPACK_OCI_FIXTURE_BINARY = $env:LUNAPACK_OCI_FIXTURE_BINARY
+        LUNAPACK_OCI_FIXTURE_CONFIG = $env:LUNAPACK_OCI_FIXTURE_CONFIG
+        LUNAPACK_OCI_FIXTURE_WORKDIR = $env:LUNAPACK_OCI_FIXTURE_WORKDIR
+        LUNAPACK_OCI_FIXTURE_STDOUT = $env:LUNAPACK_OCI_FIXTURE_STDOUT
+        LUNAPACK_OCI_FIXTURE_STDERR = $env:LUNAPACK_OCI_FIXTURE_STDERR
+    }
+    try {
+        $env:LUNAPACK_OCI_FIXTURE_BINARY = $RegistryExecutable
+        $env:LUNAPACK_OCI_FIXTURE_CONFIG = $ConfigPath
+        $env:LUNAPACK_OCI_FIXTURE_WORKDIR = $WorkingDirectory
+        $env:LUNAPACK_OCI_FIXTURE_STDOUT = $StdoutPath
+        $env:LUNAPACK_OCI_FIXTURE_STDERR = $StderrPath
+        $command = 'cd "$LUNAPACK_OCI_FIXTURE_WORKDIR" && ' +
+            'nohup "$LUNAPACK_OCI_FIXTURE_BINARY" serve ' +
+            '"$LUNAPACK_OCI_FIXTURE_CONFIG" </dev/null ' +
+            '>>"$LUNAPACK_OCI_FIXTURE_STDOUT" ' +
+            '2>>"$LUNAPACK_OCI_FIXTURE_STDERR" & printf ''%s\n'' "$!"'
+        $pidOutput = @(& $shell.Source '-c' $command)
+        if ($LASTEXITCODE -ne 0 -or $pidOutput.Count -ne 1) {
+            throw 'Unable to launch the detached local OCI registry fixture.'
+        }
+        $processId = [int]([string]$pidOutput[0]).Trim()
+        $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+        if ($null -eq $process) {
+            throw "Local OCI registry process $processId exited during startup."
+        }
+        return $process
+    }
+    finally {
+        foreach ($name in $previousEnvironment.Keys) {
+            Restore-EnvironmentValue -Name $name -Value $previousEnvironment[$name]
+        }
+    }
+}
+
 function New-LocalTlsCertificate {
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -412,13 +485,12 @@ http:
     )
     $stdoutPath = Join-Path $fixturePath 'registry-stdout.log'
     $stderrPath = Join-Path $fixturePath 'registry-stderr.log'
-    $registryProcess = Start-Process `
-        -FilePath $registryExecutable `
-        -ArgumentList @('serve', "`"$configPath`"") `
+    $registryProcess = New-RegistryProcess `
+        -RegistryExecutable $registryExecutable `
+        -ConfigPath $configPath `
         -WorkingDirectory $fixturePath `
-        -RedirectStandardOutput $stdoutPath `
-        -RedirectStandardError $stderrPath `
-        -PassThru
+        -StdoutPath $stdoutPath `
+        -StderrPath $stderrPath
     $started = $true
     $state = [pscustomobject]@{
         FixtureMarker          = 'lunapack-local-oci-registry-v1'
@@ -431,6 +503,16 @@ http:
     }
     $state | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding utf8NoBOM
 
+    Test-RegistryReadiness `
+        -RegistryUrl $registryUrl `
+        -CaCertificatePath $tls.CaCertificatePath `
+        -Process $registryProcess `
+        -TimeoutSeconds $ReadinessTimeoutSeconds
+
+    # Reacquire the process after releasing the launch handle. This verifies that the
+    # registry did not depend on PowerShell-owned redirection pipes surviving the script.
+    $registryProcess.Dispose()
+    $registryProcess = Get-Process -Id ([int]$state.ProcessId) -ErrorAction Stop
     Test-RegistryReadiness `
         -RegistryUrl $registryUrl `
         -CaCertificatePath $tls.CaCertificatePath `
