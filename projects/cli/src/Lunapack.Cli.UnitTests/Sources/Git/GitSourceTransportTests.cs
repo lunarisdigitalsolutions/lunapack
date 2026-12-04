@@ -5,7 +5,9 @@ using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
+using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Catalog;
+using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
@@ -672,6 +674,456 @@ public sealed class GitSourceTransportTests
     }
 
     [Test]
+    public async Task Materializer_WhenRepositoryRootPackSelected_ExcludesGitMetadata()
+    {
+        using var workspace = new TestWorkspace();
+        var source = CreateSource() with { Ref = "main" };
+        var graph = CreateRootGraph(source);
+        var configuration = new ProjectConfiguration { Sources = [source] };
+        var cache = new PackContentCache(
+            workspace.FileSystem,
+            workspace.UserSettingsStore.SettingsDirectory
+        );
+        var processRunner = new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true);
+        var materializer = new GitPackMaterializer(
+            workspace.FileSystem,
+            processRunner,
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(workspace.FileSystem),
+            new NoOpOperationSnapshotSecurity(),
+            packContentCache: cache
+        );
+
+        var first = await materializer.MaterializeAsync(workspace.Path, graph, configuration);
+        await using var firstMaterialization = first.RequireValue();
+        var firstPack = firstMaterialization.Graph.Packs.Single();
+
+        await Assert.That(first.IsSuccess).IsTrue().Because(first.Error ?? string.Empty);
+        await Assert
+            .That(
+                workspace.FileSystem.Directory.Exists(
+                    workspace.FileSystem.Path.Combine(firstPack.PackDirectory, ".git")
+                )
+            )
+            .IsFalse();
+        var entry = workspace
+            .FileSystem.Directory.EnumerateDirectories(cache.GetRoot(PackContentCacheProvider.Git))
+            .Single();
+        await Assert
+            .That(
+                workspace.FileSystem.Directory.Exists(
+                    workspace.FileSystem.Path.Combine(entry, "content", ".git")
+                )
+            )
+            .IsFalse();
+
+        var hitRunner = new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true);
+        var hitMaterializer = new GitPackMaterializer(
+            workspace.FileSystem,
+            hitRunner,
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(workspace.FileSystem),
+            new NoOpOperationSnapshotSecurity(),
+            packContentCache: cache
+        );
+        var hit = await hitMaterializer.MaterializeAsync(workspace.Path, graph, configuration);
+        await using var hitMaterialization = hit.RequireValue();
+
+        await Assert.That(hit.IsSuccess).IsTrue().Because(hit.Error ?? string.Empty);
+        await Assert.That(hitRunner.Arguments).IsEmpty();
+        await Assert
+            .That(
+                workspace.FileSystem.Directory.Exists(
+                    workspace.FileSystem.Path.Combine(
+                        hitMaterialization.Graph.Packs.Single().PackDirectory,
+                        ".git"
+                    )
+                )
+            )
+            .IsFalse();
+    }
+
+    [Test]
+    public async Task Materializer_WhenCachedContentIsCorrupt_RefetchesAndRepairsEntry()
+    {
+        using var workspace = new TestWorkspace();
+        var source = CreateSource() with { Ref = "main" };
+        var graph = CreateRootGraph(source);
+        var configuration = new ProjectConfiguration { Sources = [source] };
+        var cache = new PackContentCache(
+            workspace.FileSystem,
+            workspace.UserSettingsStore.SettingsDirectory
+        );
+        var first = await CreateMaterializer(
+                workspace,
+                cache,
+                new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true)
+            )
+            .MaterializeAsync(workspace.Path, graph, configuration);
+        await Assert.That(first.IsSuccess).IsTrue().Because(first.Error ?? string.Empty);
+        await first.RequireValue().DisposeAsync();
+        var entry = GetSingleGitCacheEntry(workspace, cache);
+        workspace.FileSystem.File.WriteAllText(
+            workspace.FileSystem.Path.Combine(entry, "content", "pack.yml"),
+            "id: tampered\nversion: 9.0.0\nauthor: Attacker\nlicense: MIT\n"
+        );
+        var repairRunner = new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true);
+
+        var repaired = await CreateMaterializer(workspace, cache, repairRunner)
+            .MaterializeAsync(workspace.Path, graph, configuration);
+        await Assert.That(repaired.IsSuccess).IsTrue().Because(repaired.Error ?? string.Empty);
+        await using var repairedMaterialization = repaired.RequireValue();
+
+        await Assert.That(repairRunner.Arguments.Count).IsEqualTo(5);
+        await Assert
+            .That(
+                workspace.FileSystem.File.ReadAllText(
+                    workspace.FileSystem.Path.Combine(entry, "content", "pack.yml")
+                )
+            )
+            .Contains("id: example");
+    }
+
+    [Test]
+    public async Task Materializer_WhenCorruptContentCannotBeRefetched_DoesNotUseStaleBytes()
+    {
+        using var workspace = new TestWorkspace();
+        var source = CreateSource() with { Ref = "main" };
+        var graph = CreateRootGraph(source);
+        var configuration = new ProjectConfiguration { Sources = [source] };
+        var cache = new PackContentCache(
+            workspace.FileSystem,
+            workspace.UserSettingsStore.SettingsDirectory
+        );
+        var first = await CreateMaterializer(
+                workspace,
+                cache,
+                new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true)
+            )
+            .MaterializeAsync(workspace.Path, graph, configuration);
+        await first.RequireValue().DisposeAsync();
+        var entry = GetSingleGitCacheEntry(workspace, cache);
+        workspace.FileSystem.File.WriteAllText(
+            workspace.FileSystem.Path.Combine(entry, "content", "pack.yml"),
+            "id: stale\nversion: 9.0.0\nauthor: Attacker\nlicense: MIT\n"
+        );
+
+        var failed = await CreateMaterializer(
+                workspace,
+                cache,
+                new CapturingGitProcessRunner(
+                    workspace.FileSystem,
+                    rootPack: true,
+                    failCheckout: true
+                )
+            )
+            .MaterializeAsync(workspace.Path, graph, configuration);
+
+        await Assert.That(failed.IsSuccess).IsFalse();
+        await Assert.That(failed.Error).Contains("checkout unavailable");
+    }
+
+    [Test]
+    public async Task Materializer_WhenResolvedCommitChanges_DoesNotReuseOldEntry()
+    {
+        using var workspace = new TestWorkspace();
+        var source = CreateSource() with { Ref = "main" };
+        var configuration = new ProjectConfiguration { Sources = [source] };
+        var cache = new PackContentCache(
+            workspace.FileSystem,
+            workspace.UserSettingsStore.SettingsDirectory
+        );
+        var first = await CreateMaterializer(
+                workspace,
+                cache,
+                new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true)
+            )
+            .MaterializeAsync(workspace.Path, CreateRootGraph(source), configuration);
+        await first.RequireValue().DisposeAsync();
+        var secondCommit = "abcdef0123456789abcdef0123456789abcdef01";
+        var missRunner = new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true);
+
+        var second = await CreateMaterializer(workspace, cache, missRunner)
+            .MaterializeAsync(workspace.Path, CreateRootGraph(source, secondCommit), configuration);
+        await Assert.That(second.IsSuccess).IsTrue().Because(second.Error ?? string.Empty);
+        await using var secondMaterialization = second.RequireValue();
+
+        await Assert.That(missRunner.Arguments.Count).IsEqualTo(5);
+        await Assert
+            .That(
+                workspace
+                    .FileSystem.Directory.EnumerateDirectories(
+                        cache.GetRoot(PackContentCacheProvider.Git)
+                    )
+                    .Count()
+            )
+            .IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Materializer_WhenSourceOrPackRootChanges_DoesNotReuseEntry()
+    {
+        using var workspace = new TestWorkspace();
+        var source = CreateSource() with { Ref = "main" };
+        var otherSource = source with { Url = "https://other.test/packs.git" };
+        var configuration = new ProjectConfiguration { Sources = [source, otherSource] };
+        var cache = new PackContentCache(
+            workspace.FileSystem,
+            workspace.UserSettingsStore.SettingsDirectory
+        );
+        var first = await CreateMaterializer(
+                workspace,
+                cache,
+                new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true)
+            )
+            .MaterializeAsync(workspace.Path, CreateRootGraph(source), configuration);
+        await first.RequireValue().DisposeAsync();
+        var sourceMissRunner = new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true);
+        var sourceMiss = await CreateMaterializer(workspace, cache, sourceMissRunner)
+            .MaterializeAsync(workspace.Path, CreateRootGraph(otherSource), configuration);
+        await sourceMiss.RequireValue().DisposeAsync();
+        var packMissRunner = new CapturingGitProcessRunner(workspace.FileSystem);
+        var packMiss = await CreateMaterializer(workspace, cache, packMissRunner)
+            .MaterializeAsync(
+                workspace.Path,
+                CreateRootGraph(source, packPath: "packs/example"),
+                configuration
+            );
+        await packMiss.RequireValue().DisposeAsync();
+
+        await Assert.That(sourceMiss.IsSuccess).IsTrue();
+        await Assert.That(packMiss.IsSuccess).IsTrue();
+        await Assert.That(sourceMissRunner.Arguments.Count).IsEqualTo(5);
+        await Assert.That(packMissRunner.Arguments.Count).IsEqualTo(5);
+        await Assert
+            .That(
+                workspace
+                    .FileSystem.Directory.EnumerateDirectories(
+                        cache.GetRoot(PackContentCacheProvider.Git)
+                    )
+                    .Count()
+            )
+            .IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Materializer_WhenGitTransportsAreEquivalent_SharesImmutableEntry()
+    {
+        using var workspace = new TestWorkspace();
+        var https = CreateSource() with
+        {
+            Url = "https://github.com/example/packs.git",
+            Ref = "main",
+        };
+        var cache = new PackContentCache(
+            workspace.FileSystem,
+            workspace.UserSettingsStore.SettingsDirectory
+        );
+        var first = await CreateMaterializer(
+                workspace,
+                cache,
+                new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true)
+            )
+            .MaterializeAsync(
+                workspace.Path,
+                CreateRootGraph(https),
+                new ProjectConfiguration { Sources = [https] }
+            );
+        await first.RequireValue().DisposeAsync();
+        var ssh = https with { Url = "git@github.com:example/packs.git" };
+        var hitRunner = new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true);
+
+        var hit = await CreateMaterializer(workspace, cache, hitRunner)
+            .MaterializeAsync(
+                workspace.Path,
+                CreateRootGraph(ssh),
+                new ProjectConfiguration { Sources = [ssh] }
+            );
+        await Assert.That(hit.IsSuccess).IsTrue().Because(hit.Error ?? string.Empty);
+        await using var hitMaterialization = hit.RequireValue();
+
+        await Assert.That(hitRunner.Arguments).IsEmpty();
+        await Assert
+            .That(
+                workspace
+                    .FileSystem.Directory.EnumerateDirectories(
+                        cache.GetRoot(PackContentCacheProvider.Git)
+                    )
+                    .Count()
+            )
+            .IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Materializer_WhenCachedContentExists_RechecksTransportPolicy()
+    {
+        using var workspace = new TestWorkspace();
+        var preferences = new CliPreferenceService(
+            workspace.FileSystem,
+            workspace.StateStore,
+            workspace.UserSettingsStore
+        );
+        var source = CreateSource() with { Url = "http://example.test/packs.git", Ref = "main" };
+        var configuration = new ProjectConfiguration { Sources = [source] };
+        var cache = new PackContentCache(
+            workspace.FileSystem,
+            workspace.UserSettingsStore.SettingsDirectory
+        );
+        var policy = TestGitTransportPolicy.Create(
+            workspace.FileSystem,
+            workspace.UserSettingsStore
+        );
+        await preferences.SetAsync(
+            workspace.Path,
+            "git.allow-insecure-transport",
+            "true",
+            CliPreferenceService.Scope.Global
+        );
+        var first = await CreateMaterializer(
+                workspace,
+                cache,
+                new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true),
+                policy
+            )
+            .MaterializeAsync(workspace.Path, CreateRootGraph(source), configuration);
+        await first.RequireValue().DisposeAsync();
+        await preferences.SetAsync(
+            workspace.Path,
+            "git.allow-insecure-transport",
+            "false",
+            CliPreferenceService.Scope.Global
+        );
+        var deniedRunner = new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true);
+
+        var denied = await CreateMaterializer(workspace, cache, deniedRunner, policy)
+            .MaterializeAsync(workspace.Path, CreateRootGraph(source), configuration);
+
+        await Assert.That(denied.IsSuccess).IsFalse();
+        await Assert.That(denied.Error).Contains("insecure http transport");
+        await Assert.That(deniedRunner.Arguments).IsEmpty();
+    }
+
+    [Test]
+    public async Task Materializer_WhenCacheHitHasScript_CurrentPolicyStillDeniesExecution()
+    {
+        using var workspace = new TestWorkspace();
+        var source = CreateSource() with { Ref = "main" };
+        var script = new PackManifest.PackHook
+        {
+            Type = "script",
+            Command = "command-that-must-not-be-resolved",
+        };
+        var manifest = new PackManifest
+        {
+            Id = "example",
+            Version = "1.0.0",
+            Author = "Example",
+            License = "MIT",
+            Hooks = new PackManifest.PackHooks { PreInstall = [script] },
+        };
+        var graph = CreateRootGraph(source, manifest: manifest);
+        var configuration = new ProjectConfiguration
+        {
+            Sources = [source],
+            Trust = new ProjectConfiguration.ProjectTrust
+            {
+                Deny = new ScriptDenial { Scripts = true },
+            },
+        };
+        var cache = new PackContentCache(
+            workspace.FileSystem,
+            workspace.UserSettingsStore.SettingsDirectory
+        );
+        var manifestYaml =
+            "id: example\nversion: 1.0.0\nauthor: Example\nlicense: MIT\nhooks:\n  preInstall:\n    - type: script\n      command: command-that-must-not-be-resolved\n";
+        var first = await CreateMaterializer(
+                workspace,
+                cache,
+                new CapturingGitProcessRunner(
+                    workspace.FileSystem,
+                    rootPack: true,
+                    manifest: manifestYaml
+                )
+            )
+            .MaterializeAsync(workspace.Path, graph, configuration);
+        await first.RequireValue().DisposeAsync();
+        var hitRunner = new CapturingGitProcessRunner(
+            workspace.FileSystem,
+            rootPack: true,
+            manifest: manifestYaml
+        );
+        var hit = await CreateMaterializer(workspace, cache, hitRunner)
+            .MaterializeAsync(workspace.Path, graph, configuration);
+        await using var hitMaterialization = hit.RequireValue();
+        var hitPack = hitMaterialization.Graph.Packs.Single();
+        var restoredScript = hitPack
+            .Manifest.Hooks.RequireNotNull()
+            .PreInstall.RequireNotNull()
+            .Single();
+        var authorizer = new LifecycleHookAuthorizer(
+            workspace.UserSettingsStore,
+            new TrustPolicy(workspace.FileSystem),
+            new LifecycleCommandResolver(workspace.FileSystem),
+            new ConsoleLifecycleHookConfirmer(TestConsole.Create())
+        );
+
+        var authorized = await authorizer.AuthorizeAsync(
+            workspace.Path,
+            configuration,
+            ScriptExecutionMode.Run,
+            [new LifecycleHookInvocation(hitPack, LifecycleHook.PreInstall, restoredScript, null)]
+        );
+
+        await Assert.That(hit.IsSuccess).IsTrue().Because(hit.Error ?? string.Empty);
+        await Assert.That(hitRunner.Arguments).IsEmpty();
+        await Assert.That(authorized.RequireValue()).IsEmpty();
+    }
+
+    [Test]
+    public async Task Materializer_WhenCacheHitIsCanceled_PropagatesCancellation()
+    {
+        using var workspace = new TestWorkspace();
+        var source = CreateSource() with { Ref = "main" };
+        var graph = CreateRootGraph(source);
+        var configuration = new ProjectConfiguration { Sources = [source] };
+        var cache = new PackContentCache(
+            workspace.FileSystem,
+            workspace.UserSettingsStore.SettingsDirectory
+        );
+        var first = await CreateMaterializer(
+                workspace,
+                cache,
+                new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true)
+            )
+            .MaterializeAsync(workspace.Path, graph, configuration);
+        await first.RequireValue().DisposeAsync();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var canceled = false;
+
+        try
+        {
+            await CreateMaterializer(
+                    workspace,
+                    cache,
+                    new CapturingGitProcessRunner(workspace.FileSystem, rootPack: true)
+                )
+                .MaterializeAsync(
+                    workspace.Path,
+                    graph,
+                    configuration,
+                    cancellationToken: cancellation.Token
+                );
+        }
+        catch (OperationCanceledException)
+        {
+            canceled = true;
+        }
+
+        await Assert.That(canceled).IsTrue();
+    }
+
+    [Test]
     public async Task Discovery_WhenBooleanParameterHasDefault_PreservesTypedValue()
     {
         var fileSystem = new MockFileSystem();
@@ -775,6 +1227,434 @@ public sealed class GitSourceTransportTests
                 )
             )
             .IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Discovery_WhenResolutionFails_DoesNotServeCachedCatalog()
+    {
+        using var workspace = new TestWorkspace();
+        var source = CreateSource();
+        var cache = new GitSourceCache(workspace.FileSystem, workspace.UserSettingsStore);
+        var saved = cache.Save(
+            workspace.Path,
+            CreateCacheEntry(
+                source,
+                new PackManifest
+                {
+                    Id = "example",
+                    Version = "1.0.0",
+                    Author = "Example",
+                    License = "MIT",
+                },
+                "packs/example"
+            )
+        );
+        var processRunner = new FakeGitProcessRunner(
+            ManifestOperationResult<GitProcessOutput>.Failure("remote unavailable")
+        );
+        var discovery = new GitPackDiscovery(
+            workspace.FileSystem,
+            processRunner,
+            new GitRefResolver(processRunner),
+            cache,
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+        );
+
+        var result = await discovery.BrowseAsync(workspace.Path, source, 0);
+
+        await Assert.That(saved.IsSuccess).IsTrue();
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("remote unavailable");
+    }
+
+    [Test]
+    public async Task Discovery_WhenLockedCacheIsReused_RechecksCurrentTransportPolicy()
+    {
+        using var workspace = new TestWorkspace();
+        var preferences = new CliPreferenceService(
+            workspace.FileSystem,
+            workspace.StateStore,
+            workspace.UserSettingsStore
+        );
+        var source = CreateSource() with { Url = "http://example.test/packs.git" };
+        var cache = new GitSourceCache(workspace.FileSystem, workspace.UserSettingsStore);
+        var saved = cache.Save(
+            workspace.Path,
+            CreateCacheEntry(
+                source,
+                new PackManifest
+                {
+                    Id = "example",
+                    Version = "1.0.0",
+                    Author = "Example",
+                    License = "MIT",
+                },
+                "packs/example"
+            )
+        );
+        var processRunner = new ParameterManifestGitProcessRunner();
+        var discovery = new GitPackDiscovery(
+            workspace.FileSystem,
+            processRunner,
+            new GitRefResolver(processRunner),
+            cache,
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+        );
+        await preferences.SetAsync(
+            workspace.Path,
+            "git.allow-insecure-transport",
+            "true",
+            CliPreferenceService.Scope.Global
+        );
+
+        var allowed = await discovery.BrowseCommitAsync(
+            source,
+            0,
+            Commit,
+            projectDirectory: workspace.Path
+        );
+        await preferences.SetAsync(
+            workspace.Path,
+            "git.allow-insecure-transport",
+            "false",
+            CliPreferenceService.Scope.Global
+        );
+        var denied = await discovery.BrowseCommitAsync(
+            source,
+            0,
+            Commit,
+            projectDirectory: workspace.Path
+        );
+
+        await Assert.That(saved.IsSuccess).IsTrue();
+        await Assert.That(allowed.IsSuccess).IsTrue().Because(allowed.Error ?? string.Empty);
+        await Assert.That(denied.IsSuccess).IsFalse();
+        await Assert.That(denied.Error).Contains("insecure http transport");
+        await Assert.That(processRunner.Calls).Count().IsEqualTo(1);
+        await Assert
+            .That(processRunner.Calls.Single().TransportMode)
+            .IsEqualTo(GitTransportMode.AllowHttp);
+        await Assert.That(processRunner.Calls.Single().Arguments[^1]).IsEqualTo("HEAD");
+    }
+
+    [Test]
+    public async Task Discovery_WhenLockedCatalogIsCached_RemoteFailurePreventsCacheReuse()
+    {
+        using var workspace = new TestWorkspace();
+        var source = CreateSource();
+        var cache = new GitSourceCache(workspace.FileSystem, workspace.UserSettingsStore);
+        var saved = cache.Save(
+            workspace.Path,
+            CreateCacheEntry(
+                source,
+                new PackManifest
+                {
+                    Id = "example",
+                    Version = "1.0.0",
+                    Author = "Example",
+                    License = "MIT",
+                },
+                "packs/example"
+            )
+        );
+        var processRunner = new FakeGitProcessRunner(
+            ManifestOperationResult<GitProcessOutput>.Failure("Git authentication failed.")
+        );
+        var discovery = new GitPackDiscovery(
+            workspace.FileSystem,
+            processRunner,
+            new GitRefResolver(processRunner),
+            cache,
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+        );
+
+        var result = await discovery.BrowseCommitAsync(
+            source,
+            0,
+            Commit,
+            projectDirectory: workspace.Path
+        );
+
+        await Assert.That(saved.IsSuccess).IsTrue();
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("Git source 'git'");
+        await Assert.That(processRunner.Arguments[^1]).IsEqualTo("HEAD");
+        await Assert.That(processRunner.Calls).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Discovery_WhenLockedCacheLeaseWaitIsCanceled_PropagatesCancellation()
+    {
+        using var workspace = new TestWorkspace();
+        var cache = new GitSourceCache(workspace.FileSystem, workspace.UserSettingsStore);
+        var source = CreateSource();
+        await Assert
+            .That(
+                cache
+                    .Save(
+                        workspace.Path,
+                        CreateCacheEntry(
+                            source,
+                            new PackManifest
+                            {
+                                Id = "example",
+                                Version = "1.0.0",
+                                Author = "Example",
+                                License = "MIT",
+                            },
+                            "packs/example"
+                        )
+                    )
+                    .IsSuccess
+            )
+            .IsTrue();
+        var processRunner = new ParameterManifestGitProcessRunner();
+        var discovery = new GitPackDiscovery(
+            workspace.FileSystem,
+            processRunner,
+            new GitRefResolver(processRunner),
+            cache,
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+        );
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var canceled = false;
+
+        try
+        {
+            await discovery.BrowseCommitAsync(
+                source,
+                0,
+                Commit,
+                projectDirectory: workspace.Path,
+                cancellationToken: cancellation.Token
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            canceled = true;
+        }
+
+        await Assert.That(canceled).IsTrue();
+        await Assert.That(processRunner.Calls).IsEmpty();
+    }
+
+    [Test]
+    public async Task Discovery_WhenCapturingManifestBatch_CapsOutputAtAggregateBudget()
+    {
+        var fileSystem = new MockFileSystem();
+        var processRunner = new ParameterManifestGitProcessRunner();
+        var discovery = new GitPackDiscovery(
+            fileSystem,
+            processRunner,
+            new GitRefResolver(processRunner),
+            new GitSourceCache(fileSystem),
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(fileSystem)
+        );
+        var resourceLimits = ResourceLimits.Default with
+        {
+            PackManifestBytes = CatalogManifestBudget.MaximumManifestBytes,
+        };
+
+        var result = await discovery.BrowseAsync(@"C:\project", CreateSource(), 0, resourceLimits);
+
+        await Assert.That(result.IsSuccess).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert
+            .That(processRunner.ManifestBatchOutputLimits.Single())
+            .IsLessThanOrEqualTo(CatalogManifestBudget.MaximumManifestBytes);
+    }
+
+    [Test]
+    public async Task Discovery_WhenManifestExceedsPerManifestLimit_ReturnsResourceLimitFailure()
+    {
+        var fileSystem = new MockFileSystem();
+        const long manifestLimit = 16;
+        var processRunner = new ParameterManifestGitProcessRunner(
+            batchOutput: $"{ParameterManifestGitProcessRunner.ManifestObjectId} blob {manifestLimit + 1}\n"
+        );
+        var discovery = new GitPackDiscovery(
+            fileSystem,
+            processRunner,
+            new GitRefResolver(processRunner),
+            new GitSourceCache(fileSystem),
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(fileSystem)
+        );
+
+        var result = await discovery.BrowseAsync(
+            @"C:\project",
+            CreateSource(),
+            0,
+            ResourceLimits.Default with
+            {
+                PackManifestBytes = manifestLimit,
+            }
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(result.ErrorKind)
+            .IsEqualTo(ManifestOperationErrorKind.ResourceLimitExceeded);
+        await Assert.That(result.Error).Contains($"exceeds its {manifestLimit} byte limit");
+    }
+
+    [Test]
+    public async Task Discovery_WhenManifestBatchExceedsAggregateLimit_ReturnsResourceLimitFailure()
+    {
+        var fileSystem = new MockFileSystem();
+        var declaredSize = CatalogManifestBudget.MaximumManifestBytes + 1;
+        var processRunner = new ParameterManifestGitProcessRunner(
+            batchOutput: $"{ParameterManifestGitProcessRunner.ManifestObjectId} blob {declaredSize}\n"
+        );
+        var discovery = new GitPackDiscovery(
+            fileSystem,
+            processRunner,
+            new GitRefResolver(processRunner),
+            new GitSourceCache(fileSystem),
+            TestConsole.Create(),
+            TestGitTransportPolicy.Create(fileSystem)
+        );
+
+        var result = await discovery.BrowseAsync(
+            @"C:\project",
+            CreateSource(),
+            0,
+            ResourceLimits.Default with
+            {
+                PackManifestBytes = declaredSize,
+            }
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(result.ErrorKind)
+            .IsEqualTo(ManifestOperationErrorKind.ResourceLimitExceeded);
+        await Assert.That(result.Error).Contains("byte aggregate limit");
+    }
+
+    [Test]
+    [Arguments("0123456789abcdef0123456789abcdef01234567")]
+    [Arguments("0123456789ABCDEF0123456789ABCDEF01234567")]
+    [Arguments("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")]
+    [Arguments("0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF")]
+    public async Task RefResolver_WhenExactCommitIsResolved_ChecksRemoteUsingCurrentTransport(
+        string commit
+    )
+    {
+        var processRunner = new FakeGitProcessRunner(
+            ManifestOperationResult<GitProcessOutput>.Success(
+                new GitProcessOutput(string.Empty, string.Empty)
+            )
+        );
+        var resolver = new GitRefResolver(processRunner);
+
+        var result = await resolver.ResolveAsync(
+            CreateSource() with
+            {
+                Ref = commit,
+            },
+            null,
+            default,
+            GitTransportMode.AllowHttp
+        );
+
+        await Assert
+            .That(result.RequireValue().ResolvedCommit)
+            .IsEqualTo(commit.ToLowerInvariant());
+        await Assert
+            .That(processRunner.Arguments)
+            .IsEquivalentTo([
+                "ls-remote",
+                "--exit-code",
+                "--",
+                "https://example.test/packs.git",
+                "HEAD",
+            ]);
+        await Assert
+            .That(processRunner.Calls.Single().TransportMode)
+            .IsEqualTo(GitTransportMode.AllowHttp);
+        await Assert
+            .That(processRunner.Calls.Single().RepositoryUrl)
+            .IsEqualTo("https://example.test/packs.git");
+    }
+
+    [Test]
+    public async Task RefResolver_WhenExactCommitRemoteCheckFails_DoesNotResolveCommit()
+    {
+        var processRunner = new FakeGitProcessRunner(
+            ManifestOperationResult<GitProcessOutput>.Failure("Git authentication failed.")
+        );
+        var resolver = new GitRefResolver(processRunner);
+
+        var result = await resolver.ResolveAsync(
+            CreateSource() with
+            {
+                Name = "engineering",
+                Ref = Commit,
+            },
+            null,
+            default
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("Git source 'engineering'");
+        await Assert.That(processRunner.Arguments[^1]).IsEqualTo("HEAD");
+    }
+
+    [Test]
+    [Arguments("0123456789abcdef0123456789abcdef01234567")]
+    [Arguments("0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF")]
+    public async Task RefResolverCanonical_WhenExactCommitIsResolved_ChecksRemote(string commit)
+    {
+        var processRunner = new FakeGitProcessRunner(
+            ManifestOperationResult<GitProcessOutput>.Success(
+                new GitProcessOutput(string.Empty, string.Empty)
+            )
+        );
+        var resolver = new GitRefResolver(processRunner);
+
+        var result = await resolver.ResolveCanonicalRefAsync(
+            "https://example.test/packs.git",
+            commit,
+            TimeSpan.FromSeconds(12),
+            default,
+            GitTransportMode.AllowGit,
+            "git"
+        );
+
+        await Assert
+            .That(result.RequireValue().ResolvedCommit)
+            .IsEqualTo(commit.ToLowerInvariant());
+        await Assert.That(processRunner.Timeout).IsEqualTo(TimeSpan.FromSeconds(12));
+        await Assert
+            .That(processRunner.Calls.Single().TransportMode)
+            .IsEqualTo(GitTransportMode.AllowGit);
+        await Assert.That(processRunner.Arguments[^1]).IsEqualTo("HEAD");
+    }
+
+    [Test]
+    public async Task RefResolverCanonical_WhenExactCommitRemoteCheckFails_DoesNotResolveCommit()
+    {
+        var processRunner = new FakeGitProcessRunner(
+            ManifestOperationResult<GitProcessOutput>.Failure("repository unavailable")
+        );
+        var resolver = new GitRefResolver(processRunner);
+
+        var result = await resolver.ResolveCanonicalRefAsync(
+            "https://example.test/packs.git",
+            Commit,
+            null,
+            default
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("repository unavailable");
+        await Assert.That(processRunner.Arguments[^1]).IsEqualTo("HEAD");
     }
 
     [Test]
@@ -911,6 +1791,59 @@ public sealed class GitSourceTransportTests
     private static ProjectConfiguration.GitSource CreateSource() =>
         new() { Name = "git", Url = "https://example.test/packs.git" };
 
+    private static GitPackMaterializer CreateMaterializer(
+        TestWorkspace workspace,
+        PackContentCache cache,
+        IGitProcessRunner processRunner,
+        GitTransportPolicy? transportPolicy = null
+    ) =>
+        new(
+            workspace.FileSystem,
+            processRunner,
+            TestConsole.Create(),
+            transportPolicy
+                ?? TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            new NoOpOperationSnapshotSecurity(),
+            packContentCache: cache
+        );
+
+    private static ResolvedPackGraph CreateRootGraph(
+        ProjectConfiguration.GitSource source,
+        string? commit = null,
+        PackManifest? manifest = null,
+        string packPath = "."
+    )
+    {
+        var provenance = new GitSourceProvenance
+        {
+            Url = source.Url,
+            Ref = source.Ref,
+            Path = source.Path,
+            ResolvedCommit = commit ?? Commit,
+        };
+        return new([
+            new DiscoveredPack(
+                "source",
+                packPath,
+                manifest
+                    ?? new PackManifest
+                    {
+                        Id = "example",
+                        Version = "1.0.0",
+                        Author = "Example",
+                        License = "MIT",
+                    },
+                provenance,
+                packPath
+            ),
+        ]);
+    }
+
+    private static string GetSingleGitCacheEntry(TestWorkspace workspace, PackContentCache cache) =>
+        workspace
+            .FileSystem.Directory.EnumerateDirectories(cache.GetRoot(PackContentCacheProvider.Git))
+            .Single();
+
     private static GitSourceCacheEntry CreateCacheEntry(
         ProjectConfiguration.GitSource source,
         PackManifest manifest,
@@ -937,13 +1870,34 @@ public sealed class GitSourceTransportTests
     {
         public IReadOnlyList<string> Arguments { get; private set; } = [];
 
+        public List<GitProcessCall> Calls { get; } = [];
+
+        public TimeSpan Timeout { get; private set; }
+
         public Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
             IReadOnlyList<string> arguments,
             TimeSpan timeout,
             CancellationToken cancellationToken
+        ) =>
+            RunAsync(
+                arguments,
+                timeout,
+                GitTransportMode.SecureOnly,
+                repositoryUrl: null,
+                cancellationToken: cancellationToken
+            );
+
+        public Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
+            IReadOnlyList<string> arguments,
+            TimeSpan timeout,
+            GitTransportMode transportMode,
+            string? repositoryUrl,
+            CancellationToken cancellationToken
         )
         {
             Arguments = arguments;
+            Timeout = timeout;
+            Calls.Add(new GitProcessCall(arguments, transportMode, repositoryUrl));
             return Task.FromResult(result);
         }
     }
@@ -972,9 +1926,12 @@ public sealed class GitSourceTransportTests
         }
     }
 
-    private sealed class ParameterManifestGitProcessRunner : IGitProcessRunner
+    private sealed class ParameterManifestGitProcessRunner(string? batchOutput = null)
+        : IGitProcessRunner
     {
         public List<GitProcessCall> Calls { get; } = [];
+
+        public List<long> ManifestBatchOutputLimits { get; } = [];
 
         public Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
             IReadOnlyList<string> arguments,
@@ -994,7 +1951,7 @@ public sealed class GitSourceTransportTests
             return ExecuteAsync(arguments);
         }
 
-        private const string ManifestObjectId = "2222222222222222222222222222222222222222";
+        public const string ManifestObjectId = "2222222222222222222222222222222222222222";
         private const string Manifest =
             "id: example\nversion: 1.0.0\nauthor: Example\nlicense: MIT\nparameters:\n  enabled:\n    type: bool\n    default: true\n";
 
@@ -1010,8 +1967,15 @@ public sealed class GitSourceTransportTests
         )
         {
             Calls.Add(new GitProcessCall(arguments, transportMode, repositoryUrl));
-            var output = arguments.Contains("cat-file", StringComparer.Ordinal)
-                ? $"{ManifestObjectId} blob {Encoding.UTF8.GetByteCount(Manifest)}\n{Manifest}\n"
+            var isManifestBatch = arguments.Contains("cat-file", StringComparer.Ordinal);
+            if (isManifestBatch)
+            {
+                ManifestBatchOutputLimits.Add(standardOutputByteLimit);
+            }
+
+            var output = isManifestBatch
+                ? batchOutput
+                    ?? $"{ManifestObjectId} blob {Encoding.UTF8.GetByteCount(Manifest)}\n{Manifest}\n"
                 : string.Empty;
             return Task.FromResult(
                 ManifestOperationResult<byte[]>.Success(Encoding.UTF8.GetBytes(output))
@@ -1042,7 +2006,12 @@ public sealed class GitSourceTransportTests
         string? RepositoryUrl
     );
 
-    private sealed class CapturingGitProcessRunner(MockFileSystem fileSystem) : IGitProcessRunner
+    private sealed class CapturingGitProcessRunner(
+        IFileSystem fileSystem,
+        bool rootPack = false,
+        string? manifest = null,
+        bool failCheckout = false
+    ) : IGitProcessRunner
     {
         public List<IReadOnlyList<string>> Arguments { get; } = [];
 
@@ -1052,7 +2021,7 @@ public sealed class GitSourceTransportTests
             IReadOnlyList<string> arguments,
             TimeSpan timeout,
             CancellationToken cancellationToken
-        ) => ExecuteAsync(arguments, fileSystem);
+        ) => ExecuteAsync(arguments, fileSystem, cancellationToken);
 
         public Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
             IReadOnlyList<string> arguments,
@@ -1063,23 +2032,41 @@ public sealed class GitSourceTransportTests
         )
         {
             Calls.Add(new GitProcessCall(arguments, transportMode, repositoryUrl));
-            return ExecuteAsync(arguments, fileSystem);
+            return ExecuteAsync(arguments, fileSystem, cancellationToken);
         }
 
         private Task<ManifestOperationResult<GitProcessOutput>> ExecuteAsync(
             IReadOnlyList<string> arguments,
-            MockFileSystem fileSystem
+            IFileSystem fileSystem,
+            CancellationToken cancellationToken
         )
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Arguments.Add(arguments);
             if (arguments.Contains("checkout", StringComparer.Ordinal))
             {
-                var packDirectory = fileSystem.Path.Combine(arguments[1], "packs", "example");
-                fileSystem.AddDirectory(packDirectory);
-                fileSystem.AddFile(
+                if (failCheckout)
+                {
+                    return Task.FromResult(
+                        ManifestOperationResult<GitProcessOutput>.Failure("checkout unavailable")
+                    );
+                }
+
+                var packDirectory = rootPack
+                    ? arguments[1]
+                    : fileSystem.Path.Combine(arguments[1], "packs", "example");
+                fileSystem.Directory.CreateDirectory(packDirectory);
+                fileSystem.File.WriteAllText(
                     fileSystem.Path.Combine(packDirectory, "pack.yml"),
-                    "id: example\nversion: 1.0.0\nauthor: Example\nlicense: MIT\n"
+                    manifest ?? "id: example\nversion: 1.0.0\nauthor: Example\nlicense: MIT\n"
                 );
+                if (rootPack)
+                {
+                    fileSystem.File.WriteAllText(
+                        fileSystem.Path.Combine(arguments[1], ".git"),
+                        "gitdir: ../repository.git-metadata\n"
+                    );
+                }
             }
             return Task.FromResult(
                 ManifestOperationResult<GitProcessOutput>.Success(new GitProcessOutput("", ""))

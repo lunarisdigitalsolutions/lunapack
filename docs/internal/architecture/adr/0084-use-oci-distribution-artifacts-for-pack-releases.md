@@ -10,9 +10,11 @@ decision-makers:
 ## Context and Problem Statement
 
 LunaPack needs OCI registry distribution without Docker, an external registry
-command, a registry-specific install engine, or a persistent content cache.
-The CLI must remain compatible with Native AOT, and registry tags, metadata,
-and catalog access cannot be assumed immutable or universally available.
+command, or a registry-specific install engine. Repeated lifecycle operations
+should avoid repulling immutable release bytes, but cache presence cannot replace
+fresh registry resolution or artifact validation. The CLI must remain compatible
+with Native AOT, and registry tags, metadata, and catalog access cannot be
+assumed immutable or universally available.
 
 ## Decision Drivers
 
@@ -54,8 +56,14 @@ recorded digests.
 Known pack IDs resolve directly to their repositories so explicit and locked
 installs do not require global catalog access. Discovery reports incomplete
 enumeration when registry permissions or provider behavior prevent a complete
-catalog. OCI content is materialized in a private temporary operation directory
-and is not retained as a persistent cache.
+catalog. Before every cache lookup, Luna resolves the current manifest and
+verifies locked digest evidence. Verified extracted content is then stored under
+the user-profile OCI pack-content namespace by normalized repository, immutable
+digest, selected pack root, and cache format. Readers verify the generated entry
+and restore it into a private operation workspace; hits rerun normal identity
+and pack validation. Credentials, tokens, authentication responses, and trust or
+transport decisions are never cached, and resolution failure cannot use stale
+material as fallback.
 
 The CLI rejects an existing version tag, but OCI Distribution does not provide
 a universal atomic create-if-absent operation. Publishers must configure
@@ -78,11 +86,13 @@ create-if-absent races.
 
 OCI adapter and artifact tests verify repository/tag mapping, pagination,
 media types, descriptor sizes, content and manifest digests, malformed
-artifacts, cancellation, and timeouts. Native AOT publishing validates the
-production compilation path. Pack-validation integration tests verify the
-installable publishing packs. Live provider identities and native credential
-store round-trips require configured registry and operating-system runners;
-the project does not maintain a local-registry integration harness.
+artifacts, cancellation, and timeouts. Cache tests cover unchanged and moved
+tags, digest boundaries, corrupt-entry repair, alias sharing, and full hit
+validation. Native AOT publishing validates the production compilation path.
+Pack-validation integration tests verify the installable publishing packs. The
+native-runner sanity fixture starts an HTTPS OCI Distribution-compatible local
+registry with process-scoped trust, publishes through Luna, verifies the release,
+and tears down all fixture data; no external OCI command-line tool is required.
 
 ## More Information
 

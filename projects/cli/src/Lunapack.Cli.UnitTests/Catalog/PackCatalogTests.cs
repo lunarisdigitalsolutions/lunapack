@@ -5,7 +5,9 @@ using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
+using Lunapack.Cli.Sources.Git;
 using Lunapack.Cli.Trust;
+using Lunapack.Cli.UnitTests.TestSupport;
 
 namespace Lunapack.Cli.UnitTests.Catalog;
 
@@ -46,6 +48,155 @@ public sealed class PackCatalogTests
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(result.Error).Contains("Unable to check all configured pack sources");
         await Assert.That(result.Error).Contains("missing");
+    }
+
+    [Test]
+    public async Task Browse_WhenSourceCountExceedsGraphLimit_FailsBeforeProviderWork()
+    {
+        var fileSystem = new MockFileSystem();
+        var runner = new BlockingGitProcessRunner(PackCatalog.MaximumConcurrentSourceBrowses);
+        var catalog = new PackCatalog(
+            fileSystem,
+            TestConsole.Create(),
+            processRunner: runner,
+            transportPolicy: TestGitTransportPolicy.Create(fileSystem)
+        );
+        var configuration = new ProjectConfiguration
+        {
+            Sources =
+            [
+                new ProjectConfiguration.GitSource
+                {
+                    Name = "first",
+                    Url = "https://example.test/first.git",
+                    Ref = "main",
+                },
+                new ProjectConfiguration.GitSource
+                {
+                    Name = "second",
+                    Url = "https://example.test/second.git",
+                    Ref = "main",
+                },
+            ],
+        };
+
+        var result = await catalog.BrowseAsync(
+            _projectDirectory,
+            configuration,
+            ResourceLimits.Default with
+            {
+                FilesPerGraph = 1,
+            }
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(result.ErrorKind)
+            .IsEqualTo(ManifestOperationErrorKind.ResourceLimitExceeded);
+        await Assert.That(result.Error).Contains("at least 2 sources");
+        await Assert.That(runner.InvocationCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task BrowseForUpdates_WhenSourceRequestedPackWorkExceedsLimit_FailsBeforeProviderWork()
+    {
+        var fileSystem = new MockFileSystem();
+        var runner = new BlockingGitProcessRunner(PackCatalog.MaximumConcurrentSourceBrowses);
+        var catalog = new PackCatalog(
+            fileSystem,
+            TestConsole.Create(),
+            processRunner: runner,
+            transportPolicy: TestGitTransportPolicy.Create(fileSystem)
+        );
+        var configuration = new ProjectConfiguration
+        {
+            Sources =
+            [
+                new ProjectConfiguration.GitSource
+                {
+                    Name = "first",
+                    Url = "https://example.test/first.git",
+                    Ref = "main",
+                },
+                new ProjectConfiguration.GitSource
+                {
+                    Name = "second",
+                    Url = "https://example.test/second.git",
+                    Ref = "main",
+                },
+            ],
+        };
+        var requestedPacks = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["one"] = null,
+            ["two"] = null,
+            ["three"] = null,
+        };
+
+        var result = await catalog.BrowseForUpdatesAsync(
+            _projectDirectory,
+            configuration,
+            requestedPacks,
+            ResourceLimits.Default with
+            {
+                FilesPerGraph = 5,
+            }
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(result.ErrorKind)
+            .IsEqualTo(ManifestOperationErrorKind.ResourceLimitExceeded);
+        await Assert.That(result.Error).Contains("at least 6 source/requested-pack operations");
+        await Assert.That(runner.InvocationCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Browse_WhenSourcesAreNumerous_BoundsConcurrentProviderBrowsing()
+    {
+        var fileSystem = new MockFileSystem();
+        var runner = new BlockingGitProcessRunner(PackCatalog.MaximumConcurrentSourceBrowses);
+        var catalog = new PackCatalog(
+            fileSystem,
+            TestConsole.Create(),
+            processRunner: runner,
+            transportPolicy: TestGitTransportPolicy.Create(fileSystem)
+        );
+        var sourceCount = PackCatalog.MaximumConcurrentSourceBrowses + 3;
+        var configuration = new ProjectConfiguration
+        {
+            Sources =
+            [
+                .. Enumerable
+                    .Range(0, sourceCount)
+                    .Select(index => new ProjectConfiguration.GitSource
+                    {
+                        Name = $"source-{index}",
+                        Url = $"https://example.test/source-{index}.git",
+                        Ref = "main",
+                    }),
+            ],
+        };
+
+        var browsing = catalog.BrowseAsync(_projectDirectory, configuration);
+        await runner.WaitForCapacityAsync();
+        try
+        {
+            await Assert
+                .That(runner.InvocationCount)
+                .IsEqualTo(PackCatalog.MaximumConcurrentSourceBrowses);
+        }
+        finally
+        {
+            runner.Release();
+        }
+        var result = await browsing;
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(runner.InvocationCount).IsEqualTo(sourceCount);
+        await Assert
+            .That(runner.MaximumActiveInvocations)
+            .IsLessThanOrEqualTo(PackCatalog.MaximumConcurrentSourceBrowses);
     }
 
     [Test]
@@ -566,6 +717,68 @@ public sealed class PackCatalogTests
         var matches = PackCatalog.Search(browsedCatalog.RequireValue(), "compliance");
 
         await Assert.That(matches.Select(pack => pack.Manifest.Id)).IsEquivalentTo(["engineering"]);
+    }
+
+    private sealed class BlockingGitProcessRunner(int capacity) : IGitProcessRunner
+    {
+        private readonly TaskCompletionSource _capacityReached = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        private readonly TaskCompletionSource _release = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        private int _activeInvocations;
+        private int _invocationCount;
+        private int _maximumActiveInvocations;
+
+        public int InvocationCount => Volatile.Read(ref _invocationCount);
+
+        public int MaximumActiveInvocations => Volatile.Read(ref _maximumActiveInvocations);
+
+        public async Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
+            IReadOnlyList<string> arguments,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        )
+        {
+            var active = Interlocked.Increment(ref _activeInvocations);
+            UpdateMaximumActive(active);
+            var invocationCount = Interlocked.Increment(ref _invocationCount);
+            if (invocationCount >= capacity)
+            {
+                _capacityReached.TrySetResult();
+            }
+
+            try
+            {
+                await _release.Task.WaitAsync(cancellationToken);
+                return ManifestOperationResult<GitProcessOutput>.Failure("source unavailable");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeInvocations);
+            }
+        }
+
+        public Task WaitForCapacityAsync() => _capacityReached.Task;
+
+        public void Release() => _release.TrySetResult();
+
+        private void UpdateMaximumActive(int active)
+        {
+            int observed;
+            do
+            {
+                observed = Volatile.Read(ref _maximumActiveInvocations);
+                if (observed >= active)
+                {
+                    return;
+                }
+            } while (
+                Interlocked.CompareExchange(ref _maximumActiveInvocations, active, observed)
+                != observed
+            );
+        }
     }
 
     private static MockFileSystem CreateFileSystem(

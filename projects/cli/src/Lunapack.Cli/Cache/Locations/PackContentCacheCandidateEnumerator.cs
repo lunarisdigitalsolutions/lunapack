@@ -18,22 +18,17 @@ internal sealed class PackContentCacheCandidateEnumerator : ICacheCandidateEnume
             )
         )
         {
+            var name = fileSystem.Path.GetFileName(path);
+            if (IsRecognizedName(name))
+            {
+                entries.Add(path);
+                continue;
+            }
+
             try
             {
-                var name = fileSystem.Path.GetFileName(path);
-                var attributes = fileSystem.File.GetAttributes(path);
-                if (
-                    !attributes.HasFlag(FileAttributes.ReparsePoint)
-                    && attributes.HasFlag(FileAttributes.Directory)
-                    && (IsEntryName(name) || PackContentCache.IsStageName(name))
-                )
-                {
-                    entries.Add(path);
-                }
-                else
-                {
-                    unmanagedCount++;
-                }
+                _ = fileSystem.File.GetAttributes(path);
+                unmanagedCount++;
             }
             catch (Exception exception)
                 when (exception is IOException or UnauthorizedAccessException)
@@ -47,6 +42,8 @@ internal sealed class PackContentCacheCandidateEnumerator : ICacheCandidateEnume
         return new(entries, unmanagedCount, errors);
     }
 
-    private static bool IsEntryName(string name) =>
-        name.Length == 64 && PackContentCacheMetadataParser.IsLowerHex(name);
+    private static bool IsRecognizedName(string name) =>
+        PackContentCache.IsEntryName(name)
+        || PackContentCache.IsStageName(name)
+        || PackContentCache.IsQuarantineName(name);
 }

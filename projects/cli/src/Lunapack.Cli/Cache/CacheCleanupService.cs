@@ -101,7 +101,8 @@ internal sealed class CacheCleanupService(
 
         var changedAfterPreview =
             current.SizeBytes != entry.SizeBytes
-            || current.LastWriteTimeUtc != entry.LastWriteTimeUtc;
+            || current.LastWriteTimeUtc != entry.LastWriteTimeUtc
+            || !Equals(current.PackContentInspection, entry.PackContentInspection);
         var tooRecentForPrune = minimumAgeDays is { } days && current.Age.TotalDays < days;
         if (changedAfterPreview || tooRecentForPrune)
         {

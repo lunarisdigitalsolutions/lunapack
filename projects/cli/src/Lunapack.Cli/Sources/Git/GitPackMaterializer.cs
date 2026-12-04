@@ -340,7 +340,6 @@ internal sealed class GitPackMaterializer(
         CancellationToken cancellationToken
     )
     {
-        var timeout = GetTimeout(source);
         var cacheIdentity = CreateGitCacheIdentity(pack, gitSource);
         fileSystem.Directory.CreateDirectory(workspace);
         if (!cacheIdentity.IsSuccess)
@@ -361,14 +360,67 @@ internal sealed class GitPackMaterializer(
             return ManifestOperationResult<DiscoveredPack>.Failure(restored.Error!);
         }
 
-        var cacheHit = restored.Value is not null;
-        var preparation = await PrepareGitMaterializationAsync(
-            cacheHit,
+        if (restored.Value is { } restoredPackDirectory)
+        {
+            var hit = await VerifyMaterializedManifestAsync(
+                pack,
+                gitSource,
+                restoredPackDirectory,
+                resourceLimits,
+                cancellationToken
+            );
+            if (hit.IsSuccess)
+            {
+                return ManifestOperationResult<DiscoveredPack>.Success(
+                    pack with
+                    {
+                        SourcePath = restoredPackDirectory,
+                        PackDirectory = restoredPackDirectory,
+                    }
+                );
+            }
+
+            var invalidation = _packContentCache.Invalidate(
+                cacheIdentity.Value!,
+                resourceLimits,
+                cancellationToken
+            );
+            if (!invalidation.IsSuccess)
+            {
+                return ManifestOperationResult<DiscoveredPack>.Failure(invalidation.Error!);
+            }
+        }
+
+        return await MaterializeGitCacheMissAsync(
             pack,
             gitSource,
             source,
             workspace,
-            timeout,
+            transportMode,
+            cacheIdentity.Value!,
+            resourceLimits,
+            cancellationToken
+        );
+    }
+
+    private async Task<ManifestOperationResult<DiscoveredPack>> MaterializeGitCacheMissAsync(
+        DiscoveredPack pack,
+        GitSourceProvenance gitSource,
+        ProjectConfiguration.GitSource source,
+        string workspace,
+        GitTransportMode transportMode,
+        PackContentCacheIdentity cacheIdentity,
+        ResourceLimits resourceLimits,
+        CancellationToken cancellationToken
+    )
+    {
+        var repositoryWorkspace = fileSystem.Path.Combine(workspace, "repository");
+        var preparation = await PreparePackWorkspaceAsync(
+            pack,
+            gitSource,
+            source,
+            repositoryWorkspace,
+            GetTimeout(source),
             transportMode,
             cancellationToken
         );
@@ -379,15 +431,13 @@ internal sealed class GitPackMaterializer(
             );
         }
 
-        var materializedRoot = cacheHit ? restored.Value! : workspace;
-        var packDirectory = cacheHit
-            ? materializedRoot
-            : GetPackDirectory(materializedRoot, pack.RepositoryPath);
+        var packDirectory = GetPackDirectory(repositoryWorkspace, pack.RepositoryPath);
         var verification = await VerifyMaterializedManifestAsync(
             pack,
             gitSource,
             packDirectory,
-            resourceLimits
+            resourceLimits,
+            cancellationToken
         );
         if (!verification.IsSuccess)
         {
@@ -397,9 +447,8 @@ internal sealed class GitPackMaterializer(
             );
         }
 
-        var publication = PublishGitCacheEntry(
-            cacheHit,
-            cacheIdentity.Value!,
+        var publication = _packContentCache.PublishReplacing(
+            cacheIdentity,
             packDirectory,
             resourceLimits,
             cancellationToken
@@ -412,53 +461,21 @@ internal sealed class GitPackMaterializer(
         return ManifestOperationResult<DiscoveredPack>.Success(
             pack with
             {
-                SourcePath = materializedRoot,
+                SourcePath = repositoryWorkspace,
                 PackDirectory = packDirectory,
             }
         );
     }
 
-    private ManifestOperationResult<bool> PublishGitCacheEntry(
-        bool cacheHit,
-        PackContentCacheIdentity identity,
-        string packDirectory,
-        ResourceLimits resourceLimits,
-        CancellationToken cancellationToken
-    ) =>
-        cacheHit
-            ? ManifestOperationResult<bool>.Success(true)
-            : _packContentCache.Publish(identity, packDirectory, resourceLimits, cancellationToken);
-
     private static TimeSpan GetTimeout(ProjectConfiguration.GitSource source) =>
         TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds);
-
-    private Task<ManifestOperationResult<bool>> PrepareGitMaterializationAsync(
-        bool cacheHit,
-        DiscoveredPack pack,
-        GitSourceProvenance gitSource,
-        ProjectConfiguration.GitSource source,
-        string workspace,
-        TimeSpan timeout,
-        GitTransportMode transportMode,
-        CancellationToken cancellationToken
-    ) =>
-        cacheHit
-            ? Task.FromResult(ManifestOperationResult<bool>.Success(true))
-            : PreparePackWorkspaceAsync(
-                pack,
-                gitSource,
-                source,
-                workspace,
-                timeout,
-                transportMode,
-                cancellationToken
-            );
 
     private async Task<ManifestOperationResult<bool>> VerifyMaterializedManifestAsync(
         DiscoveredPack pack,
         GitSourceProvenance gitSource,
         string packDirectory,
-        ResourceLimits resourceLimits
+        ResourceLimits resourceLimits,
+        CancellationToken cancellationToken
     )
     {
         var loadedManifest = await _packManifestStore.LoadAsync(
@@ -473,12 +490,39 @@ internal sealed class GitPackMaterializer(
             );
         }
 
-        return HaveEquivalentManifest(pack.Manifest, checkedOutManifest)
-            ? ManifestOperationResult<bool>.Success(true)
-            : ManifestOperationResult<bool>.Failure(
+        if (!HaveEquivalentManifest(pack.Manifest, checkedOutManifest))
+        {
+            return ManifestOperationResult<bool>.Failure(
                 $"Materialized pack '{pack.Manifest.Id}@{pack.Manifest.Version}' does not match the manifest resolved from Git commit '{gitSource.ResolvedCommit}'.",
                 ManifestOperationErrorKind.SourceIntegrityMismatch
             );
+        }
+
+        var files = new List<string>();
+        foreach (
+            var path in fileSystem.Directory.EnumerateFiles(
+                packDirectory,
+                "*",
+                SearchOption.AllDirectories
+            )
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (files.Count >= resourceLimits.FilesPerPack)
+            {
+                return ManifestOperationResult<bool>.Failure(
+                    $"Git pack content exceeds its {resourceLimits.FilesPerPack} file limit.",
+                    ManifestOperationErrorKind.ResourceLimitExceeded
+                );
+            }
+
+            files.Add(fileSystem.Path.GetRelativePath(packDirectory, path).Replace('\\', '/'));
+        }
+
+        var issues = await PackManifestValidator.ValidateAsync(checkedOutManifest, files);
+        return issues.Count == 0
+            ? ManifestOperationResult<bool>.Success(true)
+            : ManifestOperationResult<bool>.Failure(string.Join(" ", issues));
     }
 
     private static ManifestOperationResult<PackContentCacheIdentity> CreateGitCacheIdentity(
@@ -527,9 +571,14 @@ internal sealed class GitPackMaterializer(
         CancellationToken cancellationToken
     )
     {
+        var gitDirectory = workspace + ".git-metadata";
         var commands = new[]
         {
-            (new[] { "init", "--quiet", workspace }, GitTransportMode.SecureOnly, (string?)null),
+            (
+                new[] { "init", "--quiet", $"--separate-git-dir={gitDirectory}", workspace },
+                GitTransportMode.SecureOnly,
+                (string?)null
+            ),
             (
                 ["-C", workspace, "remote", "add", "--", "origin", gitSource.Url],
                 GitTransportMode.SecureOnly,
@@ -590,7 +639,39 @@ internal sealed class GitPackMaterializer(
             }
         }
 
-        return ManifestOperationResult<bool>.Success(true);
+        var isolated = RemoveGitMetadataPointer(workspace);
+        return isolated.IsSuccess
+            ? ManifestOperationResult<bool>.Success(true)
+            : ManifestOperationResult<bool>.Failure(
+                isolated.Error ?? "Unable to isolate Git repository metadata."
+            );
+    }
+
+    private ManifestOperationResult<bool> RemoveGitMetadataPointer(string workspace)
+    {
+        var gitMetadataPointer = fileSystem.Path.Combine(workspace, ".git");
+        if (fileSystem.Directory.Exists(gitMetadataPointer))
+        {
+            return ManifestOperationResult<bool>.Failure(
+                "Unable to isolate Git repository metadata: expected a separate Git metadata pointer."
+            );
+        }
+
+        try
+        {
+            if (fileSystem.File.Exists(gitMetadataPointer))
+            {
+                fileSystem.File.Delete(gitMetadataPointer);
+            }
+
+            return ManifestOperationResult<bool>.Success(true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                $"Unable to isolate Git repository metadata for pack materialization: {exception.Message}"
+            );
+        }
     }
 
     private static bool HaveEquivalentManifest(PackManifest expected, PackManifest actual)

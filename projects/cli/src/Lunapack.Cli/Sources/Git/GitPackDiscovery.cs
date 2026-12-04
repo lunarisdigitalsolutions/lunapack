@@ -26,7 +26,6 @@ internal sealed class GitPackDiscovery(
     private const long MaximumEnumerationOutputBytes = 64L * 1024 * 1024;
     private const long MaximumEnumerationRecordBytes = 1L * 1024 * 1024;
     private const long MaximumPrefetchOutputBytes = 64L * 1024;
-    private const long BatchHeaderAllowanceBytes = 128;
     private static readonly System.Text.Encoding _manifestEncoding = new System.Text.UTF8Encoding(
         false
     );
@@ -67,6 +66,19 @@ internal sealed class GitPackDiscovery(
             );
         }
 
+        var authorization = await transportPolicy.AuthorizeAsync(
+            projectDirectory,
+            source.Url,
+            source.Name
+        );
+        if (!authorization.IsSuccess)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                authorization.Error ?? $"Unable to authorize Git source '{source.Name}'."
+            );
+        }
+        var transportMode = authorization.Value;
+
         var cacheSession = GitSourceCacheSession.Open(
             fileSystem,
             cache,
@@ -82,19 +94,6 @@ internal sealed class GitPackDiscovery(
             );
         }
         using var cacheSessionScope = session;
-
-        var authorization = await transportPolicy.AuthorizeAsync(
-            projectDirectory,
-            source.Url,
-            source.Name
-        );
-        if (!authorization.IsSuccess)
-        {
-            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
-                authorization.Error ?? $"Unable to authorize Git source '{source.Name}'."
-            );
-        }
-        var transportMode = authorization.Value;
 
         var resolution = await refResolver.ResolveAsync(
             source,
@@ -155,7 +154,8 @@ internal sealed class GitPackDiscovery(
         if (discovered.Value is not { } packs)
         {
             return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
-                discovered.Error ?? "Unable to discover Git packs."
+                discovered.Error ?? "Unable to discover Git packs.",
+                discovered.ErrorKind
             );
         }
 
@@ -210,7 +210,8 @@ internal sealed class GitPackDiscovery(
         ProjectConfiguration.GitSource source,
         int sourceOrder,
         string resolvedCommit,
-        ResourceLimits resourceLimits
+        ResourceLimits resourceLimits,
+        CancellationToken cancellationToken
     )
     {
         var cacheSession = GitSourceCacheSession.Open(
@@ -218,7 +219,8 @@ internal sealed class GitPackDiscovery(
             cache,
             projectDirectory,
             source,
-            resourceLimits
+            resourceLimits,
+            cancellationToken
         );
         if (cacheSession.Value is not { } session)
         {
@@ -295,6 +297,36 @@ internal sealed class GitPackDiscovery(
             );
         }
 
+        var authorization = await transportPolicy.AuthorizeAsync(
+            projectDirectory ?? fileSystem.Path.GetFullPath("."),
+            source.Url,
+            source.Name
+        );
+        if (!authorization.IsSuccess)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                authorization.Error ?? $"Unable to authorize Git source '{source.Name}'."
+            );
+        }
+        var transportMode = authorization.Value;
+        var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
+        var verifiedCommit = await refResolver.ResolveCanonicalRefAsync(
+            source.Url,
+            resolvedCommit,
+            TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds),
+            cancellationToken,
+            transportMode,
+            source.Name
+        );
+        if (verifiedCommit.Value is not { } canonicalCommit)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                verifiedCommit.Error ?? "Unable to verify the locked Git commit.",
+                verifiedCommit.ErrorKind
+            );
+        }
+        resolvedCommit = canonicalCommit.ResolvedCommit;
+
         if (
             projectDirectory is not null
             && TryReuseCachedCommitCatalog(
@@ -302,7 +334,8 @@ internal sealed class GitPackDiscovery(
                 source,
                 sourceOrder,
                 resolvedCommit,
-                resourceLimits ?? ResourceLimits.Default
+                effectiveResourceLimits,
+                cancellationToken
             )
                 is { } cachedCatalog
         )
@@ -313,8 +346,8 @@ internal sealed class GitPackDiscovery(
         var discovered = await DiscoverAsync(
             source,
             resolvedCommit,
-            resourceLimits ?? ResourceLimits.Default,
-            GitTransportMode.SecureOnly,
+            effectiveResourceLimits,
+            transportMode,
             cancellationToken
         );
         return discovered.Value is { } packs
@@ -689,9 +722,11 @@ internal sealed class GitPackDiscovery(
         CancellationToken cancellationToken
     )
     {
-        var outputLimit = checked(
-            manifestEntries.Count * (resourceLimits.PackManifestBytes + BatchHeaderAllowanceBytes)
-        );
+        // The in-memory batch includes protocol headers as well as content. Cap the raw capture
+        // at the catalog-wide content budget instead of multiplying a per-manifest limit by an
+        // attacker-controlled record count; ParseBatchOutput still reports per-record and
+        // aggregate content-limit failures separately.
+        var outputLimit = CatalogManifestBudget.MaximumManifestBytes;
         var read = await processRunner.RunBinaryAsync(
             ["-C", workspace, "cat-file", "--batch"],
             objectIds,
@@ -729,6 +764,7 @@ internal sealed class GitPackDiscovery(
     {
         var contents = new List<string>(manifestEntries.Count);
         var position = 0;
+        long aggregateManifestBytes = 0;
         foreach (var entry in manifestEntries)
         {
             var headerEnd = Array.IndexOf(output, (byte)'\n', position);
@@ -761,6 +797,18 @@ internal sealed class GitPackDiscovery(
                     ManifestOperationErrorKind.ResourceLimitExceeded
                 );
             }
+            if (size > CatalogManifestBudget.MaximumManifestBytes - aggregateManifestBytes)
+            {
+                var observedBytes =
+                    aggregateManifestBytes > long.MaxValue - size
+                        ? long.MaxValue
+                        : aggregateManifestBytes + size;
+                return ManifestOperationResult<List<string>>.Failure(
+                    $"Git pack catalog manifests exceed the {CatalogManifestBudget.MaximumManifestBytes} byte aggregate limit (at least {observedBytes} bytes read).",
+                    ManifestOperationErrorKind.ResourceLimitExceeded
+                );
+            }
+            aggregateManifestBytes += size;
 
             var contentStart = headerEnd + 1;
             if (size > output.Length - contentStart - 1 || output[contentStart + size] != '\n')

@@ -4,12 +4,14 @@ using System.Text.Json;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
+using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs;
 using Lunapack.Cli.Packs.Authoring;
 using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Packs.Validation;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Git;
@@ -28,6 +30,491 @@ public sealed class OciPackPublisherTests
     private static readonly string _packDirectory = OperatingSystem.IsWindows()
         ? @"C:\project\checkout"
         : "/project/checkout";
+
+    [Test]
+    public async Task FetchReleaseAsync_WhenCacheHits_ReusesValidatedPackContent()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient();
+        using var coordinator = CreateCoordinator();
+        var publisher = CreatePublisher(fileSystem, registry, coordinator);
+        var source = CreateSource();
+        var publication = await publisher.PublishAsync(
+            _projectDirectory,
+            _packDirectory,
+            source,
+            CancellationToken.None
+        );
+        var artifact = OciPackArtifact.ReadManifest(registry.ManifestContent!).RequireValue();
+        var repository = OciRepositoryTagMapper.CreateRepository(source, "backend").RequireValue();
+        var cache = new PackContentCache(
+            fileSystem,
+            fileSystem.Path.Combine(_projectDirectory, "profile")
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            TestConsole.Create(),
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            packContentCache: cache
+        );
+
+        var first = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "first"),
+            publication.RequireValue().ManifestDigest,
+            artifact.Content.Digest
+        );
+        var firstBlobFetches = registry.FetchedBlobCount;
+        var firstManifestRequests = registry.RequestCalls;
+        var second = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "second"),
+            publication.RequireValue().ManifestDigest,
+            artifact.Content.Digest
+        );
+
+        await Assert
+            .That(publication.IsSuccess)
+            .IsTrue()
+            .Because(publication.Error ?? string.Empty);
+        await Assert.That(first.IsSuccess).IsTrue().Because(first.Error ?? string.Empty);
+        await Assert.That(second.IsSuccess).IsTrue().Because(second.Error ?? string.Empty);
+        await Assert.That(firstBlobFetches).IsEqualTo(2);
+        await Assert.That(registry.FetchedBlobCount).IsEqualTo(firstBlobFetches);
+        await Assert.That(registry.RequestCalls).IsEqualTo(firstManifestRequests + 1);
+        await Assert.That(second.Value.RequireNotNull().Manifest.Id).IsEqualTo("backend");
+    }
+
+    [Test]
+    public async Task FetchReleaseAsync_WhenCachedEntryIsCorrupt_RefetchesAndRepairs()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient();
+        using var coordinator = CreateCoordinator();
+        var publisher = CreatePublisher(fileSystem, registry, coordinator);
+        var source = CreateSource();
+        var publication = await publisher.PublishAsync(
+            _projectDirectory,
+            _packDirectory,
+            source,
+            CancellationToken.None
+        );
+        await Assert
+            .That(publication.IsSuccess)
+            .IsTrue()
+            .Because(publication.Error ?? string.Empty);
+        var artifact = OciPackArtifact.ReadManifest(registry.ManifestContent!).RequireValue();
+        var repository = OciRepositoryTagMapper.CreateRepository(source, "backend").RequireValue();
+        var cache = new PackContentCache(
+            fileSystem,
+            fileSystem.Path.Combine(_projectDirectory, "profile")
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            TestConsole.Create(),
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            packContentCache: cache
+        );
+        var first = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "first-corrupt"),
+            publication.RequireValue().ManifestDigest,
+            artifact.Content.Digest
+        );
+        await Assert.That(first.IsSuccess).IsTrue().Because(first.Error ?? string.Empty);
+        var entry = fileSystem
+            .Directory.EnumerateDirectories(cache.GetRoot(PackContentCacheProvider.Oci))
+            .Single();
+        fileSystem.File.WriteAllText(
+            fileSystem.Path.Combine(entry, "content", PackManifestStore.FileName),
+            "id: tampered\nversion: 1.0.0\nauthor: Test Author\nlicense: MIT\n"
+        );
+        var fetchCountBeforeRepair = registry.FetchedBlobCount;
+
+        var repaired = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "second-corrupt"),
+            publication.RequireValue().ManifestDigest,
+            artifact.Content.Digest
+        );
+
+        await Assert.That(repaired.IsSuccess).IsTrue().Because(repaired.Error ?? string.Empty);
+        await Assert.That(registry.FetchedBlobCount).IsEqualTo(fetchCountBeforeRepair + 2);
+        await Assert.That(repaired.Value.RequireNotNull().Manifest.Id).IsEqualTo("backend");
+    }
+
+    [Test]
+    public async Task FetchReleaseAsync_WhenSourceAliasIsEquivalent_SharesCachedRelease()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient();
+        using var coordinator = CreateCoordinator();
+        var publisher = CreatePublisher(fileSystem, registry, coordinator);
+        var source = CreateSource();
+        var publication = await publisher.PublishAsync(
+            _projectDirectory,
+            _packDirectory,
+            source,
+            CancellationToken.None
+        );
+        var cache = new PackContentCache(
+            fileSystem,
+            fileSystem.Path.Combine(_projectDirectory, "profile")
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            TestConsole.Create(),
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            packContentCache: cache
+        );
+        var repository = OciRepositoryTagMapper.CreateRepository(source, "backend").RequireValue();
+        var alias = source with { Url = "https://REGISTRY.EXAMPLE.TEST/", Path = "team/packs/" };
+        var first = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "canonical-source")
+        );
+        var fetchCountAfterMiss = registry.FetchedBlobCount;
+
+        var second = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            alias,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "aliased-source")
+        );
+
+        await Assert.That(publication.IsSuccess).IsTrue();
+        await Assert.That(first.IsSuccess).IsTrue().Because(first.Error ?? string.Empty);
+        await Assert.That(second.IsSuccess).IsTrue().Because(second.Error ?? string.Empty);
+        await Assert.That(registry.FetchedBlobCount).IsEqualTo(fetchCountAfterMiss);
+        await Assert
+            .That(second.Value.RequireNotNull().Provenance.RegistryUrl)
+            .IsEqualTo("https://registry.example.test");
+    }
+
+    [Test]
+    public async Task FetchReleaseAsync_WhenTagMoves_DoesNotReuseOldCachedRelease()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient();
+        using var coordinator = CreateCoordinator();
+        var publisher = CreatePublisher(fileSystem, registry, coordinator);
+        var source = CreateSource();
+        var firstPublication = await publisher.PublishAsync(
+            _projectDirectory,
+            _packDirectory,
+            source,
+            CancellationToken.None
+        );
+        var firstArtifact = OciPackArtifact.ReadManifest(registry.ManifestContent!).RequireValue();
+        var repository = OciRepositoryTagMapper.CreateRepository(source, "backend").RequireValue();
+        using var packSource = new OciPackSource(
+            fileSystem,
+            TestConsole.Create(),
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            packContentCache: CreatePackContentCache(fileSystem)
+        );
+        var first = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "before-move")
+        );
+        fileSystem.File.WriteAllText(
+            fileSystem.Path.Combine(_packDirectory, "README.md"),
+            "Updated backend pack."
+        );
+        registry.RemoveTag(repository, "1.0.0");
+        var movedPublication = await publisher.PublishAsync(
+            _projectDirectory,
+            _packDirectory,
+            source,
+            CancellationToken.None
+        );
+        var fetchCountBeforeMove = registry.FetchedBlobCount;
+
+        var moved = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "after-move")
+        );
+        var fetchCountAfterMove = registry.FetchedBlobCount;
+        var pinned = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "pinned-before-move"),
+            firstPublication.RequireValue().ManifestDigest,
+            firstArtifact.Content.Digest
+        );
+
+        await Assert.That(firstPublication.IsSuccess).IsTrue();
+        await Assert.That(movedPublication.IsSuccess).IsTrue();
+        await Assert.That(first.IsSuccess).IsTrue().Because(first.Error ?? string.Empty);
+        await Assert.That(moved.IsSuccess).IsTrue().Because(moved.Error ?? string.Empty);
+        await Assert.That(pinned.IsSuccess).IsTrue().Because(pinned.Error ?? string.Empty);
+        await Assert
+            .That(movedPublication.RequireValue().ManifestDigest)
+            .IsNotEqualTo(firstPublication.RequireValue().ManifestDigest);
+        await Assert.That(registry.FetchedBlobCount).IsEqualTo(fetchCountAfterMove);
+        await Assert.That(registry.FetchedBlobCount).IsEqualTo(fetchCountBeforeMove + 2);
+        await Assert
+            .That(ReadReleaseFile(fileSystem, moved.Value.RequireNotNull(), "README.md"))
+            .IsEqualTo("Updated backend pack.");
+        await Assert
+            .That(ReadReleaseFile(fileSystem, pinned.Value.RequireNotNull(), "README.md"))
+            .IsEqualTo("Private backend pack.");
+    }
+
+    [Test]
+    public async Task FetchReleaseAsync_WhenCacheHitIsCanceled_PropagatesCancellation()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient();
+        using var coordinator = CreateCoordinator();
+        var publication = await CreatePublisher(fileSystem, registry, coordinator)
+            .PublishAsync(
+                _projectDirectory,
+                _packDirectory,
+                CreateSource(),
+                CancellationToken.None
+            );
+        var source = CreateSource();
+        var repository = OciRepositoryTagMapper.CreateRepository(source, "backend").RequireValue();
+        var cache = new PackContentCache(
+            fileSystem,
+            fileSystem.Path.Combine(_projectDirectory, "profile")
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            TestConsole.Create(),
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            packContentCache: cache
+        );
+        var first = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "before-cancel")
+        );
+        await Assert.That(publication.IsSuccess).IsTrue();
+        await Assert.That(first.IsSuccess).IsTrue();
+        var fetchesBeforeCancel = registry.FetchedBlobCount;
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var canceled = false;
+
+        try
+        {
+            await packSource.FetchReleaseAsync(
+                _projectDirectory,
+                source,
+                repository,
+                "backend",
+                "1.0.0",
+                fileSystem.Path.Combine(_projectDirectory, "cancelled-cache-hit"),
+                cancellationToken: cancellation.Token
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            canceled = true;
+        }
+
+        await Assert.That(canceled).IsTrue();
+        await Assert.That(registry.FetchedBlobCount).IsEqualTo(fetchesBeforeCancel);
+    }
+
+    [Test]
+    public async Task FetchReleaseAsync_WhenOnlineDigestIsUnavailable_DoesNotUseCachedRelease()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient();
+        using var coordinator = CreateCoordinator();
+        var publication = await CreatePublisher(fileSystem, registry, coordinator)
+            .PublishAsync(
+                _projectDirectory,
+                _packDirectory,
+                CreateSource(),
+                CancellationToken.None
+            );
+        var source = CreateSource();
+        var repository = OciRepositoryTagMapper.CreateRepository(source, "backend").RequireValue();
+        var cache = new PackContentCache(
+            fileSystem,
+            fileSystem.Path.Combine(_projectDirectory, "profile")
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            TestConsole.Create(),
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            packContentCache: cache
+        );
+        var first = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "available-online")
+        );
+        var fetchesBeforeFailure = registry.FetchedBlobCount;
+        var missingDigest = $"sha256:{new string('0', 64)}";
+
+        var unavailable = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "unavailable-online"),
+            missingDigest,
+            missingDigest
+        );
+
+        await Assert.That(publication.IsSuccess).IsTrue();
+        await Assert.That(first.IsSuccess).IsTrue();
+        await Assert.That(unavailable.IsSuccess).IsFalse();
+        await Assert.That(unavailable.Error).Contains("not found");
+        await Assert.That(registry.FetchedBlobCount).IsEqualTo(fetchesBeforeFailure);
+    }
+
+    [Test]
+    [Arguments("metadata")]
+    [Arguments("content")]
+    public async Task FetchReleaseAsync_WhenBlobIsSubstituted_RejectsDigestMismatch(string blobType)
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient();
+        using var coordinator = CreateCoordinator();
+        var publication = await CreatePublisher(fileSystem, registry, coordinator)
+            .PublishAsync(
+                _projectDirectory,
+                _packDirectory,
+                CreateSource(),
+                CancellationToken.None
+            );
+        var artifact = OciPackArtifact.ReadManifest(registry.ManifestContent!).RequireValue();
+        var source = CreateSource();
+        var repository = OciRepositoryTagMapper.CreateRepository(source, "backend").RequireValue();
+        var cache = new PackContentCache(
+            fileSystem,
+            fileSystem.Path.Combine(_projectDirectory, "profile")
+        );
+        var substitutedDigest = string.Equals(blobType, "metadata", StringComparison.Ordinal)
+            ? artifact.Config.Digest
+            : artifact.Content.Digest;
+        registry.SubstituteBlob(repository, substitutedDigest, [1, 2, 3, 4]);
+        using var packSource = new OciPackSource(
+            fileSystem,
+            TestConsole.Create(),
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            packContentCache: cache
+        );
+
+        var result = await packSource.FetchReleaseAsync(
+            _projectDirectory,
+            source,
+            repository,
+            "backend",
+            "1.0.0",
+            fileSystem.Path.Combine(_projectDirectory, "substituted-metadata")
+        );
+
+        await Assert.That(publication.IsSuccess).IsTrue();
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(result.Error)
+            .Contains(
+                string.Equals(blobType, "metadata", StringComparison.Ordinal)
+                    ? "metadata digest"
+                    : "ZIP digest"
+            );
+    }
+
+    [Test]
+    public async Task ValidateAsync_WhenExactPackExistsInOciSource_ReturnsValidCandidate()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient { ReturnPublishedRepositories = true };
+        var source = CreateSource();
+        var provenance = await PublishPackVersionAsync(fileSystem, registry, source, "1.0.0");
+        var stateStore = new ProjectStateStore(fileSystem);
+        var saved = await stateStore.SaveAsync(
+            _projectDirectory,
+            CreateOciProjectState(source, provenance)
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            TestConsole.Create(),
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+        using var catalog = new PackCatalog(
+            fileSystem,
+            TestConsole.Create(),
+            ociPackSource: packSource,
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+        var service = new PackValidationService(
+            fileSystem,
+            stateStore,
+            new LocalPackDiscovery(fileSystem, TestConsole.Create()),
+            catalog
+        );
+
+        var result = await service.ValidateAsync(_projectDirectory, "backend", "1.0.0");
+
+        await Assert.That(saved.IsSuccess).IsTrue().Because(saved.Error ?? string.Empty);
+        await Assert.That(result.IsSuccess).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(result.RequireValue().IsValid).IsTrue();
+    }
 
     [Test]
     public async Task PublishAsync_WhenPackIsValid_PublishesAndVerifiesImmutableRelease()
@@ -674,6 +1161,15 @@ public sealed class OciPackPublisherTests
         await Assert.That(registry.PushedManifestCount).IsEqualTo(1);
     }
 
+    private static string ReadReleaseFile(
+        MockFileSystem fileSystem,
+        OciPackRelease release,
+        string relativePath
+    ) => fileSystem.File.ReadAllText(fileSystem.Path.Combine(release.PackDirectory, relativePath));
+
+    private static PackContentCache CreatePackContentCache(MockFileSystem fileSystem) =>
+        new(fileSystem, fileSystem.Path.Combine(_projectDirectory, "profile"));
+
     private static OciPackPublisher CreatePublisher(
         MockFileSystem fileSystem,
         FakeOciRegistryClient registry,
@@ -937,11 +1433,16 @@ public sealed class OciPackPublisherTests
         private readonly Dictionary<string, OciRegistryManifest> _publishedManifests = new(
             StringComparer.Ordinal
         );
+        private readonly Dictionary<string, OciRegistryManifest> _publishedManifestsByDigest = new(
+            StringComparer.Ordinal
+        );
         private readonly string _tag = "1.0.0";
 
         public bool RequireAuthentication { get; init; }
 
         public bool DenyRepositoryEnumeration { get; set; }
+
+        public bool ReturnPublishedRepositories { get; init; }
 
         public bool DenyPush { get; init; }
 
@@ -975,6 +1476,24 @@ public sealed class OciPackPublisherTests
             }
         }
 
+        public void SubstituteBlob(string repository, string digest, byte[] bytes)
+        {
+            lock (_stateLock)
+            {
+                _blobs[$"{repository}:{digest}"] = bytes;
+            }
+        }
+
+        public void RemoveTag(string repository, string tag)
+        {
+            lock (_stateLock)
+            {
+                var key = $"{repository}:{tag}";
+                _manifests.Remove(key);
+                _publishedManifests.Remove(key);
+            }
+        }
+
         public Task<OciRegistryResult<IReadOnlyList<string>>> ListRepositoriesAsync(
             Uri registry,
             OciRegistryCredential? credential,
@@ -985,12 +1504,32 @@ public sealed class OciPackPublisherTests
         )
         {
             RequestCalls++;
-            return Task.FromResult(
-                DenyRepositoryEnumeration
-                    ? OciRegistryResult<IReadOnlyList<string>>.Failed(
+            if (DenyRepositoryEnumeration)
+            {
+                return Task.FromResult(
+                    OciRegistryResult<IReadOnlyList<string>>.Failed(
                         new(OciRegistryFailureKind.AuthorizationDenied, "catalog access denied")
                     )
-                    : OciRegistryResult<IReadOnlyList<string>>.Succeeded([])
+                );
+            }
+
+            IReadOnlyList<string> repositories = [];
+            if (ReturnPublishedRepositories)
+            {
+                lock (_stateLock)
+                {
+                    repositories =
+                    [
+                        .. _manifests
+                            .Keys.Select(key => key[..key.LastIndexOf(':')])
+                            .Distinct(StringComparer.Ordinal)
+                            .OrderBy(repositoryName => repositoryName, StringComparer.Ordinal),
+                    ];
+                }
+            }
+
+            return Task.FromResult(
+                OciRegistryResult<IReadOnlyList<string>>.Succeeded(repositories)
             );
         }
 
@@ -1031,30 +1570,24 @@ public sealed class OciPackPublisherTests
         )
         {
             RequestCalls++;
-            var manifest = _publishedManifests
-                .FirstOrDefault(entry =>
-                    entry.Key.StartsWith($"{repository}:", StringComparison.Ordinal)
-                    && (
-                        string.Equals(
-                            entry.Key[(repository.Length + 1)..],
-                            reference,
-                            StringComparison.Ordinal
+            lock (_stateLock)
+            {
+                if (!_publishedManifests.TryGetValue($"{repository}:{reference}", out var manifest))
+                {
+                    _publishedManifestsByDigest.TryGetValue(
+                        $"{repository}:{reference}",
+                        out manifest
+                    );
+                }
+
+                return Task.FromResult(
+                    manifest is null
+                        ? OciRegistryResult<OciRegistryManifest>.Failed(
+                            new(OciRegistryFailureKind.NotFound, "not found")
                         )
-                        || string.Equals(
-                            entry.Value.Descriptor.Digest,
-                            reference,
-                            StringComparison.Ordinal
-                        )
-                    )
-                )
-                .Value;
-            return Task.FromResult(
-                manifest is null
-                    ? OciRegistryResult<OciRegistryManifest>.Failed(
-                        new(OciRegistryFailureKind.NotFound, "not found")
-                    )
-                    : OciRegistryResult<OciRegistryManifest>.Succeeded(manifest)
-            );
+                        : OciRegistryResult<OciRegistryManifest>.Succeeded(manifest)
+                );
+            }
         }
 
         public Task<OciRegistryResult<OciBlobTransfer>> FetchBlobAsync(
@@ -1164,7 +1697,10 @@ public sealed class OciPackPublisherTests
                 ManifestContent = manifestContent;
                 PushedManifestCount++;
                 _manifests[tagKey] = descriptor;
-                _publishedManifests[tagKey] = new OciRegistryManifest(descriptor, manifestContent);
+                var publishedManifest = new OciRegistryManifest(descriptor, manifestContent);
+                _publishedManifests[tagKey] = publishedManifest;
+                _publishedManifestsByDigest[$"{repository}:{descriptor.Digest}"] =
+                    publishedManifest;
             }
 
             return OciRegistryResult<OciRegistryUnit>.Succeeded(new());
@@ -1208,7 +1744,17 @@ public sealed class OciPackPublisherTests
             OciRegistryResult<OciRegistryDescriptor> result;
             lock (_stateLock)
             {
-                if (_manifests.TryGetValue($"{repository}:{reference}", out var descriptor))
+                var key = $"{repository}:{reference}";
+                _manifests.TryGetValue(key, out var descriptor);
+                if (
+                    descriptor is null
+                    && _publishedManifestsByDigest.TryGetValue(key, out var published)
+                )
+                {
+                    descriptor = published.Descriptor;
+                }
+
+                if (descriptor is not null)
                 {
                     if (
                         CompletionDigestOverride is { } digest

@@ -1,4 +1,6 @@
+using System.Globalization;
 using Lunapack.Cli.Application;
+using Lunapack.Cli.Cache.PackContent;
 
 namespace Lunapack.Cli.Cache;
 
@@ -23,8 +25,11 @@ internal sealed class CacheCommandOutput(CliConsole console)
                     : selected is null ? "inactive"
                     : selected.Contains(entry) ? "selected"
                     : "not selected";
+                var packContent = entry.PackContentInspection is { } inspection
+                    ? $", provider={inspection.Provider}, identity={inspection.Identity ?? "unknown"}, format={inspection.FormatVersion?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}, validation={FormatValidationState(inspection.ValidationState)}"
+                    : string.Empty;
                 console.Info(
-                    $"  [{entryState}] {entry.Path} ({FormatBytes(entry.SizeBytes)}, {FormatAge(entry.Age)} old)"
+                    $"  [{entryState}] {entry.Path} ({FormatBytes(entry.SizeBytes)}, {FormatAge(entry.Age)} old{packContent})"
                 );
             }
 
@@ -99,6 +104,13 @@ internal sealed class CacheCommandOutput(CliConsole console)
 
         return $"{Math.Floor(age.TotalSeconds):0}s";
     }
+
+    private static string FormatValidationState(PackContentCacheValidationState state) =>
+        state switch
+        {
+            PackContentCacheValidationState.ResourceLimit => "resource-limit",
+            _ => state.ToString().ToLowerInvariant(),
+        };
 
     private static string GetLocationName(CacheLocationKind kind) =>
         CacheLocationDefinitions.Default.Get(kind).DisplayName;

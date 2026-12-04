@@ -1,5 +1,5 @@
 name: Run Luna CLI sanity check
-description: Run the complete Luna CLI lifecycle sanity script against a native published executable.
+description: Run isolated Git and OCI Luna CLI lifecycle checks against a native executable.
 
 inputs:
   published-directory:
@@ -8,14 +8,30 @@ inputs:
   source-ref:
     description: Git ref used to select LunaPack sanity source packs.
     required: true
+  git-cached-operation-budget-seconds:
+    description: Git cache-hit budget in seconds. Empty uses the conservative 15-second default or the legacy cached input.
+    required: false
+    default: ''
+  git-network-operation-budget-seconds:
+    description: Git miss/network budget in seconds. Empty uses the conservative 90-second default or the legacy network input.
+    required: false
+    default: ''
+  oci-cached-operation-budget-seconds:
+    description: OCI cache-hit budget in seconds. Empty uses the conservative 30-second default or the legacy cached input.
+    required: false
+    default: ''
+  oci-network-operation-budget-seconds:
+    description: OCI miss/network budget in seconds. Empty uses the conservative 120-second default or the legacy network input.
+    required: false
+    default: ''
   cached-operation-budget-seconds:
-    description: Maximum seconds for commands served from the local workspace or Git source catalog cache. Use 0 to disable.
+    description: Legacy Git-and-OCI cache-hit budget override. Use 0 to disable both cache-hit gates.
     required: false
-    default: '1.5'
+    default: ''
   network-operation-budget-seconds:
-    description: Maximum seconds for commands that populate the catalog cache or fetch pack content. Use 0 to disable.
+    description: Legacy Git-and-OCI miss/network budget override. Use 0 to disable both network gates.
     required: false
-    default: '5'
+    default: ''
 
 runs:
   using: composite
@@ -24,10 +40,14 @@ runs:
       shell: pwsh
       env:
         CACHED_OPERATION_BUDGET_SECONDS: ${{ inputs.cached-operation-budget-seconds }}
-        NETWORK_OPERATION_BUDGET_SECONDS: ${{ inputs.network-operation-budget-seconds }}
+        GIT_CACHED_OPERATION_BUDGET_SECONDS: ${{ inputs.git-cached-operation-budget-seconds }}
         GIT_CONFIG_GLOBAL: ${{ runner.temp }}/luna-sanity-gitconfig
         GIT_CONFIG_NOSYSTEM: '1'
+        GIT_NETWORK_OPERATION_BUDGET_SECONDS: ${{ inputs.git-network-operation-budget-seconds }}
         HOME: ${{ runner.temp }}/luna-sanity-home
+        NETWORK_OPERATION_BUDGET_SECONDS: ${{ inputs.network-operation-budget-seconds }}
+        OCI_CACHED_OPERATION_BUDGET_SECONDS: ${{ inputs.oci-cached-operation-budget-seconds }}
+        OCI_NETWORK_OPERATION_BUDGET_SECONDS: ${{ inputs.oci-network-operation-budget-seconds }}
         PUBLISHED_DIRECTORY: ${{ inputs.published-directory }}
         SANITY_SCRIPT: ${{ github.workspace }}/scripts/Test-CliSanity.ps1
         SOURCE_REF: ${{ inputs.source-ref }}
@@ -38,6 +58,16 @@ runs:
       run: |
         $ErrorActionPreference = 'Stop'
         New-Item -ItemType Directory -Force -Path $env:HOME, $env:TMPDIR, $env:WORKSPACE | Out-Null
+
+        function Resolve-Budget([string]$Specific, [string]$Legacy, [double]$Fallback) {
+          if (-not [string]::IsNullOrWhiteSpace($Specific)) {
+            return $Specific
+          }
+          if (-not [string]::IsNullOrWhiteSpace($Legacy)) {
+            return $Legacy
+          }
+          return $Fallback.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+        }
 
         $lunaExecutable = Join-Path $env:PUBLISHED_DIRECTORY 'luna.exe'
         if (-not (Test-Path -LiteralPath $lunaExecutable -PathType Leaf)) {
@@ -51,6 +81,24 @@ runs:
           -LunaPath $lunaExecutable `
           -SourceRef $env:SOURCE_REF `
           -Workspace $env:WORKSPACE `
-          -CachedOperationBudgetSeconds $env:CACHED_OPERATION_BUDGET_SECONDS `
-          -NetworkOperationBudgetSeconds $env:NETWORK_OPERATION_BUDGET_SECONDS `
+          -GitCachedOperationBudgetSeconds (Resolve-Budget $env:GIT_CACHED_OPERATION_BUDGET_SECONDS $env:CACHED_OPERATION_BUDGET_SECONDS 15) `
+          -GitNetworkOperationBudgetSeconds (Resolve-Budget $env:GIT_NETWORK_OPERATION_BUDGET_SECONDS $env:NETWORK_OPERATION_BUDGET_SECONDS 90) `
+          -OciCachedOperationBudgetSeconds (Resolve-Budget $env:OCI_CACHED_OPERATION_BUDGET_SECONDS $env:CACHED_OPERATION_BUDGET_SECONDS 30) `
+          -OciNetworkOperationBudgetSeconds (Resolve-Budget $env:OCI_NETWORK_OPERATION_BUDGET_SECONDS $env:NETWORK_OPERATION_BUDGET_SECONDS 120) `
           -TimingReportPath $env:GITHUB_STEP_SUMMARY
+
+    - name: Ensure local OCI registry fixture cleanup
+      if: ${{ always() }}
+      shell: pwsh
+      env:
+        STOP_REGISTRY_SCRIPT: ${{ github.workspace }}/scripts/Stop-LocalOciRegistry.ps1
+        WORKSPACE: ${{ runner.temp }}/luna-sanity-check
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $registryStateDirectory = Join-Path $env:WORKSPACE 'oci-registry'
+        if (Test-Path -LiteralPath $registryStateDirectory) {
+          & $env:STOP_REGISTRY_SCRIPT -StateDirectory $registryStateDirectory
+        }
+        if (Test-Path -LiteralPath $env:WORKSPACE) {
+          Remove-Item -LiteralPath $env:WORKSPACE -Recurse -Force
+        }

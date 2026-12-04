@@ -23,9 +23,13 @@ even though the project Git cache already held that commit's catalog.
 
 - Catch large performance regressions before merge without a separate benchmark
   job.
-- Give cached operations a 1.5-second target and network-bound operations a
-  5-second target, while keeping hosted-runner noise from causing false failures.
-- Keep the Git security probes that run on every network Git call.
+- Separate Git cache-hit, Git network, OCI cache-hit, and OCI network timings so
+  each regression remains attributable.
+- Start with conservative provider-specific targets based on native-runner
+  evidence rather than one developer machine, while keeping hosted-runner noise
+  from causing false failures.
+- Keep the Git and OCI security/freshness probes that run on every online source
+  call.
 
 ## Considered Options
 
@@ -40,46 +44,65 @@ Chosen option: "Time each step of the existing sanity script and fail the step
 when a command exceeds its budget," because it adds no extra jobs and every
 native RID gets checked.
 
-`scripts/Test-CliSanity.ps1` sorts commands into tiers:
+`scripts/Test-CliSanity.ps1` runs two isolated providers. The Git workspace has
+only its Git source. A second workspace has only an OCI source and uses one
+ephemeral, OCI Distribution-compatible HTTPS registry for publication and
+catalog operations. The fixture uses a generated localhost certificate and grants
+that CA to the Luna process only; it does not disable TLS verification. Luna
+publishes the sanity pack and verifies the expected repository, tag, and digest,
+without relying on Docker or another OCI client. Teardown removes its process,
+certificate, and data on success, failure, and cancellation.
 
-- `Cached` covers commands that should only need a ref check and local state.
-  The budget is 1.5 seconds.
-- `Network` covers the first catalog read and pack materialization (`discover`,
-  `install`, `update`, `uninstall`). The budget is 5 seconds.
-- `Untimed` covers the `luna --version` warm-up. It absorbs first-launch costs
-  such as antivirus scans of a freshly published executable.
+Each provider runs `discover`, `search`, `validate`, `inspect`, `install`, `audit`,
+`outdated`, `update`, `uninstall`, and the final `audit`. Records identify the
+provider, command, phase/tier, cache state, raw elapsed seconds, applicable
+budget, and outcome. Initial catalog population and lifecycle materialization
+use network/miss budgets; subsequent local catalog and immutable-content reuse
+use hit budgets. `luna --version` remains untimed and absorbs first-launch costs
+such as antivirus scans.
 
-The sanity action passes both budgets through
-`cached-operation-budget-seconds` and `network-operation-budget-seconds`. It
-also writes a timing table to the job summary. A budget of `0` turns its gate
-off.
+The sanity action exposes `git-cached-operation-budget-seconds`,
+`git-network-operation-budget-seconds`, `oci-cached-operation-budget-seconds`,
+and `oci-network-operation-budget-seconds`; their conservative defaults are 15,
+90, 30, and 120 seconds. Legacy common cached/network overrides remain supported.
+A budget of `0` disables only that gate. Native runners require PowerShell 7 and
+Go to build the pinned registry, but require neither Docker nor host trust-store
+changes. The action writes separate Git and OCI tables and totals to the job
+summary. The script collects failures and emits the complete report before
+asserting them, with each failure naming provider, command, cache state,
+observed time, and budget.
 
-Git catalog browsing reuses the persisted catalog when the cache entry matches
-the source identity, the resolved commit, and the default branch. Ref resolution
-still runs, so new commits on branch refs are picked up.
+Git and OCI resolution remain online before cache lookup. Git catalog browsing
+reuses a persisted catalog only when source identity, resolved commit, and default
+branch match; ref resolution still detects branch movement. OCI cache lookup is
+similarly reachable only after current manifest resolution and digest checks.
 
 ### Consequences
 
 - Good, because regressions on the order of the old 100-second `discover` now
   fail the PR.
-- Good, because cached catalog commands drop from about 3.3 seconds to about
-  1 second.
-- Bad, because the budgets are coarse: regressions smaller than a few seconds
-  are not caught.
-- Bad, because `install`, `update`, and `uninstall` still materialize packs in
-  a fresh sparse Git workspace. Sparse-checkout avoids a separate initialization
-  process, but the remaining Git setup, object reads, and security probes mean
-  these commands still get the looser network budget for now.
+- Good, because Git and OCI regressions are distinguishable and cache-hit/miss
+  expectations are explicit.
+- Good, because verified immutable content can make repeated `install`, `update`,
+and `uninstall` operations local after the required online resolution.
+- Bad, because the budgets are still broad native-runner gates rather than a
+  statistical benchmark; smaller regressions may remain within noise.
+- Bad, because running a registry and both provider lifecycles increases sanity
+  duration, although the isolated phases keep one warm-up and one fixture.
+- Bad, because conservative defaults need periodic calibration from native RID
+  evidence; a local timing run alone is not sufficient to lower them.
 
 ### Confirmation
 
-The sanity action fails when any timed command exceeds its tier budget, and it
-writes per-command timings to the GitHub step summary. Unit tests check that a
-second browse of an unchanged commit skips the manifest listing, fetch, and
-batch reads.
+The sanity action fails after writing the complete per-provider report when a
+timed operation exceeds its enabled budget. Unit tests cover unchanged-commit
+Git catalog reuse and immutable content hits. The local registry integration
+check covers HTTPS startup, readiness, Luna-only publication and digest
+verification, and teardown; every native CLI matrix executes the same fixture.
 
 ## More Information
 
-A persistent per-commit pack content cache would let `install` and `update`
-skip Git materialization and reach the cached budget. That is a separate
-decision.
+The persistent Git/OCI cache uses provider-separated, credential-free immutable
+identities and never replaces online ref/tag resolution or provider trust and
+credential policy. Cache content is generated, verified, restored in isolated
+workspaces, and safe to rebuild after corruption.

@@ -20,7 +20,7 @@ Update this section before creating a release tag.
 
 - `luna discover` reads Git pack manifests in one batch and loads configured
   sources concurrently, cutting discovery across large GitHub sources from
-  minutes to seconds. Git sources whose file listing exceeds 64 KiB are no
+  minutes to seconds. Git sources whose file listing exceeds 64 MiB are no
   longer skipped as over their enumeration limit.
 - Catalog commands such as `search`, `validate`, `inspect`, and `outdated`
   reuse the cached Git catalog when the source still resolves to the same
@@ -30,6 +30,11 @@ Update this section before creating a release tag.
   attributes are checked in one Git process, and sparse-checkout no longer runs
   a redundant initialization process. Install, update, and uninstall each take
   about a second less.
+- Repeated lifecycle operations now reuse verified immutable Git and OCI pack
+  content across workspaces after required online commit or manifest resolution.
+  Cache hits restore isolated copies and rerun normal pack, policy, script, and
+  provenance validation; corrupt entries are rebuilt instead of becoming stale
+  fallback.
 
 ## Version 1.9.0 - 2026-12-03
 

@@ -27,8 +27,10 @@ only with `luna cache clean`.
 
 `luna cache info` reports every documented Luna cache location, including
 whether it is absent. Each existing location shows its recognized entry count
-and combined size. Each recognized entry shows its path, byte size, age, and
-`active`, `inactive`, or cleanup-selection state.
+and combined size. Each recognized entry shows its path, byte size, age,
+provider or identity class, metadata status, and `active`, `inactive`, or
+cleanup-selection state. Malformed or unsupported generated entries are
+reported as corrupt without printing credential-bearing data.
 
 The command is read-only. It does not create a missing cache directory, resolve
 project configuration or user preferences, access credentials, or contact a
@@ -41,6 +43,8 @@ configured source.
 | Git link content, Windows            | `%LOCALAPPDATA%\LunaPack\cache\sources\entries`                                               |
 | Git link content, Linux              | `$XDG_CACHE_HOME/lunapack/sources/entries` or `~/.cache/lunapack/sources/entries`             |
 | Git link content, macOS              | `~/Library/Caches/LunaPack/sources/entries`                                                   |
+| Immutable Git pack content           | `<profile>/.lunapack/cache/pack-content/git`                                                  |
+| Immutable OCI pack content           | `<profile>/.lunapack/cache/pack-content/oci`                                                  |
 | Current project Git catalog metadata | `<profile>/.lunapack/cache/git-sources/<project-sha256>`                                      |
 | Legacy project Git catalog metadata  | `<workspace>/.lunapack/git-sources`                                                           |
 | Git discovery workspaces             | `<profile>/.lunapack/cache/tmp/git`                                                           |
@@ -51,6 +55,15 @@ configured source.
 Only recognized entry names below those roots are managed. The roots and
 unrecognized children remain untouched. Luna never accepts a custom deletion
 root from the command line.
+
+Pack-content entries are keyed by provider, credential-free normalized source
+identity, exact Git commit or OCI manifest digest, selected pack root, and cache
+format. They contain generated, untrusted copies rather than project state. A
+provider must resolve remotely before reuse; credentials, trust decisions, and
+transport-policy results are never cache keys or cached material. On a hit,
+Luna verifies the complete entry and restores an isolated copy, then runs the
+normal pack validation, policy, parameter, script, and provenance paths. Corrupt
+entries are a miss and can be rebuilt without falling back to an older identity.
 
 ## Age and size
 

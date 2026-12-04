@@ -1,10 +1,13 @@
+using System.Text.Json.Serialization;
+
 namespace Lunapack.Cli.Cache.PackContent;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record PackContentCacheMetadata
 {
     public const int CurrentVersion = 1;
 
-    public int Version { get; init; } = CurrentVersion;
+    public required int Version { get; init; } = CurrentVersion;
     public required PackContentCacheProvider Provider { get; init; }
     public required string NormalizedIdentity { get; init; }
     public required string ImmutableRevision { get; init; }

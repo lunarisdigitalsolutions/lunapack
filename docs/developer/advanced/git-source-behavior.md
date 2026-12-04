@@ -1,9 +1,11 @@
 # Understand Git source behavior
 
 Git pack sources use the installed Git client for remote access, keep catalog
-metadata in the project, and materialize repository content only for the current
-operation. Use these details when diagnosing stale discovery, authentication,
-or disk usage. They are not required for a first installation.
+metadata in the current user's project namespace, and reuse verified immutable
+pack material after each required online ref resolution. Temporary repository
+and lifecycle workspaces remain operation-local. Use these details when
+diagnosing stale discovery, authentication, or disk usage. They are not
+required for a first installation.
 
 ## Separate intent, resolved state, and cache
 
@@ -21,9 +23,9 @@ Each JSON entry contains source identity, resolved commit, remembered default
 branch, discovered pack manifests, pack IDs, versions, and repository paths. It
 does not contain a repository clone, selected pack files, or credentials. The
 project hash derives from the canonical absolute project path, so different
-workspaces do not share entries. This project-scoped metadata cache differs
-from the user-level content cache used by Luna Links. No repository file or
-`.gitignore` entry is required.
+workspaces do not share catalog entries. This project-scoped metadata cache is
+separate from the user-level immutable pack-content cache and the Luna Links
+cache. No repository file or `.gitignore` entry is required.
 
 Deleting a Git-source metadata entry forces Luna to rebuild it on the next
 source query. Treat the user-profile cache as untrusted generated content.
@@ -57,11 +59,31 @@ and tree paths; it does not check out every repository file.
 ## Materialize one selected pack
 
 Installing, updating, validating, or inspecting selected content needs pack
-files rather than catalog metadata. Luna creates another temporary repository,
-fetches the exact resolved commit with depth one and blob filtering, limits a
-sparse checkout to the selected pack path, and checks out detached
-`FETCH_HEAD`. Luna then copies selected pack content into its protected
-operation snapshot before planning files or hooks.
+files rather than catalog metadata. The ref is resolved online before content
+reuse. A matching entry is keyed by credential-free normalized repository
+identity, configured base path, selected pack root, exact commit, and cache
+format and lives below:
+
+```text
+<profile>/.lunapack/cache/pack-content/git
+```
+
+Luna verifies the complete entry and restores it into a private workspace. A
+valid hit avoids the repository fetch and sparse checkout, but not current
+transport authorization, authoritative manifest comparison, normal pack
+validation, policy checks, script approval, or provenance recording. Equivalent
+HTTPS, SSH, and scp forms can share an entry only when their normalized
+repository identity agrees. Credentials and transport-security decisions are
+never cache keys or cached values. If resolution, authentication, or source
+access fails, Luna does not fall back to older cached bytes.
+
+On a miss, Luna creates another temporary repository, fetches the exact resolved
+commit with depth one and blob filtering, limits a sparse checkout to the
+selected pack path, checks out detached `FETCH_HEAD`, validates the content,
+and atomically publishes a new immutable entry. Repository-root packs exclude
+the checkout's `.git` metadata from both publication and operation snapshots.
+Luna then copies the selected pack content into its protected operation snapshot
+before planning files or hooks.
 
 Discovery workspaces use:
 

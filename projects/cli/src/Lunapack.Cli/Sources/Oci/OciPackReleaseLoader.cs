@@ -204,6 +204,8 @@ internal sealed class OciPackReleaseLoader(
         CancellationToken cancellationToken
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        fileSystem.Directory.CreateDirectory(workspace);
         var cacheIdentity = CreateCacheIdentity(
             context,
             repository,
@@ -232,9 +234,23 @@ internal sealed class OciPackReleaseLoader(
                 artifact,
                 context,
                 repository,
-                resourceLimits
+                resourceLimits,
+                cancellationToken
             );
-            return hit;
+            if (hit.IsSuccess)
+            {
+                return hit;
+            }
+
+            var invalidation = packContentCache.Invalidate(
+                cacheIdentity,
+                resourceLimits,
+                cancellationToken
+            );
+            if (!invalidation.IsSuccess)
+            {
+                return Failure<OciPackRelease?>(invalidation.Error!);
+            }
         }
 
         return await MaterializeCacheMissAsync(
@@ -324,7 +340,7 @@ internal sealed class OciPackReleaseLoader(
             );
         }
 
-        var published = packContentCache.Publish(
+        var published = packContentCache.PublishReplacing(
             cacheIdentity,
             packDirectory,
             resourceLimits,
@@ -371,7 +387,8 @@ internal sealed class OciPackReleaseLoader(
         RemoteOciArtifact artifact,
         ReleaseContext context,
         string repository,
-        ResourceLimits resourceLimits
+        ResourceLimits resourceLimits,
+        CancellationToken cancellationToken
     )
     {
         var loaded = await packManifestStore.LoadAsync(
@@ -386,14 +403,36 @@ internal sealed class OciPackReleaseLoader(
             );
         }
 
+        var expectedTag = OciRepositoryTagMapper.CreateTag(manifest.Version);
         if (
             !string.Equals(manifest.Id, repositoryPackId, StringComparison.Ordinal)
+            || expectedTag.Value is not { } mappedTag
+            || !string.Equals(mappedTag, tag, StringComparison.Ordinal)
             || !NuGetVersion.TryParse(manifest.Version, out var version)
         )
         {
             return Failure<OciPackRelease?>(
                 $"OCI source '{source.Name}' returned an inconsistent cached pack identity."
             );
+        }
+
+        var files = new List<string>();
+        foreach (
+            var path in fileSystem.Directory.EnumerateFiles(
+                packDirectory,
+                "*",
+                SearchOption.AllDirectories
+            )
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            files.Add(fileSystem.Path.GetRelativePath(packDirectory, path).Replace('\\', '/'));
+        }
+
+        var issues = await PackManifestValidator.ValidateAsync(manifest, files);
+        if (issues.Count != 0)
+        {
+            return Failure<OciPackRelease?>(string.Join(" ", issues));
         }
 
         return CreateReleaseResult(

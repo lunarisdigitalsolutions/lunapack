@@ -85,7 +85,7 @@ internal sealed class PackValidationService(
             );
         }
 
-        var gitCandidates = await AddGitCandidatesAsync(
+        var remoteCandidates = await AddRemoteCandidatesAsync(
             projectDirectory,
             configuration,
             packId,
@@ -94,11 +94,11 @@ internal sealed class PackValidationService(
             manifestBudget,
             candidates
         );
-        return gitCandidates.IsSuccess
+        return remoteCandidates.IsSuccess
             ? ManifestOperationResult<List<PackValidationCandidate>>.Success(candidates)
             : ManifestOperationResult<List<PackValidationCandidate>>.Failure(
-                gitCandidates.Error!,
-                gitCandidates.ErrorKind
+                remoteCandidates.Error!,
+                remoteCandidates.ErrorKind
             );
     }
 
@@ -150,7 +150,7 @@ internal sealed class PackValidationService(
         return ManifestOperationResult<bool>.Success(true);
     }
 
-    private async Task<ManifestOperationResult<bool>> AddGitCandidatesAsync(
+    private async Task<ManifestOperationResult<bool>> AddRemoteCandidatesAsync(
         string projectDirectory,
         ProjectConfiguration configuration,
         string packId,
@@ -160,7 +160,11 @@ internal sealed class PackValidationService(
         List<PackValidationCandidate> candidates
     )
     {
-        if (!configuration.Sources.Any(source => source is ProjectConfiguration.GitSource))
+        if (
+            !configuration.Sources.Any(source =>
+                source is ProjectConfiguration.GitSource or ProjectConfiguration.OciSource
+            )
+        )
         {
             return ManifestOperationResult<bool>.Success(true);
         }
@@ -173,12 +177,16 @@ internal sealed class PackValidationService(
         if (browsed.Value is not { } catalog)
         {
             return ManifestOperationResult<bool>.Failure(
-                browsed.Error ?? "Unable to validate Git pack source.",
+                browsed.Error ?? "Unable to validate remote pack sources.",
                 browsed.ErrorKind
             );
         }
 
-        foreach (var pack in catalog.Where(pack => pack.GitSource is not null))
+        foreach (
+            var pack in catalog.Where(pack =>
+                pack.GitSource is not null || pack.OciSource is not null
+            )
+        )
         {
             if (
                 string.Equals(pack.Manifest.Id, packId, StringComparison.Ordinal)

@@ -27,7 +27,8 @@ internal sealed class OciPackSource : IDisposable
         ISourceCredentialStore? credentialStore = null,
         IOciCredentialPrompt? credentialPrompt = null,
         IOciAccessTokenProvider? accessTokenProvider = null,
-        IOperationSnapshotSecurity? operationSnapshotSecurity = null
+        IOperationSnapshotSecurity? operationSnapshotSecurity = null,
+        PackContentCache? packContentCache = null
     )
     {
         _registryClient =
@@ -44,7 +45,7 @@ internal sealed class OciPackSource : IDisposable
             _registryClient,
             _credentialCoordinator,
             new PackManifestStore(fileSystem),
-            new PackContentCache(fileSystem)
+            packContentCache ?? new PackContentCache(fileSystem)
         );
         _discovery = new OciPackDiscovery(
             fileSystem,

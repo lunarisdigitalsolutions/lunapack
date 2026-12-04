@@ -31,6 +31,11 @@ commands for the current workspace stage.
 | [Hook history](commands/hooks.md)      | `luna hooks history`                                             |
 | [Completions](commands/completions.md) | `luna completions`                                               |
 
+The cache commands include project Git catalog metadata, immutable Git and OCI
+pack content, Git link content, and abandoned operation workspaces. Pack-content
+reuse still requires successful online Git commit or OCI manifest resolution;
+cache entries never replace source freshness, credentials, trust, or policy.
+
 ## Global Options
 
 | Option                          | Default           | Behavior                                                   |

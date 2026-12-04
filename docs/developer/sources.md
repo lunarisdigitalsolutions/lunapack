@@ -97,6 +97,16 @@ packs. Lock entries retain the registry, repository, tag, manifest digest, and
 content digest. A moved tag cannot replace the bytes already recorded by an
 installed lock.
 
+Every operation resolves the current manifest before considering local content.
+Verified extracted material is cached by normalized registry/repository,
+manifest digest, selected pack root, and cache format below
+`<profile>/.lunapack/cache/pack-content/oci`. A hit is restored into a private
+workspace, hash-checked, and sent through the same identity and pack validation
+as a fresh extraction. The cache does not store credentials, tokens, trust
+choices, or authentication responses, and online resolution failures never use
+an older entry as fallback. `luna cache info`, `clean`, and `prune` manage this
+generated state without source access.
+
 Registry-wide discovery depends on the registry granting repository
 enumeration. ACR, GHCR, Harbor, and repository-scoped deployments may restrict
 catalog access. Luna reports unavailable sources and continues browsing

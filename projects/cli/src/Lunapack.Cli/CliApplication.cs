@@ -7,6 +7,7 @@ using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Audit;
 using Lunapack.Cli.Cache;
+using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Catalog.Commands;
 using Lunapack.Cli.Doctor;
@@ -645,7 +646,7 @@ internal sealed class CliApplication(
         var workspaceDirectoryResolver = new WorkspaceDirectoryResolver(fileSystem);
         var effectiveGitProcessRunner = gitProcessRunner ?? new GitProcessRunner();
         var gitRefResolver = new GitRefResolver(effectiveGitProcessRunner);
-        var ociPackSource = CreateOciPackSource(console);
+        var ociPackSource = CreateOciPackSource(console, effectiveUserSettingsStore);
         var packCatalog = CreatePackCatalog(
             console,
             effectiveGitProcessRunner,
@@ -858,8 +859,16 @@ internal sealed class CliApplication(
             trustConfirmer ?? new ConsoleTrustConfirmer(console)
         );
 
-    private OciPackSource CreateOciPackSource(CliConsole console) =>
-        new(fileSystem, console, accessTokenProvider: new AzureAcrAccessTokenProvider(console));
+    private OciPackSource CreateOciPackSource(
+        CliConsole console,
+        UserSettingsStore userSettingsStore
+    ) =>
+        new(
+            fileSystem,
+            console,
+            accessTokenProvider: new AzureAcrAccessTokenProvider(console),
+            packContentCache: new PackContentCache(fileSystem, userSettingsStore.SettingsDirectory)
+        );
 
     private static void AddCatalogCommands(
         RootCommand rootCommand,
@@ -1067,7 +1076,11 @@ internal sealed class CliApplication(
                 gitProcessRunner,
                 console,
                 transportPolicy,
-                ociPackSource: ociPackSource
+                ociPackSource: ociPackSource,
+                packContentCache: new PackContentCache(
+                    fileSystem,
+                    userSettingsStore.SettingsDirectory
+                )
             ),
             configuredHookAuthorizer: new LifecycleHookAuthorizer(
                 userSettingsStore,
