@@ -29,7 +29,7 @@ public sealed class LifecycleHookHistoryStoreTests
         for (var index = 0; index < LifecycleHookHistoryStore.MaximumEntryCount + 5; index++)
         {
             var result = await store.AppendAsync(CreateEntry(index));
-            await Assert.That(result.IsSuccess).IsTrue();
+            await Assert.That(result.IsSuccess).IsTrue().Because($"append {index}: {result.Error}");
         }
 
         var entries = (await store.LoadAsync()).RequireValue();

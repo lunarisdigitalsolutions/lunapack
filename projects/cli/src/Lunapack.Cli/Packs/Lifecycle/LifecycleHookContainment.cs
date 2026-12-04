@@ -9,10 +9,28 @@ namespace Lunapack.Cli.Packs.Lifecycle;
 
 internal sealed class LifecycleHookContainment : IDisposable
 {
-    private const int JobObjectBasicAccountingInformation = 1;
+    private const int ErrorAccessDenied = 5;
+    private const int ErrorInvalidParameter = 87;
+    private const int ErrorAlreadyExists = 183;
+    private const int ErrorMoreData = 234;
     private const int JobExitCode = 1;
+    private const int JobObjectBasicAccountingInformation = 1;
+    private const int JobObjectBasicProcessIdList = 3;
+    private const int JobObjectExtendedLimitInformation = 9;
     private const int MacDescendantSettleMilliseconds = 25;
     private const int SupervisorProcessCount = 1;
+    private const int WindowsDescendantSettleMilliseconds = 10;
+    private const int WindowsInitialProcessIdCapacity = 16;
+    private const uint JobObjectAllAccess = 0x001F;
+    private const uint JobObjectLimitKillOnJobClose = 0x2000;
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const uint ProcessTerminate = 0x0001;
+    private const uint Synchronize = 0x00100000;
+    private const uint WaitFailed = 0xFFFFFFFF;
+    private const uint WaitObjectZero = 0;
+    private const uint WaitTimeout = 0x00000102;
+    private const uint WindowsProcessExitWaitMilliseconds = 25;
+    private static readonly TimeSpan _windowsJobDrainTimeout = TimeSpan.FromSeconds(4);
 
     private readonly IFileSystem _fileSystem;
     private readonly LifecycleHookJobHandle? _jobHandle;
@@ -25,11 +43,11 @@ internal sealed class LifecycleHookContainment : IDisposable
         _jobHandle = jobHandle;
     }
 
-    public static LifecycleHookContainment Create(IFileSystem fileSystem)
+    public static LifecycleHookContainment Create(IFileSystem fileSystem, string controlPath)
     {
         if (OperatingSystem.IsWindows())
         {
-            return new LifecycleHookContainment(fileSystem, CreateWindowsJob());
+            return new LifecycleHookContainment(fileSystem, OpenWindowsJob(controlPath));
         }
 
         if (LifecycleHookUnixNativeMethods.SetSessionId() < 0)
@@ -58,6 +76,43 @@ internal sealed class LifecycleHookContainment : IDisposable
         }
 
         return new LifecycleHookContainment(fileSystem, null);
+    }
+
+    public static LifecycleHookJobHandle? CreateWindowsJobForSupervisor(string controlPath)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        var jobName = GetWindowsJobName(controlPath);
+        var handle = LifecycleHookWindowsNativeMethods.CreateJobObject(nint.Zero, jobName);
+        var lastError = Marshal.GetLastPInvokeError();
+        var jobHandle = new LifecycleHookJobHandle(handle);
+        if (jobHandle.IsInvalid)
+        {
+            throw new Win32Exception(lastError, "Unable to create lifecycle hook job object.");
+        }
+
+        if (lastError == ErrorAlreadyExists)
+        {
+            jobHandle.Dispose();
+            throw new Win32Exception(
+                lastError,
+                "Lifecycle hook Windows job name is already in use."
+            );
+        }
+
+        try
+        {
+            SetWindowsJobKillOnClose(jobHandle, enabled: true);
+            return jobHandle;
+        }
+        catch
+        {
+            jobHandle.Dispose();
+            throw;
+        }
     }
 
     public async Task<bool> HasActiveDescendantsAsync(CancellationToken cancellationToken)
@@ -106,19 +161,12 @@ internal sealed class LifecycleHookContainment : IDisposable
     {
         if (_jobHandle is not null)
         {
-            if (
-                !LifecycleHookWindowsNativeMethods.TerminateJobObject(
-                    _jobHandle.DangerousGetHandle(),
-                    JobExitCode
-                )
-            )
-            {
-                throw new Win32Exception(
-                    Marshal.GetLastWin32Error(),
-                    "Unable to terminate lifecycle hook Windows job."
-                );
-            }
-
+            await DrainWindowsJobAsync(
+                _jobHandle,
+                retainedProcessId: Environment.ProcessId,
+                allowedActiveProcessCount: SupervisorProcessCount,
+                _windowsJobDrainTimeout
+            );
             return;
         }
 
@@ -145,20 +193,37 @@ internal sealed class LifecycleHookContainment : IDisposable
         }
     }
 
+    public void Complete()
+    {
+        if (_jobHandle is not null)
+        {
+            if (HasWindowsJobDescendants(_jobHandle))
+            {
+                throw new InvalidOperationException(
+                    "Lifecycle hook descendants remain while completing Windows job cleanup."
+                );
+            }
+        }
+    }
+
     public void Dispose()
     {
         _jobHandle?.Dispose();
     }
 
-    private static LifecycleHookJobHandle CreateWindowsJob()
+    private static LifecycleHookJobHandle OpenWindowsJob(string controlPath)
     {
-        var handle = LifecycleHookWindowsNativeMethods.CreateJobObject(nint.Zero, null);
+        var handle = LifecycleHookWindowsNativeMethods.OpenJobObject(
+            JobObjectAllAccess,
+            inheritHandle: false,
+            GetWindowsJobName(controlPath)
+        );
         var jobHandle = new LifecycleHookJobHandle(handle);
         if (jobHandle.IsInvalid)
         {
             throw new Win32Exception(
                 Marshal.GetLastWin32Error(),
-                "Unable to create lifecycle hook job object."
+                "Unable to open lifecycle hook job object."
             );
         }
 
@@ -180,7 +245,71 @@ internal sealed class LifecycleHookContainment : IDisposable
         return jobHandle;
     }
 
-    private static bool HasWindowsJobDescendants(LifecycleHookJobHandle jobHandle)
+    private static string GetWindowsJobName(string controlPath)
+    {
+        var identifier = Path.GetFileNameWithoutExtension(controlPath);
+        return string.IsNullOrWhiteSpace(identifier)
+            ? throw new InvalidOperationException("Lifecycle hook job control path is invalid.")
+            : $"Local\\LunaPack-Lifecycle-{identifier}";
+    }
+
+    private static void SetWindowsJobKillOnClose(LifecycleHookJobHandle jobHandle, bool enabled)
+    {
+        var limits = new LifecycleHookJobLimitInformation
+        {
+            LimitFlags = enabled ? JobObjectLimitKillOnJobClose : 0,
+        };
+        if (
+            !LifecycleHookWindowsNativeMethods.SetInformationJobObject(
+                jobHandle.DangerousGetHandle(),
+                JobObjectExtendedLimitInformation,
+                ref limits,
+                (uint)Marshal.SizeOf<LifecycleHookJobLimitInformation>()
+            )
+        )
+        {
+            throw new Win32Exception(
+                Marshal.GetLastWin32Error(),
+                $"Unable to {(enabled ? "enable" : "disable")} lifecycle hook Windows job kill-on-close."
+            );
+        }
+    }
+
+    internal static async Task DrainWindowsJobFromParentAsync(
+        LifecycleHookJobHandle jobHandle,
+        bool forceTermination = false
+    )
+    {
+        if (!forceTermination)
+        {
+            try
+            {
+                await DrainWindowsJobAsync(
+                    jobHandle,
+                    retainedProcessId: null,
+                    allowedActiveProcessCount: 0,
+                    _windowsJobDrainTimeout
+                );
+            }
+            catch (Exception exception)
+                when (exception is Win32Exception or InvalidOperationException)
+            {
+                forceTermination = true;
+            }
+        }
+
+        if (forceTermination)
+        {
+            await ForceTerminateWindowsJobAsync(jobHandle);
+        }
+
+        SetWindowsJobKillOnClose(jobHandle, enabled: false);
+    }
+
+    private static bool HasWindowsJobDescendants(LifecycleHookJobHandle jobHandle) =>
+        GetWindowsJobActiveProcessCount(jobHandle) > SupervisorProcessCount;
+
+    private static uint GetWindowsJobActiveProcessCount(LifecycleHookJobHandle jobHandle)
     {
         var accounting = default(LifecycleHookJobAccounting);
         var succeeded = LifecycleHookWindowsNativeMethods.QueryInformationJobObject(
@@ -188,7 +317,7 @@ internal sealed class LifecycleHookContainment : IDisposable
             JobObjectBasicAccountingInformation,
             ref accounting,
             (uint)Marshal.SizeOf<LifecycleHookJobAccounting>(),
-            nint.Zero
+            out _
         );
         if (!succeeded)
         {
@@ -198,7 +327,312 @@ internal sealed class LifecycleHookContainment : IDisposable
             );
         }
 
-        return accounting.ActiveProcesses > SupervisorProcessCount;
+        return accounting.ActiveProcesses;
+    }
+
+    private static async Task DrainWindowsJobAsync(
+        LifecycleHookJobHandle jobHandle,
+        int? retainedProcessId,
+        int allowedActiveProcessCount,
+        TimeSpan timeout
+    )
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            foreach (var processId in QueryWindowsJobProcessIds(jobHandle))
+            {
+                var remaining = timeout - elapsed.Elapsed;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    throw new InvalidOperationException(
+                        "Timed out waiting for lifecycle hook Windows job descendants to exit."
+                    );
+                }
+
+                if (processId != retainedProcessId)
+                {
+                    TerminateWindowsJobProcess(jobHandle, processId, remaining);
+                }
+            }
+
+            if (GetWindowsJobActiveProcessCount(jobHandle) <= allowedActiveProcessCount)
+            {
+                return;
+            }
+
+            if (elapsed.Elapsed >= timeout)
+            {
+                throw new InvalidOperationException(
+                    "Timed out waiting for lifecycle hook Windows job descendants to exit."
+                );
+            }
+
+            await Task.Delay(WindowsDescendantSettleMilliseconds);
+        }
+    }
+
+    private static async Task ForceTerminateWindowsJobAsync(LifecycleHookJobHandle jobHandle)
+    {
+        var processHandles = new Dictionary<int, nint>();
+        var terminationRequested = false;
+        try
+        {
+            while (true)
+            {
+                uint? activeProcesses = null;
+                try
+                {
+                    CaptureWindowsJobProcessHandles(jobHandle, processHandles);
+                    activeProcesses = GetWindowsJobActiveProcessCount(jobHandle);
+                }
+                catch (Win32Exception)
+                {
+                    // Retry Job inspection while the caller retains the Job handle.
+                }
+
+                var allProcessHandlesSignaled = ReleaseWindowsJobProcessHandles(processHandles);
+                if (activeProcesses == 0 && allProcessHandlesSignaled && terminationRequested)
+                {
+                    return;
+                }
+
+                if (
+                    !terminationRequested
+                    && LifecycleHookWindowsNativeMethods.TerminateJobObject(
+                        jobHandle.DangerousGetHandle(),
+                        JobExitCode
+                    )
+                )
+                {
+                    terminationRequested = true;
+                }
+
+                await Task.Delay(WindowsDescendantSettleMilliseconds);
+            }
+        }
+        finally
+        {
+            foreach (var processHandle in processHandles.Values)
+            {
+                _ = LifecycleHookWindowsNativeMethods.CloseHandle(processHandle);
+            }
+        }
+    }
+
+    private static void CaptureWindowsJobProcessHandles(
+        LifecycleHookJobHandle jobHandle,
+        Dictionary<int, nint> processHandles
+    )
+    {
+        foreach (var processId in QueryWindowsJobProcessIds(jobHandle))
+        {
+            if (processHandles.ContainsKey(processId))
+            {
+                continue;
+            }
+
+            var processHandle = LifecycleHookWindowsNativeMethods.OpenProcess(
+                ProcessQueryLimitedInformation | Synchronize,
+                inheritHandle: false,
+                (uint)processId
+            );
+            if (processHandle == nint.Zero)
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error is ErrorInvalidParameter or ErrorAccessDenied)
+                {
+                    continue;
+                }
+
+                throw new Win32Exception(
+                    error,
+                    $"Unable to open lifecycle hook process {processId} for reaping."
+                );
+            }
+
+            if (
+                !LifecycleHookWindowsNativeMethods.IsProcessInJob(
+                    processHandle,
+                    jobHandle.DangerousGetHandle(),
+                    out var isInJob
+                )
+            )
+            {
+                _ = LifecycleHookWindowsNativeMethods.CloseHandle(processHandle);
+                throw new Win32Exception(
+                    Marshal.GetLastWin32Error(),
+                    $"Unable to verify lifecycle hook process {processId} membership."
+                );
+            }
+
+            if (isInJob)
+            {
+                processHandles[processId] = processHandle;
+            }
+            else
+            {
+                _ = LifecycleHookWindowsNativeMethods.CloseHandle(processHandle);
+            }
+        }
+    }
+
+    private static bool ReleaseWindowsJobProcessHandles(Dictionary<int, nint> processHandles)
+    {
+        foreach (var (processId, processHandle) in processHandles.ToArray())
+        {
+            var waitResult = LifecycleHookWindowsNativeMethods.WaitForSingleObject(
+                processHandle,
+                milliseconds: 0
+            );
+            if (waitResult == WaitObjectZero)
+            {
+                _ = LifecycleHookWindowsNativeMethods.CloseHandle(processHandle);
+                processHandles.Remove(processId);
+            }
+        }
+
+        return processHandles.Count == 0;
+    }
+
+    private static int[] QueryWindowsJobProcessIds(LifecycleHookJobHandle jobHandle)
+    {
+        const int processIdListHeaderLength = 2 * sizeof(uint);
+        var processIdCapacity = WindowsInitialProcessIdCapacity;
+        while (true)
+        {
+            var informationLength = checked(
+                processIdListHeaderLength + (processIdCapacity * IntPtr.Size)
+            );
+            var information = Marshal.AllocHGlobal(informationLength);
+            try
+            {
+                var succeeded = LifecycleHookWindowsNativeMethods.QueryInformationJobObject(
+                    jobHandle.DangerousGetHandle(),
+                    JobObjectBasicProcessIdList,
+                    information,
+                    (uint)informationLength,
+                    out _
+                );
+                var error = succeeded ? 0 : Marshal.GetLastWin32Error();
+                if (!succeeded && error != ErrorMoreData)
+                {
+                    throw new Win32Exception(
+                        error,
+                        "Unable to enumerate lifecycle hook Windows job processes."
+                    );
+                }
+
+                var assignedProcessCount = unchecked((uint)Marshal.ReadInt32(information, 0));
+                var listedProcessCount = unchecked(
+                    (uint)Marshal.ReadInt32(information, sizeof(uint))
+                );
+                if (!succeeded || listedProcessCount > (uint)processIdCapacity)
+                {
+                    processIdCapacity = Math.Max(
+                        checked(processIdCapacity * 2),
+                        checked((int)Math.Max(assignedProcessCount, listedProcessCount))
+                    );
+                    continue;
+                }
+
+                var processIds = new int[checked((int)listedProcessCount)];
+                for (var index = 0; index < processIds.Length; index++)
+                {
+                    var processId = Marshal.ReadIntPtr(
+                        information,
+                        processIdListHeaderLength + (index * IntPtr.Size)
+                    );
+                    processIds[index] = checked((int)processId.ToInt64());
+                }
+
+                return processIds;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(information);
+            }
+        }
+    }
+
+    private static void TerminateWindowsJobProcess(
+        LifecycleHookJobHandle jobHandle,
+        int processId,
+        TimeSpan remaining
+    )
+    {
+        var processHandle = LifecycleHookWindowsNativeMethods.OpenProcess(
+            ProcessQueryLimitedInformation | ProcessTerminate | Synchronize,
+            inheritHandle: false,
+            (uint)processId
+        );
+        if (processHandle == nint.Zero)
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (error is ErrorInvalidParameter or ErrorAccessDenied)
+            {
+                return;
+            }
+
+            throw new Win32Exception(
+                error,
+                $"Unable to open lifecycle hook process {processId} for termination."
+            );
+        }
+
+        try
+        {
+            if (
+                !LifecycleHookWindowsNativeMethods.IsProcessInJob(
+                    processHandle,
+                    jobHandle.DangerousGetHandle(),
+                    out var isInJob
+                )
+            )
+            {
+                WaitForWindowsProcessToExit(processHandle, processId, remaining);
+                return;
+            }
+
+            if (!isInJob)
+            {
+                return;
+            }
+
+            _ = LifecycleHookWindowsNativeMethods.TerminateProcess(processHandle, JobExitCode);
+            WaitForWindowsProcessToExit(processHandle, processId, remaining);
+        }
+        finally
+        {
+            _ = LifecycleHookWindowsNativeMethods.CloseHandle(processHandle);
+        }
+    }
+
+    private static void WaitForWindowsProcessToExit(
+        nint processHandle,
+        int processId,
+        TimeSpan remaining
+    )
+    {
+        var waitMilliseconds = (uint)
+            Math.Max(
+                1,
+                Math.Min(
+                    WindowsProcessExitWaitMilliseconds,
+                    Math.Ceiling(remaining.TotalMilliseconds)
+                )
+            );
+        var waitResult = LifecycleHookWindowsNativeMethods.WaitForSingleObject(
+            processHandle,
+            waitMilliseconds
+        );
+        if (waitResult != WaitObjectZero && waitResult != WaitTimeout)
+        {
+            throw new Win32Exception(
+                waitResult == WaitFailed ? Marshal.GetLastWin32Error() : 0,
+                $"Unable to reap lifecycle hook process {processId}."
+            );
+        }
     }
 
     private bool HasLinuxDescendants()

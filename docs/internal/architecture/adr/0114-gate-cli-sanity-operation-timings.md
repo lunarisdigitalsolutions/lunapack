@@ -46,8 +46,8 @@ native RID gets checked.
 
 `scripts/Test-CliSanity.ps1` runs two isolated providers. The Git workspace has
 only its Git source. A second workspace has only an OCI source and uses one
-ephemeral, OCI Distribution-compatible HTTPS registry for publication and
-catalog operations. The fixture uses a generated localhost certificate and grants
+ephemeral OCI Distribution-compatible HTTPS registry, implemented by a pinned
+Zot binary, for publication and catalog operations. The fixture uses a generated localhost certificate and grants
 that CA to the Luna process only; it does not disable TLS verification. Luna
 publishes the sanity pack and verifies the expected repository, tag, and digest,
 without relying on Docker or another OCI client. Teardown removes its process,
@@ -66,8 +66,8 @@ The sanity action exposes `git-cached-operation-budget-seconds`,
 and `oci-network-operation-budget-seconds`; their conservative defaults are 15,
 90, 30, and 120 seconds. Legacy common cached/network overrides remain supported.
 A budget of `0` disables only that gate. Native runners require PowerShell 7 and
-Go to build the pinned registry, but require neither Docker nor host trust-store
-changes. The action writes separate Git and OCI tables and totals to the job
+download the matching Zot `v2.1.23` binary after SHA-256 verification; Go, Docker,
+and host trust-store changes are not required. The action writes separate Git and OCI tables and totals to the job
 summary. The script collects failures and emits the complete report before
 asserting them, with each failure naming provider, command, cache state,
 observed time, and budget.

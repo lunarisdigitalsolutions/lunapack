@@ -91,8 +91,8 @@ After the shared build action completes, every native build matrix entry execute
 the complete pack lifecycle sanity check against its local publish output:
 `win-x64`, `linux-x64`, `linux-arm64`, `osx-x64`, and `osx-arm64`. Each check
 runs Git and OCI in separate workspaces and source configurations. The OCI phase
-starts an ephemeral HTTPS Distribution-compatible registry, trusts only its
-generated CA for the Luna process, publishes the sanity pack with Luna, and
+starts an ephemeral HTTPS Distribution-compatible registry using a pinned Zot
+binary, trusts only its generated CA for the Luna process, publishes the sanity pack with Luna, and
 verifies the repository, tag, and manifest digest without an external OCI client.
 The report separates provider, command, cache hit/miss state, raw elapsed time,
 budget, and outcome. The action inputs
@@ -103,9 +103,9 @@ budget, and outcome. The action inputs
 The four limits are independent; a zero limit disables only that gate. Legacy
 common cached/network inputs remain available for callers that intentionally
 override both providers. The full report is emitted before any timing assertion
-fails. Native runners require PowerShell 7 and Go to build the pinned registry;
-Docker, globally installed certificates, and external OCI tooling are not
-required. Any native sanity failure fails the aggregate build job and blocks
+fails. Native runners require PowerShell 7 and download the matching Zot `v2.1.23`
+binary after SHA-256 verification; Go, Docker, globally installed certificates,
+and external OCI tooling are not required. Any native sanity failure fails the aggregate build job and blocks
 release, and the registry fixture is stopped and removed on every exit path.
 The release action rejects a missing, duplicate, or unexpected archive before
 dispatch. The NuGet publisher performs the equivalent RID package validation
