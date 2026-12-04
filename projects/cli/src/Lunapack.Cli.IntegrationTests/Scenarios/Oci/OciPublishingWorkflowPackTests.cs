@@ -14,12 +14,22 @@ public sealed class OciPublishingWorkflowPackTests
     public async Task Scenario_InstallableOciPublishingPacks_AllPassPackValidation()
     {
         var repositoryRoot = GetRepositoryRoot();
+        using var profileWorkspace = new TestWorkspace();
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["LUNAPACK_USER_PROFILE"] = Path.Combine(profileWorkspace.Path, "profile"),
+        };
 
         var packIds = _workflowPacks.Select(pack => pack.PackId).Append(_sharedPublisherPackId);
         foreach (var packId in packIds)
         {
             var packDirectory = GetPackDirectory(repositoryRoot, packId);
-            var validation = await CliProcess.InvokeAsync(packDirectory, "pack", "validate");
+            var validation = await CliProcess.InvokeAsync(
+                packDirectory,
+                environment,
+                "pack",
+                "validate"
+            );
 
             await Assert.That(validation.ExitCode).IsEqualTo(0).Because(Describe(validation));
         }
@@ -211,10 +221,13 @@ public sealed class OciPublishingWorkflowPackTests
 
         foreach (var sourceSubdirectory in Directory.EnumerateDirectories(sourceDirectory))
         {
-            CopyDirectory(
-                sourceSubdirectory,
-                Path.Combine(destinationDirectory, Path.GetFileName(sourceSubdirectory))
-            );
+            var directoryName = Path.GetFileName(sourceSubdirectory);
+            if (directoryName.Equals(".lunapack-test-profile", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            CopyDirectory(sourceSubdirectory, Path.Combine(destinationDirectory, directoryName));
         }
     }
 
