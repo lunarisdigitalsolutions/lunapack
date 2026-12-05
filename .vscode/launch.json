@@ -9,7 +9,7 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "Build CLI",
-      "program": "${workspaceFolder}/bin/Debug/net10.0/luna.dll",
+      "program": "${workspaceFolder}/projects/cli/src/Lunapack.Cli/bin/Debug/net11.0/luna.dll",
       "args": [],
       "cwd": "${workspaceFolder}",
       "stopAtEntry": false,

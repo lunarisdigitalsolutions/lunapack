@@ -584,20 +584,32 @@ test('Scenario_ReleaseWorkflow_RunsAreBoundedAndSerialized', () => {
 })
 
 test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
+  const solution = readFileSync('projects/cli/src/Lunapack.slnx', 'utf8')
   for (const project of [
     'Lunapack.Cli.UnitTests',
     'Lunapack.Cli.IntegrationTests',
     'Lunapack.Cli.SecurityTests'
   ]) {
-    assert.match(buildAction, new RegExp(`${project}/${project}\\.csproj`))
+    assert.ok(solution.includes(`${project}/${project}.csproj`))
   }
 
+  assert.match(
+    buildAction,
+    /test-project-paths:\r?\n.*\r?\n.*\r?\n\s+default: ''/
+  )
+  assert.match(
+    buildAction,
+    /isolated-test-project-paths: \|\r?\n\s+projects\/cli\/src\/Lunapack\.Cli\.UnitTests\/Lunapack\.Cli\.UnitTests\.csproj\r?\n\s+projects\/cli\/src\/Lunapack\.Cli\.SecurityTests\/Lunapack\.Cli\.SecurityTests\.csproj/
+  )
   assert.doesNotMatch(buildAction, /coverage-settings-path/)
   assert.match(
     dotnetBuildAction,
     /test-build-configuration:[\s\S]*default: Debug/
   )
   assert.doesNotMatch(dotnetBuildAction, /coverage-settings-path/)
+  assert.match(dotnetBuildAction, /'--max-parallel-test-modules'\s+'3'/)
+  assert.match(dotnetBuildAction, /'--results-directory-layout'\s+'per-module'/)
+  assert.match(dotnetBuildAction, /'--no-artifact-post-processing'/)
   assert.match(dotnetBuildAction, /'--coverage'/)
   assert.match(
     dotnetBuildAction,
@@ -612,9 +624,57 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
     dotnetBuildAction,
     /danielpalme\/ReportGenerator-GitHub-Action@[0-9a-f]{40}\s/
   )
-  assert.match(dotnetBuildAction, /\*\*\/\*\.cobertura\.xml/)
+  assert.match(
+    dotnetBuildAction,
+    /dotnet-test-results\/\*\/\*\/\*\/coverage\.cobertura\.xml/
+  )
   assert.match(dotnetBuildAction, /reporttypes: MarkdownSummaryGithub/)
   assert.match(dotnetBuildAction, /GITHUB_STEP_SUMMARY/)
+})
+
+test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', () => {
+  const testStep = dotnetBuildAction.slice(
+    dotnetBuildAction.indexOf('- name: Run tests'),
+    dotnetBuildAction.indexOf('- name: Retain test host diagnostics')
+  )
+  assert.match(
+    testStep,
+    /foreach \(\$target in \$targets\) \{[\s\S]*\$failures\.Add/
+  )
+  assert.match(
+    testStep,
+    /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'10m'/
+  )
+  assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category!=IsolatedProcess\]'/)
+  assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category=IsolatedProcess\]'/)
+  assert.match(testStep, /\$projectArguments = @\('--no-build'\)/)
+  assert.match(
+    testStep,
+    /dotnet @testArguments --treenode-filter "\$\(\$target\.TreeNodeFilter\)"/
+  )
+  assert.match(
+    testStep,
+    /if \(\$target\.Phase -eq 'isolated'\) \{[^}]*\$testArguments \+= @\('--ignore-exit-code', '9'\)/
+  )
+  assert.match(testStep, /RunInfo\[@outcome="Error"\]/)
+  assert.match(testStep, /No TRX report\./)
+  assert.match(testStep, /<details>[\s\S]*GITHUB_STEP_SUMMARY[\s\S]*exit 1/)
+
+  const reportStep = dotnetBuildAction.slice(
+    dotnetBuildAction.indexOf('- name: Upload test report'),
+    dotnetBuildAction.indexOf('- name: Generate test coverage report')
+  )
+  assert.match(
+    reportStep,
+    /if:.*!cancelled\(\).*steps\.tests\.outcome == 'failure'/
+  )
+  assert.match(reportStep, /use-actions-summary: true/)
+  assert.match(reportStep, /list-tests: failed/)
+  assert.match(reportStep, /collapsed: always/)
+  assert.match(
+    reportStep,
+    /fail-on-empty: \$\{\{ steps\.tests\.outcome == 'success' \}\}/
+  )
 })
 
 test('Scenario_ReleaseAction_ThirdPartyActionsUseCommitPins', () => {

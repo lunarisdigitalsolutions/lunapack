@@ -1,6 +1,7 @@
 using System.IO.Abstractions.TestingHelpers;
 using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache;
 using Lunapack.Cli.Links;
 using Lunapack.Cli.Project;
@@ -19,6 +20,9 @@ public sealed class GitLinkSourceTests
     [Arguments("Windows", null, new[] { "LunaPack", "cache", "sources" })]
     [Arguments("MacOs", null, new[] { "Library", "Caches", "LunaPack", "sources" })]
     [Arguments("Linux", null, new[] { ".cache", "lunapack", "sources" })]
+    [Arguments("Linux", "relative/cache", new[] { ".cache", "lunapack", "sources" })]
+    [Arguments("Windows", "/other", new[] { "LunaPack", "cache", "sources" })]
+    [Arguments("MacOs", "/other", new[] { "Library", "Caches", "LunaPack", "sources" })]
     public async Task Resolve_WhenPlatformIsKnown_UsesUserCacheLayout(
         string platformName,
         string? xdgCacheHome,
@@ -306,10 +310,42 @@ public sealed class GitLinkSourceTests
         var identity = ConfiguredSourceIdentity.Create(CreateSource());
         var contents = Encoding.UTF8.GetBytes("agent");
         var blobId = GitObjectId.ComputeBlobId(contents, 40);
-        cache.SaveBlob(identity, Commit, blobId, Encoding.UTF8.GetBytes("tampered"));
+        var saved = cache.SaveBlob(identity, Commit, blobId, Encoding.UTF8.GetBytes("tampered"));
+        await Assert.That(saved.IsSuccess).IsTrue();
+        var path = Path.Combine(cache.GetCommitDirectory(identity, Commit), "blobs", blobId);
+        await Assert.That(fileSystem.File.Exists(path)).IsTrue();
 
         await Assert.That(cache.TryReadBlob(identity, Commit, blobId)).IsNull();
+        await Assert.That(fileSystem.File.Exists(path)).IsFalse();
         await Assert.That(cache.TryReadBlob(identity, Commit, blobId)).IsNull();
+    }
+
+    [Test]
+    [Arguments(1, 100000)]
+    [Arguments(3, 10)]
+    public async Task SaveMetadata_WhenLimitExceeded_PreservesExistingTree(int files, int bytes)
+    {
+        var cache = new GitLinkCache(new MockFileSystem(), "/cache/sources");
+        var identity = ConfiguredSourceIdentity.Create(CreateSource());
+        var original = new GitLinkCacheMetadata { ResolvedCommit = Commit, Source = identity };
+        var saved = cache.SaveMetadata(original);
+        await Assert.That(saved.IsSuccess).IsTrue();
+        var candidate = original with
+        {
+            Tree =
+            [
+                new GitLinkCacheEntry { BlobId = AgentBlobId, Path = "a" },
+                new GitLinkCacheEntry { BlobId = AgentBlobId, Path = "b" },
+            ],
+        };
+        var limits = ResourceLimits.Default with { FilesPerGraph = files, LockFileBytes = bytes };
+
+        var result = cache.SaveMetadata(candidate, limits);
+
+        await Assert
+            .That(result.ErrorKind)
+            .IsEqualTo(ManifestOperationErrorKind.ResourceLimitExceeded);
+        await Assert.That(cache.LoadMetadata(identity, Commit)?.Tree.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -366,6 +402,28 @@ public sealed class GitLinkSourceTests
             )
             .Single();
         fileSystem.File.WriteAllText(metadataPath, "{ not json");
+
+        await Assert.That(cache.LoadMetadata(identity, Commit)).IsNull();
+    }
+
+    [Test]
+    [Arguments("null")]
+    [Arguments("[null]")]
+    public async Task LoadMetadata_WhenTreeIsInvalid_TreatsEntryAsMiss(string tree)
+    {
+        var fileSystem = new MockFileSystem();
+        var cache = new GitLinkCache(fileSystem, "/cache/sources");
+        var identity = ConfiguredSourceIdentity.Create(CreateSource());
+        var saved = cache.SaveMetadata(
+            new GitLinkCacheMetadata { ResolvedCommit = Commit, Source = identity }
+        );
+        await Assert.That(saved.IsSuccess).IsTrue();
+        var path = Path.Combine(cache.GetCommitDirectory(identity, Commit), "metadata.json");
+        var metadata = System
+            .Text.Json.Nodes.JsonNode.Parse(fileSystem.File.ReadAllText(path))!
+            .AsObject();
+        metadata["tree"] = System.Text.Json.Nodes.JsonNode.Parse(tree);
+        fileSystem.File.WriteAllText(path, metadata.ToJsonString());
 
         await Assert.That(cache.LoadMetadata(identity, Commit)).IsNull();
     }

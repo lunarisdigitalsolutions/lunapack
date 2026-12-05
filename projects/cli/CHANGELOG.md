@@ -5,7 +5,17 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 ## Unreleased
 
-Update this section before creating a release tag.
+### Added
+
+- `luna discover --show-all` and `luna search <term> --show-all` override
+  composite-only filtering for one invocation. Drafts still require `--allow-draft`.
+
+### Fixed
+
+- Canceling a lifecycle hook on Windows no longer waits for forced cleanup when
+  the supervisor and caller access the cancellation file at the same time.
+- Pack cache repair and temporary workspace creation no longer stall when a
+  generated path shares a lease bucket with work already in progress.
 
 ## Version 1.10.0 - 2026-12-05
 
@@ -19,6 +29,10 @@ Update this section before creating a release tag.
   change.
 
 ### Fixed
+
+- OCI discovery rejects version tags ending with a newline.
+- On Linux, a relative `XDG_CACHE_HOME` now falls back to `~/.cache` instead
+  of writing Git link cache entries relative to the working directory.
 
 - `luna discover` reads Git pack manifests in one batch and loads configured
   sources concurrently, cutting discovery across large GitHub sources from

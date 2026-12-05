@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Lunapack.Cli.Sources.Oci;
+namespace Lunapack.Cli.Sources.Oci.NativeCredentials;
 
 internal static class NativeCredentialPayload
 {

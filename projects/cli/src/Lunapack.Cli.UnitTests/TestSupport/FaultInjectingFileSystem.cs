@@ -20,6 +20,8 @@ internal sealed class FaultInjectingFileSystem : IFileSystem
 
     public Action<string, string, bool>? BeforeMove { get; set; }
 
+    public Action<string>? BeforeOpen { get; set; }
+
     public IDirectory Directory => _inner.Directory;
 
     public IDirectoryInfoFactory DirectoryInfo => _inner.DirectoryInfo;
@@ -38,10 +40,15 @@ internal sealed class FaultInjectingFileSystem : IFileSystem
 
     public IPath Path => _inner.Path;
 
+    public IRandomAccess RandomAccess => _inner.RandomAccess;
+
     private void HandleInvocation(MethodInfo method, object?[] arguments)
     {
         switch (method.Name)
         {
+            case nameof(IFile.Open) when arguments is [string path, ..]:
+                BeforeOpen?.Invoke(path);
+                return;
             case nameof(IFile.Delete) when arguments is [string path]:
                 BeforeDelete?.Invoke(path);
                 return;

@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace Lunapack.Cli.Sources.Oci;
+namespace Lunapack.Cli.Sources.Oci.NativeCredentials;
 
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsCredentialBackend : INativeCredentialBackend

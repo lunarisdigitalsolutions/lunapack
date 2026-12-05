@@ -35,10 +35,60 @@ boundaries, relevant failure recovery, and repeated execution. Every bug fix
 adds a regression test that fails without the fix and protects the reported
 behavior.
 
+### Process tests and parallelism
+
+Keep TUnit's per-runner parallelism for independent tests. Use
+`--parallel-constraint-report` to see which constraints leave slots idle before
+changing how tests run. Integration scenarios that use real Git share the
+`GitProcess` exclusion key, so their process trees and cache operations run one
+at a time while unrelated scenarios can run alongside them. Use unkeyed
+`[NotInParallel]` when a fixture mutates process-wide settings or needs an
+uncontended startup within its test project. This attribute does not prevent
+other test projects from running at the same time. Mark a case
+`[Category("IsolatedProcess")]` as well when its process timing contract
+requires isolation from the other test projects in CI. The CLI build action
+lists the projects with these cases so it can schedule them after the
+concurrent batch.
+
+Give subprocesses an isolated workspace and CLI profile. The integration
+harness closes stdin and gives each command one minute to exit and close its
+output. If it times out, the test reports the command, PID, and available output
+and attempts to stop and reap the process tree before disposing the workspace.
+For native hook tests, wait for the fixture to report its child PID before
+testing cancellation, and await cleanup even when a readiness check fails.
+
 ## Local commands
 
-Run every CLI test suite, one suite, or any combination from the repository
-root:
+### Change review checklist
+
+- Write a failing behavioral test first. Reproduce the failure, fix its cause,
+  then rerun the focused test and all affected suites.
+- Before editing an existing assertion, identify the contract and check the
+  specification, CLI help and callers. Preserve what the test protects. Change
+  the expected behavior only when evidence shows it was wrong; record that
+  evidence in the PR. Never invert an assertion, skip or remove a test to get
+  a green run. A missing value alone cannot distinguish a successful lookup
+  from a failed operation.
+- Inspect uncovered **lines and branches** around changed behavior, especially
+  failures and preserved state. Run filesystem and process cases on the actual
+  supported hosts; distinguish simulated platform selection from native tests.
+- Check robustness and allocation costs on representative inputs. Prefer
+  stable runtime and language features when they simplify the code. Group
+  files by a responsibility readers can name, rather than a file-count quota.
+- When updating .NET, review direct and transitive NuGet advisories, deprecated
+  dependencies, and stable updates. Keep test helpers and CLI tools aligned with
+  their production packages, regenerate locks, and verify a clean locked restore.
+  Record allocation and elapsed time separately when reporting performance.
+- Lead public guidance with the outcome and simplest working example; put
+  options and exceptions below. Run changed commands as written from the
+  stated starting directory. Record any prerequisite you could not exercise.
+
+### Run the suites
+
+From the repository root, run `./test.ps1` or `bash ./test.sh` to run Unit,
+Integration, and Security concurrently. Name suites to run only those suites,
+in the order listed. To reproduce a timing failure locally without other
+suites running, select the affected suite explicitly:
 
 ```powershell
 ./test.ps1
@@ -47,12 +97,19 @@ root:
 ./test.ps1 -Suite int,security -Configuration Release
 ```
 
+```bash
+bash ./test.sh
+bash ./test.sh unit
+bash ./test.sh unit int
+bash ./test.sh int security --configuration Release
+```
+
 Restore and validate the strict build first:
 
 ```powershell
 dotnet restore projects/cli/src/Lunapack.slnx --locked-mode
 dotnet build projects/cli/src/Lunapack.slnx --configuration Release --no-restore
-dotnet test --solution projects/cli/src/Lunapack.slnx --configuration Release --no-build --no-restore
+dotnet test --solution projects/cli/src/Lunapack.slnx --configuration Release --no-build --no-restore --max-parallel-test-modules 3
 ```
 
 Collect attributable line and branch coverage from instrumentable Debug
@@ -89,13 +146,24 @@ that assert implementation details.
 
 ## Continuous integration
 
-The CLI action keeps Release validation separate from Debug instrumentation, as
-defined by [ADR-0061](../architecture/adr/0061-separate-release-builds-from-instrumented-tests.md).
-It runs every test project independently, publishes TRX results through dorny
-Test Reporter, and writes the combined ReportGenerator coverage report to the
-GitHub job summary. TUnit supplies Microsoft code coverage and emits Cobertura
-reports directly; Coverlet is not installed because it is incompatible with
-TUnit's Microsoft.Testing.Platform runner.
+The CLI action keeps Release validation separate from Debug instrumentation
+([ADR-0061](../architecture/adr/0061-separate-release-builds-from-instrumented-tests.md)).
+Microsoft.Testing.Platform builds the Debug solution once, runs up to three
+test projects concurrently
+([ADR-0117](../architecture/adr/0117-isolate-timing-sensitive-cli-tests.md)),
+then runs the `IsolatedProcess` cases from Unit and Security sequentially
+using the same build. CI keeps each phase's TRX and Cobertura files separate
+and applies a 10-minute timeout to each test host. The main batch requires
+each host to run at least one test. An isolated batch can report only
+platform skips, but a filter that selects no tests still fails the job.
+
+When a test fails, the other projects and phases can still finish. The job
+summary shows the runner exit code, test host errors or missing reports, and
+collapsible details for failed tests from the available reports. Download the
+`test-host-*` artifact for raw TRX and runner diagnostics. Successful runs also
+include the combined ReportGenerator coverage report. TUnit supplies Microsoft
+code coverage and emits Cobertura reports directly; Coverlet is incompatible
+with TUnit's Microsoft.Testing.Platform runner.
 
 A public coverage badge is not published. GitHub Actions artifacts have no
 stable public metric endpoint, and LunaPack does not depend on an external

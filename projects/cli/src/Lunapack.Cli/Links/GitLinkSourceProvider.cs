@@ -262,11 +262,9 @@ internal sealed class GitLinkSourceProvider(
         CancellationToken cancellationToken
     )
     {
-        var repository = CreateRepositoryDirectory();
         var workspace = LunapackTemporaryWorkspace.Create(
             fileSystem,
             CacheLocationKind.Links,
-            repository,
             cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath),
             cancellationToken
         );
@@ -279,7 +277,7 @@ internal sealed class GitLinkSourceProvider(
                 provenance,
                 resourceLimits,
                 transportMode,
-                repository,
+                workspace.Path,
                 workspace,
                 cancellationToken
             );
@@ -452,14 +450,13 @@ internal sealed class GitLinkSourceProvider(
         LunapackTemporaryWorkspace? workspace = null;
         if (createdRepository)
         {
-            repository = CreateRepositoryDirectory();
             workspace = LunapackTemporaryWorkspace.Create(
                 fileSystem,
                 CacheLocationKind.Links,
-                repository,
                 cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath),
                 cancellationToken
             );
+            repository = workspace.Path;
             materializationListing = listing with { RootDirectory = repository };
         }
 
@@ -687,7 +684,4 @@ internal sealed class GitLinkSourceProvider(
 
     private static TimeSpan CreateTimeout(ProjectConfiguration.GitSource source) =>
         TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds);
-
-    private string CreateRepositoryDirectory() =>
-        LunapackTemporaryPaths.CreateLinksWorkspace(fileSystem);
 }

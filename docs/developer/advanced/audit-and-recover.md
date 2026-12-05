@@ -94,7 +94,7 @@ commands apply each file's declared strategy when planning changes.
 ## Gate CI on managed-file integrity
 
 Run strict mode when automation must fail for missing or modified managed
-content:
+content or an unwaived blocking project-policy finding:
 
 ```powershell
 luna audit --strict
@@ -121,11 +121,11 @@ report-only behavior and successful exit status for managed-content findings.
 
 Strict audit exit codes distinguish content violations from command failures:
 
-| Exit code | Meaning                                                     |
-| --------- | ----------------------------------------------------------- |
-| `0`       | Every recorded target could be read and matches its digest. |
-| `1`       | Command usage or project or target state could not be read. |
-| `2`       | One or more recorded targets were missing or had changed.   |
+| Exit code | Meaning                                                         |
+| --------- | --------------------------------------------------------------- |
+| `0`       | Recorded targets match and no blocking policy finding applies.  |
+| `1`       | Command usage or project or target state could not be read.     |
+| `2`       | A recorded target drifted or a blocking policy finding applies. |
 
 Source-provenance drift and ownership conflicts do not by themselves change the
 strict integrity outcome. They remain informational audit statuses. Unsafe

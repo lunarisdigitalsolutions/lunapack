@@ -113,7 +113,6 @@ public sealed class CacheEntryLeaseTests : IDisposable
     public async Task TemporaryWorkspace_WhenCreated_HoldsLeaseUntilDisposal()
     {
         var fileSystem = new FileSystem();
-        var path = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
         var location = CacheLocationCatalog.ResolveTemporary(
             fileSystem,
             CacheLocationKind.Operations
@@ -121,7 +120,6 @@ public sealed class CacheEntryLeaseTests : IDisposable
         using var workspace = LunapackTemporaryWorkspace.Create(
             fileSystem,
             CacheLocationKind.Operations,
-            path,
             cleanupPath =>
             {
                 if (fileSystem.Directory.Exists(cleanupPath))
@@ -130,6 +128,7 @@ public sealed class CacheEntryLeaseTests : IDisposable
                 }
             }
         );
+        var path = workspace.Path;
 
         await Assert.That(fileSystem.Directory.Exists(path)).IsTrue();
         await Assert

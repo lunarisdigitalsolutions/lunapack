@@ -329,7 +329,7 @@ public sealed class LinkProcessTests
     }
 
     [Test]
-    [NotInParallel]
+    [NotInParallel(nameof(GitProcess))]
     public async Task GitLink_WhenRefAdvances_UsesCacheAndDiffsSelectedContent()
     {
         using var workspace = new TestWorkspace();
@@ -380,7 +380,7 @@ public sealed class LinkProcessTests
     }
 
     [Test]
-    [NotInParallel]
+    [NotInParallel(nameof(GitProcess))]
     public async Task GitLink_WhenSecondLinkNeedsUncachedBlob_MaterializesIt()
     {
         using var workspace = new TestWorkspace();
@@ -560,7 +560,7 @@ public sealed class LinkProcessTests
     }
 
     [Test]
-    [NotInParallel]
+    [NotInParallel(nameof(GitProcess))]
     public async Task GitLink_WhenRefIsUnresolvedOrSelectionIsSymlink_PreservesProjectState()
     {
         using var workspace = new TestWorkspace();
@@ -903,8 +903,10 @@ public sealed class LinkProcessTests
                     "sources"
                 )
             : Path.Combine(
-                Environment.GetEnvironmentVariable("XDG_CACHE_HOME")
-                    ?? Path.Combine(
+                Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { } cache
+                && Path.IsPathFullyQualified(cache)
+                    ? cache
+                    : Path.Combine(
                         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                         ".cache"
                     ),

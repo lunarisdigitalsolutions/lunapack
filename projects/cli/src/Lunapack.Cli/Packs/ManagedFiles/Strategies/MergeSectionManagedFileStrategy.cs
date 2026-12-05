@@ -85,6 +85,96 @@ internal sealed class MergeSectionManagedFileStrategy : IManagedFileStrategy
         }
     }
 
+    internal static ManifestOperationResult<byte[]> RemoveSection(
+        byte[] targetContents,
+        string? encodedSectionContents
+    )
+    {
+        var sectionLines = DecodeSectionLines(encodedSectionContents);
+        if (sectionLines.Value is not { } markers)
+        {
+            return ManifestOperationResult<byte[]>.Failure(
+                sectionLines.Error ?? "Managed section content is unavailable in the lock file."
+            );
+        }
+
+        try
+        {
+            return RemoveSectionFromText(ManagedFileText.Decode(targetContents), markers);
+        }
+        catch (DecoderFallbackException exception)
+        {
+            return ManifestOperationResult<byte[]>.Failure(
+                $"Managed section cannot be removed: {exception.Message}"
+            );
+        }
+    }
+
+    private static ManifestOperationResult<List<string>> DecodeSectionLines(
+        string? encodedSectionContents
+    )
+    {
+        if (encodedSectionContents is null)
+        {
+            return ManifestOperationResult<List<string>>.Failure(
+                "Managed section content is unavailable in the lock file."
+            );
+        }
+
+        try
+        {
+            var sectionLines = ManagedFileText.ReadLines(
+                ManagedFileText.Decode(Convert.FromBase64String(encodedSectionContents))
+            );
+            return sectionLines.Count < 2
+                ? ManifestOperationResult<List<string>>.Failure(
+                    "Managed section requires distinct first and last marker lines."
+                )
+                : ManifestOperationResult<List<string>>.Success(sectionLines);
+        }
+        catch (Exception exception) when (exception is DecoderFallbackException or FormatException)
+        {
+            return ManifestOperationResult<List<string>>.Failure(
+                $"Managed section cannot be decoded: {exception.Message}"
+            );
+        }
+    }
+
+    private static ManifestOperationResult<byte[]> RemoveSectionFromText(
+        string targetText,
+        List<string> sectionLines
+    )
+    {
+        var targetLines = ManagedFileText.ReadLines(targetText);
+        var firstMarkerIndexes = FindMarkerIndexes(targetLines, sectionLines[0]);
+        var lastMarkerIndexes = FindMarkerIndexes(targetLines, sectionLines[^1]);
+        var markersAreIncompleteOrAmbiguous =
+            firstMarkerIndexes.Count != 1
+            || lastMarkerIndexes.Count != 1
+            || firstMarkerIndexes[0] >= lastMarkerIndexes[0];
+        if (markersAreIncompleteOrAmbiguous)
+        {
+            return ManifestOperationResult<byte[]>.Failure(
+                "Managed section markers are incomplete or ambiguous."
+            );
+        }
+
+        targetLines.RemoveRange(
+            firstMarkerIndexes[0],
+            lastMarkerIndexes[0] - firstMarkerIndexes[0] + 1
+        );
+        var newLine = targetText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var updatedText = string.Join(newLine, targetLines);
+        if (targetText.EndsWith('\n') && targetLines.Count > 0)
+        {
+            updatedText += newLine;
+        }
+
+        return ManifestOperationResult<byte[]>.Success(
+            ManagedFileText.Encoding.GetBytes(updatedText)
+        );
+    }
+
     private static ManifestOperationResult<PlannedPackUpdateAction> Success(
         PlannedManagedFile managedFile,
         ProjectLockFile.ManagedFile? previousManagedFile,

@@ -22,7 +22,11 @@ inputs:
     required: false
     default: Debug
   test-project-paths:
-    description: Optional newline-separated test project paths for separate reporting.
+    description: Optional newline-separated test projects to run instead of testing the full solution.
+    required: false
+    default: ''
+  isolated-test-project-paths:
+    description: Optional newline-separated projects whose IsolatedProcess tests run individually after the full solution's other tests.
     required: false
     default: ''
   should-run-tests:
@@ -108,74 +112,171 @@ runs:
         SOLUTION_PATH: ${{ inputs.solution-path }}
         TEST_BUILD_CONFIGURATION: ${{ inputs.test-build-configuration }}
         TEST_PROJECT_PATHS: ${{ inputs.test-project-paths }}
+        ISOLATED_TEST_PROJECT_PATHS: ${{ inputs.isolated-test-project-paths }}
       run: |
         $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $false
         $projectPaths = @(
           $env:TEST_PROJECT_PATHS -split '\r?\n' |
             ForEach-Object { $_.Trim() } |
             Where-Object { $_ }
         )
-        $targets = if ($projectPaths.Count -eq 0) {
-          @([PSCustomObject]@{ Option = '--solution'; Path = $env:SOLUTION_PATH; Name = 'solution' })
-        }
-        else {
-          @(
-            foreach ($projectPath in $projectPaths) {
-              [PSCustomObject]@{
-                Option = '--project'
-                Path = $projectPath
-                Name = [System.IO.Path]::GetFileNameWithoutExtension($projectPath)
-              }
+        $targets = @(
+          $phase = 'main'
+          $projectArguments = @()
+          $projectFilter = ''
+          if ($projectPaths.Count -eq 0) {
+            $projectPaths = @(
+              $env:ISOLATED_TEST_PROJECT_PATHS -split '\r?\n' |
+                ForEach-Object { $_.Trim() } |
+                Where-Object { $_ }
+            )
+            $solutionFilter = ''
+            if ($projectPaths.Count -gt 0) {
+              $solutionFilter = '/*/*/*/*[Category!=IsolatedProcess]'
             }
-          )
-        }
+            [PSCustomObject]@{
+              Arguments = @('--solution', $env:SOLUTION_PATH)
+              Name = 'solution'
+              Phase = $phase
+              TreeNodeFilter = $solutionFilter
+            }
+            $phase = 'isolated'
+            $projectArguments = @('--no-build')
+            $projectFilter = '/*/*/*/*[Category=IsolatedProcess]'
+          }
+          foreach ($projectPath in $projectPaths) {
+            [PSCustomObject]@{
+              Arguments = @('--project', $projectPath) + $projectArguments
+              Name = [System.IO.Path]::GetFileNameWithoutExtension($projectPath)
+              Phase = $phase
+              TreeNodeFilter = $projectFilter
+            }
+          }
+        )
 
+        $resultsDirectory = Join-Path $env:RUNNER_TEMP 'dotnet-test-results'
+        $failures = [System.Collections.Generic.List[string]]::new()
         foreach ($target in $targets) {
-          $resultsDirectory = Join-Path $env:RUNNER_TEMP "dotnet-test-results/$($target.Name)"
+          $phaseResultsDirectory = Join-Path $resultsDirectory $target.Phase
           $testArguments = @(
             'test'
-            $target.Option
-            $target.Path
+            $target.Arguments
             '--configuration'
             $env:TEST_BUILD_CONFIGURATION
             '--no-restore'
+            '--max-parallel-test-modules'
+            '3'
             '--results-directory'
-            $resultsDirectory
+            $phaseResultsDirectory
+            '--results-directory-layout'
+            'per-module'
+            '--no-artifact-post-processing'
+            '--diagnostic'
+            '--diagnostic-output-directory'
+            $phaseResultsDirectory
             '--report-trx'
-            '--report-trx-filename'
-            "$($target.Name).trx"
             '--coverage'
             '--coverage-output'
-            "$($target.Name).cobertura.xml"
+            'coverage.cobertura.xml'
             '--coverage-output-format'
             'cobertura'
+            '--output'
+            'Detailed'
+            '--'
             '--minimum-expected-tests'
             '1'
             '--timeout'
             '10m'
-            '--output'
-            'Detailed'
           )
-          dotnet @testArguments
+          if ($target.Phase -eq 'isolated') {
+            # OS guards can skip every selected case. An empty selection still exits with code 8.
+            $testArguments += @('--ignore-exit-code', '9')
+          }
+          if ($target.TreeNodeFilter) {
+            # Quoting the filter at the call site prevents PowerShell's native glob expansion on Unix.
+            dotnet @testArguments --treenode-filter "$($target.TreeNodeFilter)"
+          } else {
+            dotnet @testArguments
+          }
           if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+            $failures.Add("| $($target.Name) | $($target.Phase) | $LASTEXITCODE |")
           }
         }
 
+        if ($failures.Count -gt 0) {
+          # A crashed host can write a TRX with a run error and no failed test cases.
+          $hostIssues = @(
+            foreach ($project in Get-ChildItem -Path (Join-Path $resultsDirectory '*/*') -Directory -ErrorAction SilentlyContinue) {
+              $label = "$($project.Name) ($($project.Parent.Name))"
+              $reports = @(Get-ChildItem -LiteralPath $project.FullName -Recurse -File -Filter '*.trx')
+              if ($reports.Count -eq 0) {
+                "- **$label**: No TRX report."
+              }
+              foreach ($report in $reports) {
+                try {
+                  Select-Xml -LiteralPath $report.FullName -XPath '//trx:RunInfo[@outcome="Error"]/trx:Text' `
+                    -Namespace @{ trx = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' } |
+                    ForEach-Object { "- **$label**: $($_.Node.InnerText)" }
+                }
+                catch {
+                  "- **$label**: Could not read $($report.Name)."
+                }
+              }
+            }
+          )
+          @(
+            '## Test runs failed'
+            ''
+            '<details>'
+            '<summary>Test runner failures</summary>'
+            ''
+            '| Test target | Phase | Exit code |'
+            '| --- | --- | ---: |'
+            $failures
+            ''
+            if ($hostIssues.Count -gt 0) {
+              'Test host diagnostics:'
+              ''
+              $hostIssues
+              ''
+            }
+            'See the test report for individual failures and the test-host artifact for runner diagnostics.'
+            ''
+            '</details>'
+          ) >> $env:GITHUB_STEP_SUMMARY
+          exit 1
+        }
+
+    - name: Retain test host diagnostics on failure
+      if: ${{ failure() && steps.tests.outcome == 'failure' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: test-host-${{ runner.os }}-${{ runner.arch }}-${{ github.run_attempt }}
+        path: |
+          ${{ runner.temp }}/dotnet-test-results/**/*.diag
+          ${{ runner.temp }}/dotnet-test-results/**/*.trx
+        retention-days: 3
+
     - name: Upload test report
-      if: ${{ inputs.should-run-tests == 'true' && steps.tests.outcome == 'success' }}
+      if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
       uses: dorny/test-reporter@a43b3a5f7366b97d083190328d2c652e1a8b6aa2 # v3.0.0
       with:
         name: Tests
         path: '${{ runner.temp }}/dotnet-test-results/**/*.trx'
         reporter: dotnet-trx
         path-replace-backslashes: true
+        use-actions-summary: true
+        list-suites: failed
+        list-tests: failed
+        collapsed: always
+        fail-on-empty: ${{ steps.tests.outcome == 'success' }}
 
     - name: Generate test coverage report
       if: ${{ inputs.should-run-tests == 'true' && steps.tests.outcome == 'success' }}
       uses: danielpalme/ReportGenerator-GitHub-Action@5f3701a41d14548c9b8e575a5c235230e515cbc0 # 5.6.0
       with:
-        reports: '${{ runner.temp }}/dotnet-test-results/**/*.cobertura.xml'
+        reports: '${{ runner.temp }}/dotnet-test-results/*/*/*/coverage.cobertura.xml'
         targetdir: TestReports
         reporttypes: MarkdownSummaryGithub
         tag: '${{ github.run_number }}_${{ github.run_id }}'

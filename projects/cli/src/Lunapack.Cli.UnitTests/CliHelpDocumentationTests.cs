@@ -40,12 +40,12 @@ public sealed class CliHelpDocumentationTests
         new(
             "discover",
             null,
-            ["--versions", "-v", "--allow-draft", "--only-composites", "--format"]
+            ["--versions", "-v", "--allow-draft", "--only-composites", "--show-all", "--format"]
         ),
         new(
             "search",
             "<term>",
-            ["--versions", "-v", "--allow-draft", "--only-composites", "--format"]
+            ["--versions", "-v", "--allow-draft", "--only-composites", "--show-all", "--format"]
         ),
         new("validate", "<pack-reference>", ["--format"]),
         new("pack validate", null, ["--allow-hidden-characters"]),

@@ -597,7 +597,10 @@ internal sealed class UpdatePackCommandHandler(
     private PackParameterPromptCallback? CreateParameterPrompt(bool enabled)
     {
         Dictionary<string, IReadOnlyList<string>>? promptedParameters = null;
-        return enabled ? prompts => PromptForParameters(prompts, promptedParameters ??= []) : null;
+        return enabled
+            ? prompts =>
+                PromptForParameters(prompts, promptedParameters ??= new(StringComparer.Ordinal))
+            : null;
     }
 
     private Dictionary<string, IReadOnlyList<string>> PromptForParameters(

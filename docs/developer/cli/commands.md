@@ -248,10 +248,10 @@ snapshots so a rejected file is not retained as an in-memory array.
 
 ## Catalog
 
-- `luna discover [--only-composites] [--format text|json]`: Lists the latest
+- `luna discover [--only-composites|--show-all] [--format text|json]`: Lists the latest
   directly installable release of each pack. Raw packs have no `packs`
   references; composite packs have one or more. Both types appear by default.
-- `luna search <term> [--only-composites] [--format text|json]`: Lists matching directly
+- `luna search <term> [--only-composites|--show-all] [--format text|json]`: Lists matching directly
   installable packs and configured links. Pack results include their latest
   eligible releases; link results include source, target, and installation
   status. Both raw and composite packs appear by default.
@@ -641,7 +641,8 @@ up to that many distinct eligible releases for each pack. Both commands show
 the latest release by default, use separate Pack and Version columns, and order
 requested releases by descending Semantic Version. The count must be from one
 through 10. Both raw and composite packs appear unless `--only-composites` or
-the corresponding preference enables composite-only filtering. When that filter
+the corresponding preference enables composite-only filtering. Pass `--show-all`
+to override either for one invocation. When that filter
 hides raw packs, text output ends with a hint that counts the hidden packs and
 names the flag or preference that hid them; JSON output omits the hint.
 Releases with `directInstallable: false` never appear, even with

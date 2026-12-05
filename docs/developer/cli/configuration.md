@@ -254,5 +254,7 @@ not a per-source allowlist. Prefer HTTPS or SSH. See
 [Git source behavior](../advanced/git-source-behavior.md#require-secure-transport)
 for transport warnings, credential limits, and redirect behavior.
 `--only-composites` enables the composite filter for one discover or search
-invocation; it does not disable a filter already enabled by settings.
+invocation. `--show-all` overrides that flag and any composite-only preference
+for one invocation without changing the saved setting. Drafts still require
+`--allow-draft`.
 `--suppress-next-steps` always suppresses guidance for the current invocation.

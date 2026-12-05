@@ -51,18 +51,24 @@ content before validation.
 
 ## Test Installation
 
-Return to `engineering-packs`, create a separate throwaway project, then
-initialize LunaPack and register the catalog:
+From the `1.0.0` pack directory, create a sibling project outside the catalog:
 
 ```bash
+cd ../../..
 mkdir release-test
+cp -R packs release-test/catalog
 cd release-test
 luna init
-luna sources add local authoring ../packs
+luna sources add local authoring ./catalog
 luna discover
 luna install example-documentation-standard@1.0.0 --dry-run
 luna install example-documentation-standard@1.0.0
 ```
 
-Check the managed file and lock record. Uninstall only after confirming the
-target remains unchanged.
+Check the installed file and its recorded digest before removing the pack:
+
+```bash
+cat docs/standard.md
+luna audit --strict
+luna uninstall example-documentation-standard
+```

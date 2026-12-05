@@ -8,7 +8,7 @@ maintain packs in conversation instead of typing every command.
 
 ## What you can do
 
-- Start a project with a pack from a local folder or Git repository.
+- Start a project with a pack from a local folder, Git repository, or OCI registry.
 - Ask a coding agent to find, compare, and evaluate the right pack.
 - Preview installation before files or project state change.
 - Check available updates and apply them deliberately.

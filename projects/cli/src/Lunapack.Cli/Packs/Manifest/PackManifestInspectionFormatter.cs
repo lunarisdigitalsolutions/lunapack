@@ -241,10 +241,12 @@ internal static class PackManifestInspectionFormatter
 
     private static string FormatRemapping(PackManifest.PackRemapping? remapping)
     {
-        var mappings = (remapping?.Directories ?? [])
+        var mappings = (remapping?.Directories ?? new(StringComparer.Ordinal))
             .Select(mapping => $"directory {mapping.Key} -> {mapping.Value}")
             .Concat(
-                (remapping?.Files ?? []).Select(mapping => $"file {mapping.Key} -> {mapping.Value}")
+                (remapping?.Files ?? new(StringComparer.Ordinal)).Select(mapping =>
+                    $"file {mapping.Key} -> {mapping.Value}"
+                )
             );
         var value = string.Join(", ", mappings);
         return value.Length == 0 ? "none" : value;

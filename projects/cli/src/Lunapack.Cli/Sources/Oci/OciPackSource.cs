@@ -10,6 +10,7 @@ using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Packs.Publishing;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources.Git;
+using Lunapack.Cli.Sources.Oci.NativeCredentials;
 
 namespace Lunapack.Cli.Sources.Oci;
 

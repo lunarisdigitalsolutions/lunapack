@@ -29,6 +29,7 @@ using Lunapack.Cli.Sources;
 using Lunapack.Cli.Sources.Commands;
 using Lunapack.Cli.Sources.Git;
 using Lunapack.Cli.Sources.Oci;
+using Lunapack.Cli.Sources.Oci.NativeCredentials;
 using Lunapack.Cli.Trust;
 using Spectre.Console;
 

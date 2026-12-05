@@ -1,4 +1,5 @@
 using Lunapack.Cli.Sources.Oci;
+using Lunapack.Cli.Sources.Oci.NativeCredentials;
 
 namespace Lunapack.Cli.UnitTests.Sources.Oci;
 
@@ -15,7 +16,7 @@ public sealed class NativeSourceCredentialStoreTests
         var read = store.Get("project/source/registry/path");
         var retrievedCredential = read.Value;
         var removed = store.Remove("project/source/registry/path");
-        var afterRemoval = store.Get("project/source/registry/path").Value;
+        var afterRemoval = store.Get("project/source/registry/path");
 
         await Assert.That(saved.IsSuccess).IsTrue();
         await Assert.That(saved.Value).IsTrue();
@@ -23,7 +24,8 @@ public sealed class NativeSourceCredentialStoreTests
         await Assert.That(retrievedCredential).IsEqualTo(credential);
         await Assert.That(removed.IsSuccess).IsTrue();
         await Assert.That(removed.Value).IsTrue();
-        await Assert.That(afterRemoval).IsNull();
+        await Assert.That(afterRemoval.IsSuccess).IsTrue();
+        await Assert.That(afterRemoval.Value).IsNull();
         await Assert.That(backend.LastSavedPayload!.All(value => value == 0)).IsTrue();
         await Assert.That(backend.LastReturnedPayload!.All(value => value == 0)).IsTrue();
     }

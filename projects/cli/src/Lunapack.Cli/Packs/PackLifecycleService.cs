@@ -1,7 +1,6 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO.Abstractions;
 using System.Security.Cryptography;
-using System.Text;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
@@ -12,6 +11,7 @@ using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Packs.Instructions;
 using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.ManagedFiles;
+using Lunapack.Cli.Packs.ManagedFiles.Strategies;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Policy;
@@ -43,11 +43,6 @@ internal sealed class PackLifecycleService(
     ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
-    private static readonly UTF8Encoding _utf8 = new(
-        encoderShouldEmitUTF8Identifier: false,
-        throwOnInvalidBytes: true
-    );
-
     private readonly GitPackMaterializer _gitPackMaterializer =
         configuredGitPackMaterializer
         ?? new GitPackMaterializer(fileSystem, new GitProcessRunner(), console, transportPolicy);
@@ -3093,7 +3088,10 @@ internal sealed class PackLifecycleService(
         ProjectLockFile lockFile
     )
     {
-        var updatedContents = RemoveSection(targetContents, managedFile.Content);
+        var updatedContents = MergeSectionManagedFileStrategy.RemoveSection(
+            targetContents,
+            managedFile.Content
+        );
         if (updatedContents.Value is not { } contents)
         {
             return ManifestOperationResult<bool>.Failure(
@@ -3414,114 +3412,6 @@ internal sealed class PackLifecycleService(
     private static bool IsSectionMerge(PackManifest.PackManagedFileStrategy strategy) =>
         ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out var registered)
         && registered.StoresSectionEvidence;
-
-    private static ManifestOperationResult<byte[]> RemoveSection(
-        byte[] targetContents,
-        string? encodedSectionContents
-    )
-    {
-        var sectionLines = DecodeSectionLines(encodedSectionContents);
-        if (sectionLines.Value is not { } markers)
-        {
-            return ManifestOperationResult<byte[]>.Failure(
-                sectionLines.Error ?? "Managed section content is unavailable in the lock file."
-            );
-        }
-
-        try
-        {
-            return RemoveSectionFromText(_utf8.GetString(targetContents), markers);
-        }
-        catch (DecoderFallbackException exception)
-        {
-            return ManifestOperationResult<byte[]>.Failure(
-                $"Managed section cannot be removed: {exception.Message}"
-            );
-        }
-    }
-
-    private static ManifestOperationResult<List<string>> DecodeSectionLines(
-        string? encodedSectionContents
-    )
-    {
-        if (encodedSectionContents is null)
-        {
-            return ManifestOperationResult<List<string>>.Failure(
-                "Managed section content is unavailable in the lock file."
-            );
-        }
-
-        try
-        {
-            var sectionLines = ReadLines(
-                _utf8.GetString(Convert.FromBase64String(encodedSectionContents))
-            );
-            return sectionLines.Count < 2
-                ? ManifestOperationResult<List<string>>.Failure(
-                    "Managed section requires distinct first and last marker lines."
-                )
-                : ManifestOperationResult<List<string>>.Success(sectionLines);
-        }
-        catch (Exception exception) when (exception is DecoderFallbackException or FormatException)
-        {
-            return ManifestOperationResult<List<string>>.Failure(
-                $"Managed section cannot be decoded: {exception.Message}"
-            );
-        }
-    }
-
-    private static ManifestOperationResult<byte[]> RemoveSectionFromText(
-        string targetText,
-        List<string> sectionLines
-    )
-    {
-        var targetLines = ReadLines(targetText);
-        var firstMarkerIndexes = FindMarkerIndexes(targetLines, sectionLines[0]);
-        var lastMarkerIndexes = FindMarkerIndexes(targetLines, sectionLines[^1]);
-        var markersAreIncompleteOrAmbiguous =
-            firstMarkerIndexes.Count != 1
-            || lastMarkerIndexes.Count != 1
-            || firstMarkerIndexes[0] >= lastMarkerIndexes[0];
-        if (markersAreIncompleteOrAmbiguous)
-        {
-            return ManifestOperationResult<byte[]>.Failure(
-                "Managed section markers are incomplete or ambiguous."
-            );
-        }
-
-        targetLines.RemoveRange(
-            firstMarkerIndexes[0],
-            lastMarkerIndexes[0] - firstMarkerIndexes[0] + 1
-        );
-        var newLine = targetText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var updatedText = string.Join(newLine, targetLines);
-        if (targetText.EndsWith('\n') && targetLines.Count > 0)
-        {
-            updatedText += newLine;
-        }
-
-        return ManifestOperationResult<byte[]>.Success(_utf8.GetBytes(updatedText));
-    }
-
-    private static List<int> FindMarkerIndexes(IReadOnlyList<string> lines, string marker) =>
-        [
-            .. lines
-                .Select((line, index) => new { line, index })
-                .Where(item => string.Equals(item.line, marker, StringComparison.Ordinal))
-                .Select(item => item.index),
-        ];
-
-    private static List<string> ReadLines(string text)
-    {
-        var lines = new List<string>();
-        using var reader = new StringReader(text);
-        while (reader.ReadLine() is { } line)
-        {
-            lines.Add(line);
-        }
-
-        return lines;
-    }
 
     private void UpdateManagedFileHash(ProjectLockFile lockFile, string targetPath, byte[] contents)
     {

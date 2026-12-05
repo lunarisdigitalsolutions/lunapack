@@ -2,6 +2,16 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Build CLI",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}/projects/cli/src/Lunapack.Cli/Lunapack.Cli.csproj"
+      ],
+      "problemMatcher": ["$msCompile"]
+    },
+    {
       "type": "process",
       "command": "dotnet",
       "args": [

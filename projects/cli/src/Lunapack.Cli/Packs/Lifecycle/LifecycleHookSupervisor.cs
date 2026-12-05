@@ -242,15 +242,28 @@ internal static class LifecycleHookSupervisor
         }
     }
 
-    private static async Task<bool> IsAbortRequestedAsync(
+    internal static async Task<bool> IsAbortRequestedAsync(
         IFileSystem fileSystem,
         string controlPath
     )
     {
         try
         {
+            // Poll without blocking the parent's abort write on Windows.
+            using var reader = new StreamReader(
+                fileSystem.File.Open(
+                    controlPath,
+                    new FileStreamOptions
+                    {
+                        Mode = FileMode.Open,
+                        Access = FileAccess.Read,
+                        Share = FileShare.ReadWrite,
+                        Options = FileOptions.Asynchronous,
+                    }
+                )
+            );
             return string.Equals(
-                await fileSystem.File.ReadAllTextAsync(controlPath),
+                await reader.ReadToEndAsync(),
                 AbortCommand,
                 StringComparison.Ordinal
             );

@@ -43,18 +43,22 @@ internal sealed class GitPackMaterializer(
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
-        var workspacePath = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
         LunapackTemporaryWorkspace? workspace = null;
         var workspaceTransferred = false;
         try
         {
-            workspace = CreateWorkspace(workspacePath, cancellationToken);
-            PrepareWorkspace(workspacePath);
+            workspace = LunapackTemporaryWorkspace.Create(
+                fileSystem,
+                CacheLocationKind.Operations,
+                PrepareForDelete,
+                cancellationToken
+            );
+            _snapshotSecurity.ApplyDirectory(workspace.Path);
             var materialized = await MaterializeGraphAsync(
                 projectDirectory,
                 graph,
                 configuration,
-                workspacePath,
+                workspace.Path,
                 effectiveResourceLimits,
                 workspace,
                 cancellationToken
@@ -64,15 +68,9 @@ internal sealed class GitPackMaterializer(
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return Failure(
-                workspacePath,
+            return ManifestOperationResult<GitPackMaterialization>.Failure(
                 $"Unable to create Git materialization workspace: {exception.Message}"
             );
-        }
-        catch (OperationCanceledException)
-        {
-            PrepareForDelete(workspacePath);
-            throw;
         }
         finally
         {
@@ -81,12 +79,6 @@ internal sealed class GitPackMaterializer(
                 workspace?.Dispose();
             }
         }
-    }
-
-    private void PrepareWorkspace(string workspace)
-    {
-        fileSystem.Directory.CreateDirectory(workspace);
-        _snapshotSecurity.ApplyDirectory(workspace);
     }
 
     private async Task<ManifestOperationResult<GitPackMaterialization>> MaterializeGraphAsync(
@@ -114,8 +106,7 @@ internal sealed class GitPackMaterializer(
             );
             if (sourcePackResult.Value is not { } sourcePack)
             {
-                return Failure(
-                    workspace,
+                return ManifestOperationResult<GitPackMaterialization>.Failure(
                     sourcePackResult.Error ?? "Unable to materialize Git pack."
                 );
             }
@@ -128,7 +119,9 @@ internal sealed class GitPackMaterializer(
             var snapshot = snapshotter.Snapshot(sourcePack, snapshotRoot, resourceLimits);
             if (snapshot.Value is not { } snapshottedPack)
             {
-                return Failure(workspace, snapshot.Error ?? "Unable to snapshot resolved pack.");
+                return ManifestOperationResult<GitPackMaterialization>.Failure(
+                    snapshot.Error ?? "Unable to snapshot resolved pack."
+                );
             }
 
             materializedPacks.Add(snapshottedPack);
@@ -712,32 +705,9 @@ internal sealed class GitPackMaterializer(
                 .. repositoryPath.Split('/', StringSplitOptions.RemoveEmptyEntries),
             ]);
 
-    private ManifestOperationResult<GitPackMaterialization> Failure(string workspace, string error)
-    {
-        PrepareForDelete(workspace);
-
-        return ManifestOperationResult<GitPackMaterialization>.Failure(error);
-    }
-
     private void PrepareForDelete(string workspace)
     {
         _snapshotSecurity.PrepareForDelete(fileSystem, workspace);
         GitTemporaryWorkspace.Delete(fileSystem, workspace);
     }
-
-    private LunapackTemporaryWorkspace CreateWorkspace(
-        string path,
-        CancellationToken cancellationToken
-    ) =>
-        LunapackTemporaryWorkspace.Create(
-            fileSystem,
-            CacheLocationKind.Operations,
-            path,
-            cleanupPath =>
-            {
-                _snapshotSecurity.PrepareForDelete(fileSystem, cleanupPath);
-                GitTemporaryWorkspace.Delete(fileSystem, cleanupPath);
-            },
-            cancellationToken
-        );
 }

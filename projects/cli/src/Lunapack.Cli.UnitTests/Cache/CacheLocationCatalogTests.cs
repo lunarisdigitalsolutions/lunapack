@@ -135,30 +135,30 @@ public sealed class CacheLocationCatalogTests
     }
 
     [Test]
-    public async Task CreateWorkspacePaths_WhenRequested_StayBelowTheirKnownRoots()
+    [Arguments("GitDiscovery", "git")]
+    [Arguments("Operations", "ops")]
+    [Arguments("Links", "links")]
+    [Arguments("Oci", "oci")]
+    public async Task CreateWorkspacePaths_WhenRequested_StayBelowTheirKnownRoots(
+        string kind,
+        string directoryName
+    )
     {
         var fileSystem = new MockFileSystem();
+        var expectedRoot = fileSystem.Path.Combine(
+            LunapackTemporaryPaths.GetTemporaryRoot(fileSystem),
+            directoryName
+        );
+        using var workspace = LunapackTemporaryWorkspace.Create(
+            fileSystem,
+            Enum.Parse<CacheLocationKind>(kind),
+            path => fileSystem.Directory.Delete(path, recursive: true)
+        );
 
-        await AssertWorkspaceParent(
-            fileSystem,
-            LunapackTemporaryPaths.CreateGitDiscoveryWorkspace(fileSystem),
-            LunapackTemporaryPaths.GetGitDiscoveryRoot(fileSystem)
-        );
-        await AssertWorkspaceParent(
-            fileSystem,
-            LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem),
-            LunapackTemporaryPaths.GetOperationsRoot(fileSystem)
-        );
-        await AssertWorkspaceParent(
-            fileSystem,
-            LunapackTemporaryPaths.CreateLinksWorkspace(fileSystem),
-            LunapackTemporaryPaths.GetLinksRoot(fileSystem)
-        );
-        await AssertWorkspaceParent(
-            fileSystem,
-            LunapackTemporaryPaths.CreateOciWorkspace(fileSystem),
-            LunapackTemporaryPaths.GetOciRoot(fileSystem)
-        );
+        await Assert.That(fileSystem.Path.GetDirectoryName(workspace.Path)).IsEqualTo(expectedRoot);
+        await Assert
+            .That(Guid.TryParseExact(fileSystem.Path.GetFileName(workspace.Path), "N", out _))
+            .IsTrue();
     }
 
     private static async Task AssertTemporaryLocationsArePrivate(
@@ -186,16 +186,4 @@ public sealed class CacheLocationCatalogTests
 
     private static string GetRoot(IReadOnlyList<CacheLocation> locations, CacheLocationKind kind) =>
         locations.Single(location => location.Kind == kind).Root;
-
-    private static async Task AssertWorkspaceParent(
-        MockFileSystem fileSystem,
-        string workspace,
-        string expectedRoot
-    )
-    {
-        await Assert.That(fileSystem.Path.GetDirectoryName(workspace)).IsEqualTo(expectedRoot);
-        await Assert
-            .That(Guid.TryParseExact(fileSystem.Path.GetFileName(workspace), "N", out _))
-            .IsTrue();
-    }
 }

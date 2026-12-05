@@ -7,7 +7,7 @@ suites=()
 
 usage() {
 	cat <<'EOF'
-Usage: ./test.sh [unit|int|security ...] [--configuration Debug|Release]
+Usage: bash ./test.sh [unit|int|security ...] [--configuration Debug|Release]
 EOF
 }
 
@@ -41,11 +41,13 @@ case "$configuration" in
 		;;
 esac
 
-if ((${#suites[@]} == 0)); then
-	suites=(unit int security)
-fi
-
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if ((${#suites[@]} == 0)); then
+	solution_path="$script_dir/projects/cli/src/Lunapack.slnx"
+	dotnet restore "$solution_path" --locked-mode
+	exec dotnet test --solution "$solution_path" --configuration "$configuration" --no-restore --max-parallel-test-modules 3
+fi
 
 for suite_name in "${suites[@]}"; do
 	case "$suite_name" in

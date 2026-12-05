@@ -45,6 +45,6 @@ internal static class CompositeFilterHint
         var remedy = enabledByPreference
             ? $"set '{preferenceKey}' to false with 'luna config set' to include them"
             : "run without '--only-composites' to include them";
-        return $"{subject} because only composite packs are shown; {remedy}.";
+        return $"{subject} because only composite packs are shown; {remedy}. Use '--show-all' for this invocation.";
     }
 }

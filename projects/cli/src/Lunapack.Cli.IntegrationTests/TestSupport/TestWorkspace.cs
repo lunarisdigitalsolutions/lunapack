@@ -16,15 +16,36 @@ internal sealed class TestWorkspace : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(Path))
+        if (!Directory.Exists(Path))
         {
-            var filePaths = Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories);
-            foreach (var filePath in filePaths)
-            {
-                File.SetAttributes(filePath, FileAttributes.Normal);
-            }
-
-            Directory.Delete(Path, recursive: true);
+            return;
         }
+
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false,
+        };
+        if (OperatingSystem.IsWindows())
+        {
+            foreach (var file in Directory.EnumerateFiles(Path, "*", options))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+        }
+        else
+        {
+            // A stopped CLI can leave snapshots whose directories are read-only.
+            foreach (
+                var directory in Directory.EnumerateDirectories(Path, "*", options).Prepend(Path)
+            )
+            {
+                var mode = File.GetUnixFileMode(directory);
+                File.SetUnixFileMode(directory, mode | UnixFileMode.UserWrite);
+            }
+        }
+
+        Directory.Delete(Path, recursive: true);
     }
 }

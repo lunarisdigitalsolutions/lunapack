@@ -10,8 +10,14 @@ using Spectre.Console.Testing;
 
 namespace Lunapack.Cli.SecurityTests.Packs.Lifecycle;
 
+[Category("IsolatedProcess")]
+[NotInParallel]
 public sealed class LifecycleHookProcessSecurityTests
 {
+    private const string ChildProcessIdFileName = "child.pid";
+    private const string RecordChildProcessId =
+        "printf %s \"$child\" > child.pid.tmp && mv child.pid.tmp child.pid";
+
     [Test]
     public async Task Scenario_HookExitsNonzero_ReportsActualExitCode()
     {
@@ -121,90 +127,26 @@ public sealed class LifecycleHookProcessSecurityTests
     }
 
     [Test]
-    public async Task Scenario_CallerCancelsRunningHook_TerminatesDescendant()
-    {
-        await RunInWorkspaceAsync(async projectDirectory =>
-        {
-            var markerName = CreateEnvironmentVariableName("STARTED");
-            var processIdName = CreateEnvironmentVariableName("CHILD_PID_FILE");
-            var markerPath = Path.Combine(projectDirectory, "started.txt");
-            var processIdPath = Path.Combine(projectDirectory, "child.pid");
-            await WithEnvironmentVariableAsync(
-                markerName,
-                markerPath,
-                () =>
-                    WithEnvironmentVariableAsync(
-                        processIdName,
-                        processIdPath,
-                        async () =>
-                        {
-                            var (executor, _) = CreateExecutor();
-                            using var cancellation = new CancellationTokenSource();
-                            try
-                            {
-                                var execution = executor.ExecuteAsync(
-                                    projectDirectory,
-                                    CreateRunningDescendantInvocation(markerName, processIdName),
-                                    CreatePolicy(),
-                                    cancellation.Token
-                                );
-                                await WaitForFileAsync(markerPath);
-                                var childProcessId = ReadProcessId(processIdPath);
-                                cancellation.Cancel();
-
-                                var result = await execution;
-
-                                await Assert
-                                    .That(result.Outcome)
-                                    .IsEqualTo(LifecycleHookOutcome.Cancelled);
-                                await WaitForProcessExitAsync(childProcessId);
-                            }
-                            finally
-                            {
-                                await StopProcessIfRunningAsync(processIdPath);
-                            }
-                        }
-                    )
-            );
-        });
-    }
+    public async Task Scenario_CallerCancelsRunningHook_TerminatesDescendant() =>
+        await RunInWorkspaceAsync(projectDirectory =>
+            AssertDescendantTerminatedAsync(
+                projectDirectory,
+                CreateDescendantInvocation(waitForChild: true),
+                CreatePolicy(),
+                LifecycleHookOutcome.Cancelled
+            )
+        );
 
     [Test]
-    public async Task Scenario_RootExitsBeforeTimeout_TerminatesRemainingDescendant()
-    {
-        await RunInWorkspaceAsync(async projectDirectory =>
-        {
-            var processIdName = CreateEnvironmentVariableName("CHILD_PID_FILE");
-            var processIdPath = Path.Combine(projectDirectory, "child.pid");
-            await WithEnvironmentVariableAsync(
-                processIdName,
-                processIdPath,
-                async () =>
-                {
-                    var (executor, _) = CreateExecutor();
-                    try
-                    {
-                        var execution = executor.ExecuteAsync(
-                            projectDirectory,
-                            CreateExitedParentDescendantInvocation(processIdName),
-                            CreatePolicy(timeoutSeconds: 5)
-                        );
-                        await WaitForFileAsync(processIdPath, timeoutSeconds: 10);
-                        var childProcessId = ReadProcessId(processIdPath);
-
-                        var result = await execution;
-
-                        await Assert.That(result.Outcome).IsEqualTo(LifecycleHookOutcome.TimedOut);
-                        await WaitForProcessExitAsync(childProcessId);
-                    }
-                    finally
-                    {
-                        await StopProcessIfRunningAsync(processIdPath);
-                    }
-                }
-            );
-        });
-    }
+    public async Task Scenario_RootExitsBeforeTimeout_TerminatesRemainingDescendant() =>
+        await RunInWorkspaceAsync(projectDirectory =>
+            AssertDescendantTerminatedAsync(
+                projectDirectory,
+                CreateDescendantInvocation(waitForChild: false),
+                CreatePolicy(timeoutSeconds: 5),
+                LifecycleHookOutcome.TimedOut
+            )
+        );
 
     [Test]
     public async Task Scenario_LinuxHookStartsDetachedDescendant_TerminationStillReachesIt()
@@ -214,38 +156,17 @@ public sealed class LifecycleHookProcessSecurityTests
             return;
         }
 
-        await RunInWorkspaceAsync(async projectDirectory =>
-        {
-            var processIdName = CreateEnvironmentVariableName("CHILD_PID_FILE");
-            var processIdPath = Path.Combine(projectDirectory, "child.pid");
-            await WithEnvironmentVariableAsync(
-                processIdName,
-                processIdPath,
-                async () =>
-                {
-                    var (executor, _) = CreateExecutor();
-                    try
-                    {
-                        var execution = executor.ExecuteAsync(
-                            projectDirectory,
-                            CreateDetachedDescendantInvocation(processIdName),
-                            CreatePolicy(timeoutSeconds: 2)
-                        );
-                        await WaitForFileAsync(processIdPath);
-                        var childProcessId = ReadProcessId(processIdPath);
-
-                        var result = await execution;
-
-                        await Assert.That(result.Outcome).IsEqualTo(LifecycleHookOutcome.TimedOut);
-                        await WaitForProcessExitAsync(childProcessId);
-                    }
-                    finally
-                    {
-                        await StopProcessIfRunningAsync(processIdPath);
-                    }
-                }
-            );
-        });
+        await RunInWorkspaceAsync(projectDirectory =>
+            AssertDescendantTerminatedAsync(
+                projectDirectory,
+                CreateInvocation(
+                    ShellArgument,
+                    $"/usr/bin/setsid sh -c 'child=$$; {RecordChildProcessId}; sleep 30' &"
+                ),
+                CreatePolicy(timeoutSeconds: 2),
+                LifecycleHookOutcome.TimedOut
+            )
+        );
     }
 
     [Test]
@@ -256,38 +177,72 @@ public sealed class LifecycleHookProcessSecurityTests
             return;
         }
 
-        await RunInWorkspaceAsync(async projectDirectory =>
+        const string perlScript = """
+            POSIX::setsid();
+            open(my $pid, ">", "child.pid.tmp") or die $!;
+            print {$pid} $$;
+            close($pid) or die $!;
+            rename("child.pid.tmp", "child.pid") or die $!;
+            sleep 30;
+            """;
+        await RunInWorkspaceAsync(projectDirectory =>
+            AssertDescendantTerminatedAsync(
+                projectDirectory,
+                CreateInvocation(ShellArgument, $"/usr/bin/perl -MPOSIX -e '{perlScript}'"),
+                CreatePolicy(timeoutSeconds: 2),
+                LifecycleHookOutcome.TimedOut
+            )
+        );
+    }
+
+    private static async Task AssertDescendantTerminatedAsync(
+        string projectDirectory,
+        ResolvedLifecycleHookInvocation invocation,
+        EffectiveLifecycleHookPolicy policy,
+        LifecycleHookOutcome expectedOutcome
+    )
+    {
+        var (executor, console) = CreateExecutor();
+        var processIdPath = Path.Combine(projectDirectory, ChildProcessIdFileName);
+        using var cancellation = new CancellationTokenSource();
+        var execution = executor.ExecuteAsync(
+            projectDirectory,
+            invocation,
+            policy,
+            cancellation.Token
+        );
+        var childExited = false;
+        try
         {
-            var processIdName = CreateEnvironmentVariableName("CHILD_PID_FILE");
-            var processIdPath = Path.Combine(projectDirectory, "child.pid");
-            await WithEnvironmentVariableAsync(
-                processIdName,
-                processIdPath,
-                async () =>
+            var childProcessId = await WaitForChildProcessAsync(processIdPath, execution, console);
+            if (expectedOutcome == LifecycleHookOutcome.Cancelled)
+            {
+                cancellation.Cancel();
+            }
+
+            var result = await execution;
+            await Assert
+                .That(result.Outcome)
+                .IsEqualTo(expectedOutcome)
+                .Because(result.Error ?? console.Output);
+            await WaitForProcessExitAsync(childProcessId);
+            childExited = true;
+        }
+        finally
+        {
+            try
+            {
+                cancellation.Cancel();
+                await execution;
+            }
+            finally
+            {
+                if (!childExited)
                 {
-                    var (executor, _) = CreateExecutor();
-                    try
-                    {
-                        var execution = executor.ExecuteAsync(
-                            projectDirectory,
-                            CreateMacDetachedDescendantInvocation(processIdName),
-                            CreatePolicy(timeoutSeconds: 2)
-                        );
-                        await WaitForFileAsync(processIdPath);
-                        var childProcessId = ReadProcessId(processIdPath);
-
-                        var result = await execution;
-
-                        await Assert.That(result.Outcome).IsEqualTo(LifecycleHookOutcome.TimedOut);
-                        await WaitForProcessExitAsync(childProcessId);
-                    }
-                    finally
-                    {
-                        await StopProcessIfRunningAsync(processIdPath);
-                    }
+                    await StopProcessIfRunningAsync(processIdPath);
                 }
-            );
-        });
+            }
+        }
     }
 
     private static (
@@ -356,70 +311,31 @@ public sealed class LifecycleHookProcessSecurityTests
             )
             : CreateInvocation(ShellArgument, $"printf '%s' \"${secretName}\" > \"${outputName}\"");
 
-    private static ResolvedLifecycleHookInvocation CreateRunningDescendantInvocation(
-        string markerName,
-        string processIdName
-    )
+    private static ResolvedLifecycleHookInvocation CreateDescendantInvocation(bool waitForChild)
     {
         if (!OperatingSystem.IsWindows())
         {
+            var finish = waitForChild ? "wait \"$child\"" : "exit 0";
             return CreateInvocation(
                 ShellArgument,
-                $"sleep 30 & child=$!; printf '%s' \"$child\" > \"${processIdName}\"; printf ready > \"${markerName}\"; wait \"$child\""
+                $"sleep 30 & child=$!; {RecordChildProcessId}; {finish}"
             );
         }
 
-        return CreateWindowsDescendantInvocation(
-            $"$child = Start-Process -NoNewWindow -FilePath $env:ComSpec -ArgumentList @('/c', 'ping -n 30 127.0.0.1 > nul') -PassThru; [IO.File]::WriteAllText($env:{processIdName}, $child.Id.ToString()); [IO.File]::WriteAllText($env:{markerName}, 'ready'); Wait-Process -Id $child.Id"
-        );
-    }
-
-    private static ResolvedLifecycleHookInvocation CreateExitedParentDescendantInvocation(
-        string processIdName
-    )
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return CreateInvocation(
-                ShellArgument,
-                $"sleep 30 & child=$!; printf '%s' \"$child\" > \"${processIdName}\"; exit 0"
-            );
-        }
-
-        return CreateWindowsDescendantInvocation(
-            $"$child = Start-Process -NoNewWindow -FilePath $env:ComSpec -ArgumentList @('/c', 'ping -n 30 127.0.0.1 > nul') -PassThru; [IO.File]::WriteAllText($env:{processIdName}, $child.Id.ToString())"
-        );
-    }
-
-    private static ResolvedLifecycleHookInvocation CreateDetachedDescendantInvocation(
-        string processIdName
-    ) =>
-        CreateInvocation(
-            ShellArgument,
-            $"/usr/bin/setsid sh -c 'printf %s $$ > \"${processIdName}\"; sleep 30' &"
-        );
-
-    private static ResolvedLifecycleHookInvocation CreateMacDetachedDescendantInvocation(
-        string processIdName
-    )
-    {
-        var perlScript =
-            "POSIX::setsid(); open(F, \">\", $ENV{"
-            + processIdName
-            + "}); print F $$; close(F); sleep 30";
-        return CreateInvocation(ShellArgument, $"/usr/bin/perl -MPOSIX -e '{perlScript}'");
-    }
-
-    private static ResolvedLifecycleHookInvocation CreateWindowsDescendantInvocation(
-        string command
-    ) =>
-        CreateInvocationForExecutable(
+        const string startAndRecordChild = """
+            $ErrorActionPreference = 'Stop';
+            $child = Start-Process -NoNewWindow -FilePath "$env:SystemRoot\System32\ping.exe" -ArgumentList '-n 30 127.0.0.1' -PassThru;
+            [IO.File]::WriteAllText('child.pid.tmp', $child.Id.ToString());
+            [IO.File]::Move('child.pid.tmp', 'child.pid');
+            """;
+        return CreateInvocationForExecutable(
             WindowsPowerShellExecutable,
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            command
+            waitForChild ? startAndRecordChild + " $child.WaitForExit()" : startAndRecordChild
         );
+    }
 
     private static async Task RunInWorkspaceAsync(Func<string, Task> action)
     {
@@ -459,13 +375,38 @@ public sealed class LifecycleHookProcessSecurityTests
     private static int ReadProcessId(string processIdPath) =>
         int.Parse(File.ReadAllText(processIdPath), CultureInfo.InvariantCulture);
 
-    private static async Task WaitForFileAsync(string path, int timeoutSeconds = 5)
+    private static async Task<int> WaitForChildProcessAsync(
+        string processIdPath,
+        Task<LifecycleHookExecutionResult> execution,
+        Spectre.Console.Testing.TestConsole console
+    )
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
-        while (!File.Exists(path))
+        var started = Stopwatch.GetTimestamp();
+        while (
+            !File.Exists(processIdPath)
+            && !execution.IsCompleted
+            && Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(15)
+        )
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token);
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
         }
+
+        if (File.Exists(processIdPath))
+        {
+            return ReadProcessId(processIdPath);
+        }
+
+        if (execution.IsCompleted)
+        {
+            var result = await execution;
+            throw new InvalidOperationException(
+                $"The hook finished ({result.Outcome}) before publishing its child's process ID. {result.Error}\n{console.Output}"
+            );
+        }
+
+        throw new TimeoutException(
+            "The hook did not publish its child's process ID within 15 seconds."
+        );
     }
 
     private static async Task WaitForProcessExitAsync(int processId)
@@ -477,10 +418,11 @@ public sealed class LifecycleHookProcessSecurityTests
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token);
             }
-            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            catch (OperationCanceledException exception) when (timeout.IsCancellationRequested)
             {
                 throw new TimeoutException(
-                    $"Process {processId} remained running after 15 seconds."
+                    $"Process {processId} remained running after 15 seconds.",
+                    exception
                 );
             }
         }
@@ -493,23 +435,24 @@ public sealed class LifecycleHookProcessSecurityTests
             return;
         }
 
-        var processId = ReadProcessId(processIdPath);
-        if (!IsProcessRunning(processId))
-        {
-            return;
-        }
-
-        using var process = Process.GetProcessById(processId);
         try
         {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (InvalidOperationException) when (process.HasExited)
-        {
-            return;
-        }
+            using var process = Process.GetProcessById(ReadProcessId(processIdPath));
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch (InvalidOperationException) when (process.HasExited) { }
 
-        await process.WaitForExitAsync();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        catch (ArgumentException)
+        {
+            // The child already exited and its process ID is no longer available.
+        }
     }
 
     private static bool IsProcessRunning(int processId)

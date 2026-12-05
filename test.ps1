@@ -2,11 +2,22 @@
 param(
 	[Parameter(Position = 0)]
 	[ValidateSet('unit', 'int', 'security')]
-	[string[]]$Suite = @('unit', 'int', 'security'),
+	[string[]]$Suite,
 
 	[ValidateSet('Debug', 'Release')]
 	[string]$Configuration = 'Debug'
 )
+
+if (-not $PSBoundParameters.ContainsKey('Suite')) {
+	$solutionPath = Join-Path $PSScriptRoot 'projects/cli/src/Lunapack.slnx'
+	& dotnet restore $solutionPath --locked-mode
+	if ($LASTEXITCODE -ne 0) {
+		exit $LASTEXITCODE
+	}
+
+	& dotnet test --solution $solutionPath --configuration $Configuration --no-restore --max-parallel-test-modules 3
+	exit $LASTEXITCODE
+}
 
 $testProjects = @{
 	unit = 'Lunapack.Cli.UnitTests/Lunapack.Cli.UnitTests.csproj'

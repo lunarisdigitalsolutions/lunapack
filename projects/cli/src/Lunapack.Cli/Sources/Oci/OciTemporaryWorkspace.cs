@@ -22,7 +22,6 @@ internal sealed class OciTemporaryWorkspace : IDisposable
         IOperationSnapshotSecurity? security = null
     )
     {
-        var path = LunapackTemporaryPaths.CreateOciWorkspace(fileSystem);
         var snapshotSecurity = security ?? new OperationSnapshotSecurity();
         LunapackTemporaryWorkspace? workspace = null;
         try
@@ -30,11 +29,9 @@ internal sealed class OciTemporaryWorkspace : IDisposable
             workspace = LunapackTemporaryWorkspace.Create(
                 fileSystem,
                 CacheLocationKind.Oci,
-                path,
                 cleanupPath => Delete(fileSystem, snapshotSecurity, cleanupPath)
             );
-            fileSystem.Directory.CreateDirectory(path);
-            snapshotSecurity.ApplyDirectory(path);
+            snapshotSecurity.ApplyDirectory(workspace.Path);
             return ManifestOperationResult<OciTemporaryWorkspace>.Success(
                 new OciTemporaryWorkspace(workspace)
             );

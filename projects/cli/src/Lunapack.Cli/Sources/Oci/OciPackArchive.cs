@@ -209,13 +209,13 @@ internal static class OciPackArchive
                 )
             );
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException exception)
         {
-            var cleanupError = DeleteExtractionRoot(fileSystem, extractionRoot);
-            if (cleanupError is not null)
+            if (DeleteExtractionRoot(fileSystem, extractionRoot) is { } cleanupError)
             {
                 throw new IOException(
-                    $"OCI pack extraction was cancelled and temporary cleanup failed: {cleanupError}"
+                    $"OCI pack extraction was cancelled and temporary cleanup failed: {cleanupError}",
+                    exception
                 );
             }
 

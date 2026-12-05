@@ -77,7 +77,7 @@ public sealed class DoctorProcessTests
     }
 
     [Test]
-    [NotInParallel]
+    [NotInParallel(nameof(GitProcess))]
     public async Task Doctor_WhenGitSourceIsConfiguredWithNetwork_ChecksItAndContinues()
     {
         using var workspace = new TestWorkspace();
