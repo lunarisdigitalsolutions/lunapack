@@ -193,7 +193,9 @@ function New-RegistryProcess {
         $env:LUNAPACK_OCI_FIXTURE_STDERR = $StderrPath
         $env:LUNAPACK_OCI_FIXTURE_STDOUT = $StdoutPath
         $env:LUNAPACK_OCI_FIXTURE_WORKDIR = $WorkingDirectory
-        $command = 'cd "$LUNAPACK_OCI_FIXTURE_WORKDIR" && ' +
+        # Background only nohup. A shell waiting on a backgrounded "cd && nohup"
+        # list can retain the PID pipe until the registry exits (macOS /bin/sh).
+        $command = 'cd "$LUNAPACK_OCI_FIXTURE_WORKDIR" || exit 1; ' +
             'nohup "$LUNAPACK_OCI_FIXTURE_BINARY" serve ' +
             '"$LUNAPACK_OCI_FIXTURE_CONFIG" </dev/null ' +
             '>>"$LUNAPACK_OCI_FIXTURE_STDOUT" ' +
