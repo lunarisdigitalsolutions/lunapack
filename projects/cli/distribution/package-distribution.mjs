@@ -193,13 +193,16 @@ function extractArchive(archivePath, outputDirectory, expectedBinary) {
 
   if (archivePath.endsWith('.zip')) {
     if (process.platform === 'win32') {
-      const command = `Expand-Archive -LiteralPath '${archivePath.replaceAll("'", "''")}' -DestinationPath '${outputDirectory.replaceAll("'", "''")}' -Force`
-      execFileSync('powershell.exe', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        command
-      ])
+      run(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:LUNA_ARCHIVE, $env:LUNA_DESTINATION)"
+        ],
+        { LUNA_ARCHIVE: archivePath, LUNA_DESTINATION: outputDirectory }
+      )
     } else {
       execFileSync('unzip', ['-q', archivePath, '-d', outputDirectory])
     }
