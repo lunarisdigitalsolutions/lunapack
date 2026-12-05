@@ -35,6 +35,23 @@ boundaries, relevant failure recovery, and repeated execution. Every bug fix
 adds a regression test that fails without the fix and protects the reported
 behavior.
 
+### Process tests and parallelism
+
+Keep TUnit's per-runner parallelism for independent tests. Use
+`--parallel-constraint-report` to see which constraints leave slots idle before
+changing how tests run. Integration scenarios that use real Git share the
+`GitProcess` exclusion key, so their process trees and cache operations run one
+at a time while unrelated scenarios can run alongside them. Use unkeyed
+`[NotInParallel]` when a fixture mutates process-wide settings or needs an
+uncontended startup to test native process timeouts and cleanup.
+
+Give subprocesses an isolated workspace and CLI profile. The integration
+harness closes stdin and gives each command one minute to exit and close its
+output. If it times out, the test reports the command, PID, and available output
+and attempts to stop and reap the process tree before disposing the workspace.
+For native hook tests, wait for the fixture to report its child PID before
+testing cancellation, and await cleanup even when a readiness check fails.
+
 ## Local commands
 
 ### Change review checklist

@@ -4,7 +4,7 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.ExternalSources;
 public sealed class ExternalSourceCliProcessTests
 {
     [Test]
-    [NotInParallel]
+    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenAccepted_SupportsAuditRenameAndConsumerAwareRemoval()
     {
         using var workspace = new TestWorkspace();
@@ -50,7 +50,7 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel]
+    [NotInParallel(nameof(GitProcess))]
     public async Task TransitiveSource_WhenConfiguredByFingerprint_ReusesSourceAfterDryRun()
     {
         using var workspace = new TestWorkspace();
@@ -102,7 +102,7 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel]
+    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenApprovalUnavailable_PreservesProjectState()
     {
         using var workspace = new TestWorkspace();
@@ -126,7 +126,7 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel]
+    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenIdentifierConflicts_AcceptSourcesPreservesProjectState()
     {
         using var workspace = new TestWorkspace();
@@ -161,7 +161,7 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel]
+    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenSymbolicRefAdvances_RefreshesAndRejectsLaterDrift()
     {
         using var workspace = new TestWorkspace();
