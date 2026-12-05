@@ -652,6 +652,10 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
     testStep,
     /dotnet @testArguments --treenode-filter "\$\(\$target\.TreeNodeFilter\)"/
   )
+  assert.match(
+    testStep,
+    /if \(\$target\.Phase -eq 'isolated'\) \{[^}]*\$testArguments \+= @\('--ignore-exit-code', '9'\)/
+  )
   assert.match(testStep, /RunInfo\[@outcome="Error"\]/)
   assert.match(testStep, /No TRX report\./)
   assert.match(testStep, /<details>[\s\S]*GITHUB_STEP_SUMMARY[\s\S]*exit 1/)

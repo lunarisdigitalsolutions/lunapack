@@ -189,6 +189,10 @@ runs:
             '--timeout'
             '10m'
           )
+          if ($target.Phase -eq 'isolated') {
+            # OS guards can skip every selected case. An empty selection still exits with code 8.
+            $testArguments += @('--ignore-exit-code', '9')
+          }
           if ($target.TreeNodeFilter) {
             # Quoting the filter at the call site prevents PowerShell's native glob expansion on Unix.
             dotnet @testArguments --treenode-filter "$($target.TreeNodeFilter)"
