@@ -592,6 +592,12 @@ internal sealed class GitProcessRunner : IGitProcessRunner
 
         if (_isGitExecutable)
         {
+            if (OperatingSystem.IsWindows())
+            {
+                startInfo.ArgumentList.Add("-c");
+                startInfo.ArgumentList.Add("core.longpaths=true");
+            }
+
             foreach (var argument in GitTransportSecurity.CreateTransportArguments(transportMode))
             {
                 startInfo.ArgumentList.Add(argument);
