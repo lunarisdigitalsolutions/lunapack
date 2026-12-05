@@ -203,17 +203,14 @@ internal sealed class PackContentCache
             return ManifestOperationResult<bool>.Failure(identityCheck.Error!);
         }
 
-        var quarantinePath = _fileSystem.Path.Combine(
-            location.Root,
-            QuarantinePrefix + Guid.NewGuid().ToString("N")
-        );
-        using var quarantineLease = CacheEntryLease.Acquire(
+        var quarantine = CacheEntryLease.AcquireForNewEntry(
             _fileSystem,
             location,
-            quarantinePath,
+            QuarantinePrefix,
             cancellationToken
         );
-        var quarantined = MoveToQuarantine(entryPath, quarantinePath, cancellationToken);
+        using var quarantineLease = quarantine.Lease;
+        var quarantined = MoveToQuarantine(entryPath, quarantine.Path, cancellationToken);
         return quarantined.IsSuccess ? ManifestOperationResult<bool>.Success(true) : quarantined;
     }
 
@@ -227,10 +224,7 @@ internal sealed class PackContentCache
     {
         var entryPath = GetEntryPath(identity);
         var location = GetLocation(identity.Provider);
-        var stagePath = _fileSystem.Path.Combine(
-            location.Root,
-            StagePrefix + Guid.NewGuid().ToString("N")
-        );
+        string? stagePath = null;
         CacheEntryLease? entryLease = null;
         CacheEntryLease? stageLease = null;
         CacheEntryLease? quarantineLease = null;
@@ -243,10 +237,10 @@ internal sealed class PackContentCache
                 cancellationToken
             );
             EnsurePrivateDirectory(location.Root, cancellationToken);
-            stageLease = CacheEntryLease.Acquire(
+            (stagePath, stageLease) = CacheEntryLease.AcquireForNewEntry(
                 _fileSystem,
                 location,
-                stagePath,
+                StagePrefix,
                 cancellationToken
             );
             EnsurePrivateDirectory(stagePath, cancellationToken);
@@ -293,7 +287,11 @@ internal sealed class PackContentCache
         }
         finally
         {
-            TryRemoveOwnedEntry(location, stagePath);
+            if (stagePath is not null)
+            {
+                TryRemoveOwnedEntry(location, stagePath);
+            }
+
             quarantineLease?.Dispose();
             stageLease?.Dispose();
             entryLease?.Dispose();
@@ -383,17 +381,14 @@ internal sealed class PackContentCache
                 return ManifestOperationResult<bool>.Success(true);
             }
 
-            var quarantinePath = _fileSystem.Path.Combine(
-                location.Root,
-                QuarantinePrefix + Guid.NewGuid().ToString("N")
-            );
-            quarantineLease = CacheEntryLease.Acquire(
+            var quarantine = CacheEntryLease.AcquireForNewEntry(
                 _fileSystem,
                 location,
-                quarantinePath,
+                QuarantinePrefix,
                 cancellationToken
             );
-            var quarantined = MoveToQuarantine(entryPath, quarantinePath, cancellationToken);
+            quarantineLease = quarantine.Lease;
+            var quarantined = MoveToQuarantine(entryPath, quarantine.Path, cancellationToken);
             if (!quarantined.IsSuccess)
             {
                 return ManifestOperationResult<bool>.Failure(quarantined.Error!);

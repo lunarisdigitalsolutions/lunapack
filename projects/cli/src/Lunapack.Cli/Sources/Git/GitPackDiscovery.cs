@@ -398,7 +398,6 @@ internal sealed class GitPackDiscovery(
         CancellationToken cancellationToken
     )
     {
-        var workspacePath = LunapackTemporaryPaths.CreateGitDiscoveryWorkspace(fileSystem);
         LunapackTemporaryWorkspace? workspace = null;
         var timeout = TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds);
         try
@@ -406,10 +405,10 @@ internal sealed class GitPackDiscovery(
             workspace = LunapackTemporaryWorkspace.Create(
                 fileSystem,
                 CacheLocationKind.GitDiscovery,
-                workspacePath,
                 cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath),
                 cancellationToken
             );
+            var workspacePath = workspace.Path;
             var preparationFailure = await PrepareWorkspaceAsync(
                 source,
                 resolvedCommit,

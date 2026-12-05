@@ -7,6 +7,7 @@ using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Sources.Oci;
 using Lunapack.Cli.Trust;
+using Lunapack.Cli.UnitTests.TestSupport;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
 
 namespace Lunapack.Cli.UnitTests.Cache;
@@ -449,6 +450,81 @@ public sealed class PackContentCacheTests
         await Assert.That(replace.IsSuccess).IsTrue();
         await Assert
             .That(File.ReadAllText(Path.Combine(repairedHit.Value!, "pack.yml")))
+            .IsEqualTo("new");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task PublishReplacing_WhenNewLeaseBucketIsBusy_SelectsAnotherBucket(
+        bool blockQuarantine
+    )
+    {
+        using var workspace = new TestWorkspace();
+        var oldSource = await CreateValidSourceAsync(workspace, "old");
+        var replacement = await CreateValidSourceAsync(workspace, "new");
+        var fileSystem = new FaultInjectingFileSystem(workspace.FileSystem);
+        var cache = new PackContentCache(fileSystem, workspace.UserSettingsStore.SettingsDirectory);
+        var identity = CreateIdentity();
+        var location = cache.GetLocation(identity.Provider);
+        var coordinationDirectory = CacheEntryLease.GetCoordinationDirectory(fileSystem, location);
+        var entryBucket = CacheEntryLease.GetBucketPath(
+            fileSystem,
+            location,
+            cache.GetEntryPath(identity)
+        );
+        await Assert.That(cache.Publish(identity, oldSource).IsSuccess).IsTrue();
+
+        string? stageBucket = null;
+        string? busyBucket = null;
+        fileSystem.BeforeOpen = path =>
+        {
+            if (
+                !string.Equals(
+                    Path.GetDirectoryName(path),
+                    coordinationDirectory,
+                    StringComparison.Ordinal
+                ) || string.Equals(path, entryBucket, StringComparison.Ordinal)
+            )
+            {
+                return;
+            }
+
+            if (blockQuarantine)
+            {
+                stageBucket ??= path;
+                if (string.Equals(path, stageBucket, StringComparison.Ordinal))
+                {
+                    return;
+                }
+            }
+
+            busyBucket ??= path;
+            if (string.Equals(path, busyBucket, StringComparison.Ordinal))
+            {
+                throw new IOException("The generated entry's lease bucket is held.")
+                {
+                    HResult = 32,
+                };
+            }
+        };
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var replaced = cache.PublishReplacing(
+            identity,
+            replacement,
+            cancellationToken: deadline.Token
+        );
+
+        await Assert.That(busyBucket).IsNotNull();
+        await Assert
+            .That(replaced.IsSuccess)
+            .IsTrue()
+            .Because(replaced.Error ?? "publish should succeed");
+        var restored = cache.Restore(identity, Path.Combine(workspace.Path, "restore"));
+        await Assert.That(restored.Value).IsNotNull();
+        await Assert
+            .That(File.ReadAllText(Path.Combine(restored.Value!, "pack.yml")))
             .IsEqualTo("new");
     }
 

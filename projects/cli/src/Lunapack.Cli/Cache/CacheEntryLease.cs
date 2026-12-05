@@ -10,6 +10,7 @@ internal sealed class CacheEntryLease : IDisposable
 {
     internal const string CoordinationDirectoryName = ".lunapack-leases";
     private const int RetryDelayMilliseconds = 10;
+    private const int NewEntryAttempts = 64;
     private readonly Stream _stream;
     private bool _disposed;
 
@@ -42,6 +43,40 @@ internal sealed class CacheEntryLease : IDisposable
 
             throw new IOException(attempt.Error ?? "Unable to acquire a cache entry lease.");
         }
+    }
+
+    public static (string Path, CacheEntryLease Lease) AcquireForNewEntry(
+        IFileSystem fileSystem,
+        CacheLocation location,
+        string namePrefix,
+        CancellationToken cancellationToken = default
+    )
+    {
+        for (var attempt = 0; attempt < NewEntryAttempts; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var path = fileSystem.Path.Combine(location.Root, $"{namePrefix}{Guid.NewGuid():N}");
+            var acquired = TryAcquire(fileSystem, location, path, createIfMissing: true);
+            if (acquired.Status is CacheEntryLeaseStatus.Active)
+            {
+                // Another lease held by this operation may use this bucket.
+                continue;
+            }
+
+            if (acquired.Lease is not { } lease)
+            {
+                throw new IOException(acquired.Error ?? "Unable to acquire a cache entry lease.");
+            }
+
+            if (!fileSystem.File.Exists(path) && !fileSystem.Directory.Exists(path))
+            {
+                return (path, lease);
+            }
+
+            lease.Dispose();
+        }
+
+        throw new IOException($"Unable to reserve a new cache entry in '{location.Root}'.");
     }
 
     public static CacheEntryLeaseAttempt TryAcquire(

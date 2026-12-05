@@ -24,23 +24,12 @@ internal sealed class LinkOperationWorkspace : IDisposable
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
 
-        var path = LunapackTemporaryPaths.CreateLinksWorkspace(fileSystem);
         var workspace = LunapackTemporaryWorkspace.Create(
             fileSystem,
             CacheLocationKind.Links,
-            path,
             cleanupPath => GitTemporaryWorkspace.Delete(fileSystem, cleanupPath)
         );
-        try
-        {
-            fileSystem.Directory.CreateDirectory(path);
-            return new LinkOperationWorkspace(fileSystem, workspace);
-        }
-        catch
-        {
-            workspace.Dispose();
-            throw;
-        }
+        return new LinkOperationWorkspace(fileSystem, workspace);
     }
 
     public async Task<ManifestOperationResult<string>> WriteAsync(

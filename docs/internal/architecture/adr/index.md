@@ -121,6 +121,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0115](0115-target-dotnet-11.md)                                            | Build the CLI with .NET 11 and its default stable C# language version.                  |
 | [ADR-0116](0116-run-cli-test-projects-concurrently.md)                          | Superseded by ADR-0117.                                                                 |
 | [ADR-0117](0117-isolate-timing-sensitive-cli-tests.md)                          | Run timing-sensitive CLI tests after the concurrent batch in CI.                        |
+| [ADR-0118](0118-avoid-waiting-for-generated-cache-leases.md)                    | Allocate generated cache paths without waiting for a held lease.                        |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

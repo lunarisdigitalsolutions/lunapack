@@ -14,6 +14,8 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 - Canceling a lifecycle hook on Windows no longer waits for forced cleanup when
   the supervisor and caller access the cancellation file at the same time.
+- Pack cache repair and temporary workspace creation no longer stall when a
+  generated path shares a lease bucket with work already in progress.
 
 ## Version 1.10.0 - 2026-12-05
 

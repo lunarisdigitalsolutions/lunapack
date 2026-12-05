@@ -29,7 +29,6 @@ internal sealed class ExternalSourceMaterializer(
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
-        var workspacePath = LunapackTemporaryPaths.CreateOperationsWorkspace(fileSystem);
         LunapackTemporaryWorkspace? workspace = null;
         var workspaceTransferred = false;
         try
@@ -37,7 +36,6 @@ internal sealed class ExternalSourceMaterializer(
             workspace = LunapackTemporaryWorkspace.Create(
                 fileSystem,
                 CacheLocationKind.Operations,
-                workspacePath,
                 cleanupPath =>
                 {
                     _snapshotSecurity.PrepareForDelete(fileSystem, cleanupPath);
@@ -45,7 +43,7 @@ internal sealed class ExternalSourceMaterializer(
                 },
                 cancellationToken
             );
-            fileSystem.Directory.CreateDirectory(workspacePath);
+            var workspacePath = workspace.Path;
             _snapshotSecurity.ApplyDirectory(workspacePath);
             var materialized = new Dictionary<string, MaterializedRoot>(StringComparer.Ordinal);
             var roots = new List<(string PackId, ExternalContentRoot Root)>();
@@ -61,8 +59,7 @@ internal sealed class ExternalSourceMaterializer(
                 );
                 if (materializedGroup.Value is not { } groupContent)
                 {
-                    return Failure(
-                        workspacePath,
+                    return ManifestOperationResult<ExternalSourceMaterialization>.Failure(
                         materializedGroup.Error
                             ?? $"Unable to materialize source '{group.WorkspaceSourceName}'.",
                         materializedGroup.ErrorKind
@@ -87,8 +84,7 @@ internal sealed class ExternalSourceMaterializer(
                         or NotSupportedException
             )
         {
-            return Failure(
-                workspacePath,
+            return ManifestOperationResult<ExternalSourceMaterialization>.Failure(
                 $"Unable to materialize external sources: {exception.Message}"
             );
         }
@@ -485,25 +481,6 @@ internal sealed class ExternalSourceMaterializer(
                 workspace,
                 .. path.Split('/', StringSplitOptions.RemoveEmptyEntries),
             ]);
-
-    private ManifestOperationResult<ExternalSourceMaterialization> Failure(
-        string workspace,
-        string error
-    )
-    {
-        return Failure(workspace, error, ManifestOperationErrorKind.General);
-    }
-
-    private ManifestOperationResult<ExternalSourceMaterialization> Failure(
-        string workspace,
-        string error,
-        ManifestOperationErrorKind errorKind
-    )
-    {
-        _snapshotSecurity.PrepareForDelete(fileSystem, workspace);
-        GitTemporaryWorkspace.Delete(fileSystem, workspace);
-        return ManifestOperationResult<ExternalSourceMaterialization>.Failure(error, errorKind);
-    }
 
     private sealed record MaterializedRoot(string Directory);
 

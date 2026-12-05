@@ -296,6 +296,12 @@ be reclaimed without trusting a PID or persisted active marker. The bucket set
 is bounded per root and remains derived coordination state, never project
 configuration, lock evidence, or source material.
 
+Fixed cache entries wait for their bucket. New stages, quarantine entries, and
+temporary workspaces choose another generated name if their bucket is already
+held. A producer can therefore allocate these entries while holding a lease
+without waiting on its own bucket or another producer. See
+[ADR-0118](adr/0118-avoid-waiting-for-generated-cache-leases.md).
+
 On first source cache use, Luna migrates matching legacy
 `<workspace>/.lunapack/git-sources` entries to the user-profile namespace and
 removes the legacy files. New project initialization does not create or modify

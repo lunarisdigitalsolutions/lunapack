@@ -21,7 +21,6 @@ internal sealed class LunapackTemporaryWorkspace : IDisposable
     public static LunapackTemporaryWorkspace Create(
         IFileSystem fileSystem,
         CacheLocationKind kind,
-        string path,
         Action<string> cleanup,
         CancellationToken cancellationToken = default
     )
@@ -29,14 +28,19 @@ internal sealed class LunapackTemporaryWorkspace : IDisposable
         ArgumentNullException.ThrowIfNull(fileSystem);
         ArgumentNullException.ThrowIfNull(cleanup);
         var location = CacheLocationCatalog.ResolveTemporary(fileSystem, kind);
-        var lease = CacheEntryLease.Acquire(fileSystem, location, path, cancellationToken);
+        if (location.CoordinationSecurityRoot is not { } securityRoot)
+        {
+            throw new IOException("The temporary cache location has no private security root.");
+        }
+
+        var (path, lease) = CacheEntryLease.AcquireForNewEntry(
+            fileSystem,
+            location,
+            string.Empty,
+            cancellationToken
+        );
         try
         {
-            if (location.CoordinationSecurityRoot is not { } securityRoot)
-            {
-                throw new IOException("The temporary cache location has no private security root.");
-            }
-
             var error = UserSettingsPathSecurity.EnsurePrivateDirectoryTree(
                 fileSystem,
                 securityRoot,
