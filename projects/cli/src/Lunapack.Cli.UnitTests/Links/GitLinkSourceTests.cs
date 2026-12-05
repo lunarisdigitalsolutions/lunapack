@@ -19,6 +19,9 @@ public sealed class GitLinkSourceTests
     [Arguments("Windows", null, new[] { "LunaPack", "cache", "sources" })]
     [Arguments("MacOs", null, new[] { "Library", "Caches", "LunaPack", "sources" })]
     [Arguments("Linux", null, new[] { ".cache", "lunapack", "sources" })]
+    [Arguments("Linux", "relative/cache", new[] { ".cache", "lunapack", "sources" })]
+    [Arguments("Windows", "/other", new[] { "LunaPack", "cache", "sources" })]
+    [Arguments("MacOs", "/other", new[] { "Library", "Caches", "LunaPack", "sources" })]
     public async Task Resolve_WhenPlatformIsKnown_UsesUserCacheLayout(
         string platformName,
         string? xdgCacheHome,

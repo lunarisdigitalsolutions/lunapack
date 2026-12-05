@@ -19,6 +19,8 @@ Update this section before creating a release tag.
 ### Fixed
 
 - OCI discovery rejects version tags ending with a newline.
+- On Linux, a relative `XDG_CACHE_HOME` now falls back to `~/.cache` instead
+  of writing Git link cache entries relative to the working directory.
 
 - `luna discover` reads Git pack manifests in one batch and loads configured
   sources concurrently, cutting discovery across large GitHub sources from
