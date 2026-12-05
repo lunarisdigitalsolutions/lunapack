@@ -35,10 +35,13 @@ internal sealed class ManagedFileTargetRemapping
     public ProjectConfiguration.Remapping MergeInto(ProjectConfiguration.Remapping? remapping)
     {
         var directories = new Dictionary<string, string>(
-            remapping?.Directories ?? [],
+            remapping?.Directories ?? new(StringComparer.Ordinal),
             _pathComparer
         );
-        var files = new Dictionary<string, string>(remapping?.Files ?? [], _pathComparer);
+        var files = new Dictionary<string, string>(
+            remapping?.Files ?? new(StringComparer.Ordinal),
+            _pathComparer
+        );
         foreach (var (source, target) in _directories)
         {
             directories[source] = target;

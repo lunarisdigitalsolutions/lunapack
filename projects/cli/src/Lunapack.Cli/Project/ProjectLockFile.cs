@@ -5,7 +5,7 @@ namespace Lunapack.Cli.Project;
 
 internal sealed record ProjectLockFile
 {
-    public Dictionary<string, ResolvedLink> Links { get; set; } = [];
+    public Dictionary<string, ResolvedLink> Links { get; set; } = new(StringComparer.Ordinal);
 
     public List<ResolvedPack> Packs { get; set; } = [];
 
@@ -89,7 +89,8 @@ internal sealed record ProjectLockFile
 
         public string? Destination { get; set; }
 
-        public Dictionary<string, ExternalSourceLock> ExternalSources { get; set; } = [];
+        public Dictionary<string, ExternalSourceLock> ExternalSources { get; set; } =
+            new(StringComparer.Ordinal);
 
         public GitSourceProvenance? GitSource { get; set; }
 

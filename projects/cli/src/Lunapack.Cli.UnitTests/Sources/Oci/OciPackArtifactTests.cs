@@ -66,15 +66,12 @@ public sealed class OciPackArtifactTests
             3
         );
         var created = OciPackArtifact.CreateManifest(pack, configDescriptor, contentDescriptor);
-        var document = JsonDocument.Parse(created.Value.Content);
+        using var document = JsonDocument.Parse(created.Value.Content);
         var manifest = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(
             document.RootElement.GetRawText()
         )!;
-        manifest["layers"] = JsonDocument
-            .Parse(
-                $"[{document.RootElement.GetProperty("layers")[0].GetRawText()},{document.RootElement.GetProperty("layers")[0].GetRawText()}]"
-            )
-            .RootElement.Clone();
+        var layer = document.RootElement.GetProperty("layers")[0].GetRawText();
+        manifest["layers"] = JsonElement.Parse($"[{layer},{layer}]");
 
         var result = OciPackArtifact.ReadManifest(JsonSerializer.SerializeToUtf8Bytes(manifest));
 

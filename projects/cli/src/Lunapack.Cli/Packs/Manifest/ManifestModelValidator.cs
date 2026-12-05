@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Text.RegularExpressions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
@@ -1213,7 +1213,7 @@ internal static partial class ManifestModelValidator
         }
 
         var packs = lockFile.Packs ?? [];
-        var links = lockFile.Links ?? [];
+        var links = lockFile.Links ?? new(StringComparer.Ordinal);
         if (lockFile.Packs is null || lockFile.Links is null)
         {
             issues.Add("Project lock packs and links must be lists or maps.");
@@ -1878,7 +1878,7 @@ internal static partial class ManifestModelValidator
         List<string> issues
     )
     {
-        var externalSources = resolvedPack.ExternalSources ?? [];
+        var externalSources = resolvedPack.ExternalSources ?? new(StringComparer.Ordinal);
         if (resolvedPack.ExternalSources is null)
         {
             issues.Add($"Resolved pack '{resolvedPack.Id}' external sources must be a map.");

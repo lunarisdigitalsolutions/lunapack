@@ -6,7 +6,7 @@ namespace Lunapack.Cli.Project;
 
 internal sealed record ProjectConfiguration
 {
-    public Dictionary<string, Link> Links { get; set; } = [];
+    public Dictionary<string, Link> Links { get; set; } = new(StringComparer.Ordinal);
 
     public List<RequestedPack> Packs { get; set; } = [];
 
@@ -22,7 +22,7 @@ internal sealed record ProjectConfiguration
 
     public ProjectTrust Trust { get; set; } = new();
 
-    public Dictionary<string, object> Variables { get; set; } = [];
+    public Dictionary<string, object> Variables { get; set; } = new(StringComparer.Ordinal);
 
     internal record Source
     {
@@ -89,9 +89,9 @@ internal sealed record ProjectConfiguration
 
     internal sealed record Remapping
     {
-        public Dictionary<string, string> Directories { get; set; } = [];
+        public Dictionary<string, string> Directories { get; set; } = new(StringComparer.Ordinal);
 
-        public Dictionary<string, string> Files { get; set; } = [];
+        public Dictionary<string, string> Files { get; set; } = new(StringComparer.Ordinal);
     }
 
     internal sealed record ProjectTrust

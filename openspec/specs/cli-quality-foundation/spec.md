@@ -8,7 +8,7 @@ Define the repository-level quality and verification contract for the first .NET
 
 ### Requirement: Provide the CLI solution layout
 
-The repository SHALL place the first .NET 10 CLI solution and production projects beneath `projects/cli/src/`. Test projects SHALL remain separate from production projects and be runnable through the solution's standard test command.
+The repository SHALL place the .NET CLI solution and production projects beneath `projects/cli/src/`. Test projects SHALL remain separate from production projects and be runnable through the solution's standard test command.
 
 #### Scenario: Build the solution
 

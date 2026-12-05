@@ -170,5 +170,5 @@ jobs:
         timeout-minutes: 10
         uses: ./.github/actions/cli/sanity
         with:
-          published-directory: ${{ github.workspace }}/projects/cli/src/Lunapack.Cli/bin/Release/net10.0/${{ matrix.runtimeIdentifier }}/publish
+          published-directory: ${{ github.workspace }}/projects/cli/src/Lunapack.Cli/bin/Release/net11.0/${{ matrix.runtimeIdentifier }}/publish
           source-ref: ${{ github.sha }}
