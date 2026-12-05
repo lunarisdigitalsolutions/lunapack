@@ -477,10 +477,11 @@ public sealed class LifecycleHookProcessSecurityTests
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token);
             }
-            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            catch (OperationCanceledException exception) when (timeout.IsCancellationRequested)
             {
                 throw new TimeoutException(
-                    $"Process {processId} remained running after 15 seconds."
+                    $"Process {processId} remained running after 15 seconds.",
+                    exception
                 );
             }
         }
