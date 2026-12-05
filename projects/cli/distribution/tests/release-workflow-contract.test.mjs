@@ -646,9 +646,11 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
     /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'10m'/
   )
   assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category!=IsolatedProcess\]'/)
+  assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category=IsolatedProcess\]'/)
+  assert.match(testStep, /\$projectArguments = @\('--no-build'\)/)
   assert.match(
     testStep,
-    /'--no-build', '--treenode-filter', '\/\*\/\*\/\*\/\*\[Category=IsolatedProcess\]'/
+    /dotnet @testArguments --treenode-filter "\$\(\$target\.TreeNodeFilter\)"/
   )
   assert.match(testStep, /RunInfo\[@outcome="Error"\]/)
   assert.match(testStep, /No TRX report\./)

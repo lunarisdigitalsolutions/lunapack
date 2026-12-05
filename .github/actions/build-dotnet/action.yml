@@ -124,25 +124,33 @@ runs:
         $targets = @(
           $phase = 'main'
           $projectArguments = @()
+          $projectFilter = ''
           if ($projectPaths.Count -eq 0) {
             $projectPaths = @(
               $env:ISOLATED_TEST_PROJECT_PATHS -split '\r?\n' |
                 ForEach-Object { $_.Trim() } |
                 Where-Object { $_ }
             )
-            $solutionArguments = @('--solution', $env:SOLUTION_PATH)
+            $solutionFilter = ''
             if ($projectPaths.Count -gt 0) {
-              $solutionArguments += @('--treenode-filter', '/*/*/*/*[Category!=IsolatedProcess]')
+              $solutionFilter = '/*/*/*/*[Category!=IsolatedProcess]'
             }
-            [PSCustomObject]@{ Arguments = $solutionArguments; Name = 'solution'; Phase = $phase }
+            [PSCustomObject]@{
+              Arguments = @('--solution', $env:SOLUTION_PATH)
+              Name = 'solution'
+              Phase = $phase
+              TreeNodeFilter = $solutionFilter
+            }
             $phase = 'isolated'
-            $projectArguments = @('--no-build', '--treenode-filter', '/*/*/*/*[Category=IsolatedProcess]')
+            $projectArguments = @('--no-build')
+            $projectFilter = '/*/*/*/*[Category=IsolatedProcess]'
           }
           foreach ($projectPath in $projectPaths) {
             [PSCustomObject]@{
               Arguments = @('--project', $projectPath) + $projectArguments
               Name = [System.IO.Path]::GetFileNameWithoutExtension($projectPath)
               Phase = $phase
+              TreeNodeFilter = $projectFilter
             }
           }
         )
@@ -181,7 +189,12 @@ runs:
             '--timeout'
             '10m'
           )
-          dotnet @testArguments
+          if ($target.TreeNodeFilter) {
+            # Quoting the filter at the call site prevents PowerShell's native glob expansion on Unix.
+            dotnet @testArguments --treenode-filter "$($target.TreeNodeFilter)"
+          } else {
+            dotnet @testArguments
+          }
           if ($LASTEXITCODE -ne 0) {
             $failures.Add("| $($target.Name) | $($target.Phase) | $LASTEXITCODE |")
           }
