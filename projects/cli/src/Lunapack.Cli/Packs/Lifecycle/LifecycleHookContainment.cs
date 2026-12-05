@@ -105,7 +105,7 @@ internal sealed class LifecycleHookContainment : IDisposable
 
         try
         {
-            SetWindowsJobKillOnClose(jobHandle, enabled: true);
+            EnableWindowsJobKillOnClose(jobHandle);
             return jobHandle;
         }
         catch
@@ -253,11 +253,11 @@ internal sealed class LifecycleHookContainment : IDisposable
             : $"Local\\LunaPack-Lifecycle-{identifier}";
     }
 
-    private static void SetWindowsJobKillOnClose(LifecycleHookJobHandle jobHandle, bool enabled)
+    private static void EnableWindowsJobKillOnClose(LifecycleHookJobHandle jobHandle)
     {
         var limits = new LifecycleHookJobLimitInformation
         {
-            LimitFlags = enabled ? JobObjectLimitKillOnJobClose : 0,
+            LimitFlags = JobObjectLimitKillOnJobClose,
         };
         if (
             !LifecycleHookWindowsNativeMethods.SetInformationJobObject(
@@ -270,7 +270,7 @@ internal sealed class LifecycleHookContainment : IDisposable
         {
             throw new Win32Exception(
                 Marshal.GetLastWin32Error(),
-                $"Unable to {(enabled ? "enable" : "disable")} lifecycle hook Windows job kill-on-close."
+                "Unable to enable lifecycle hook Windows job kill-on-close."
             );
         }
     }
@@ -302,8 +302,6 @@ internal sealed class LifecycleHookContainment : IDisposable
         {
             await ForceTerminateWindowsJobAsync(jobHandle);
         }
-
-        SetWindowsJobKillOnClose(jobHandle, enabled: false);
     }
 
     private static bool HasWindowsJobDescendants(LifecycleHookJobHandle jobHandle) =>
@@ -376,9 +374,10 @@ internal sealed class LifecycleHookContainment : IDisposable
     {
         var processHandles = new Dictionary<int, nint>();
         var terminationRequested = false;
+        var elapsed = Stopwatch.StartNew();
         try
         {
-            while (true)
+            while (elapsed.Elapsed < _windowsJobDrainTimeout)
             {
                 uint? activeProcesses = null;
                 try
@@ -410,6 +409,10 @@ internal sealed class LifecycleHookContainment : IDisposable
 
                 await Task.Delay(WindowsDescendantSettleMilliseconds);
             }
+
+            throw new InvalidOperationException(
+                "Timed out reaping the lifecycle hook Windows job."
+            );
         }
         finally
         {
@@ -459,9 +462,10 @@ internal sealed class LifecycleHookContainment : IDisposable
                 )
             )
             {
+                var error = Marshal.GetLastWin32Error();
                 _ = LifecycleHookWindowsNativeMethods.CloseHandle(processHandle);
                 throw new Win32Exception(
-                    Marshal.GetLastWin32Error(),
+                    error,
                     $"Unable to verify lifecycle hook process {processId} membership."
                 );
             }
