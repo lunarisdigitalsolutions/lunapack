@@ -29,11 +29,13 @@ runs:
   using: composite
   steps:
     - name: Set up .NET SDK
+      if: ${{ inputs.version == '' }}
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         global-json-file: global.json
 
     - name: Restore .NET tools
+      if: ${{ inputs.version == '' }}
       shell: bash
       run: dotnet tool restore
 
@@ -56,10 +58,8 @@ runs:
         publish-project-path: projects/cli/src/Lunapack.Cli/Lunapack.Cli.csproj
         test-project-paths: ${{ inputs.test-project-paths }}
         runtime-identifier: ${{ inputs.runtime-identifier }}
-        should-publish: ${{ inputs.publish-artifacts }}
         additional-publish-arguments: --self-contained -p:PublishAot=true
         artifact-name: cli-${{ inputs.runtime-identifier }}
-        artifact-output-path: ${{ runner.temp }}/luna-cli/${{ inputs.runtime-identifier }}/publish
         artifact-retention-days: ${{ inputs.artifact-retention-days }}
 
     - name: Create Windows archive
@@ -68,7 +68,7 @@ runs:
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
-        $publishDirectory = Join-Path $env:RUNNER_TEMP 'luna-cli/${{ inputs.runtime-identifier }}/publish'
+        $publishDirectory = 'projects/cli/src/Lunapack.Cli/bin/Release/net10.0/${{ inputs.runtime-identifier }}/publish'
         $archiveDirectory = Join-Path $env:RUNNER_TEMP 'luna-cli/${{ inputs.runtime-identifier }}/archive'
         $archivePath = Join-Path $archiveDirectory "luna-cli-${{ steps.version.outputs.value }}-${{ inputs.runtime-identifier }}.zip"
 
@@ -82,7 +82,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        publish_directory="$RUNNER_TEMP/luna-cli/${{ inputs.runtime-identifier }}/publish"
+        publish_directory="projects/cli/src/Lunapack.Cli/bin/Release/net10.0/${{ inputs.runtime-identifier }}/publish"
         archive_directory="$RUNNER_TEMP/luna-cli/${{ inputs.runtime-identifier }}/archive"
         archive_path="$archive_directory/luna-cli-${{ steps.version.outputs.value }}-${{ inputs.runtime-identifier }}.tar.gz"
 
@@ -115,6 +115,7 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: cli-distribution-${{ inputs.runtime-identifier }}
+        compression-level: 0
         path: ${{ steps.archive-windows.outputs.path || steps.archive-unix.outputs.path }}
         if-no-files-found: error
         retention-days: ${{ inputs.artifact-retention-days }}
@@ -124,6 +125,7 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: cli-nuget-${{ inputs.runtime-identifier }}
+        compression-level: 0
         path: ${{ runner.temp }}/luna-cli/${{ inputs.runtime-identifier }}/nuget/*.nupkg
         if-no-files-found: error
         retention-days: ${{ inputs.artifact-retention-days }}

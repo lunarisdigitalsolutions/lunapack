@@ -1,11 +1,15 @@
 ---
-status: accepted
+status: superseded
 date: 2026-12-01
 decision-makers:
   - Lunaris Engineering
 ---
 
 # ADR-0112: Isolate CLI Pull Request Label Reruns
+
+CLI pull requests now run the complete release matrix through
+`.github/workflows/cli-verify.yml`. Platform labels no longer select or rerun
+jobs. The rationale below records the previous policy.
 
 ## Context and Problem Statement
 

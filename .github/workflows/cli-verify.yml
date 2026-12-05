@@ -1,0 +1,159 @@
+name: Verify CLI distributions
+
+on:
+  workflow_call:
+    outputs:
+      release-type:
+        value: ${{ jobs.plan.outputs.release-type }}
+      should-release:
+        value: ${{ jobs.plan.outputs.should-release }}
+      version:
+        value: ${{ jobs.plan.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan CLI release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+      release-type: ${{ steps.targets.outputs.release-type }}
+      should-release: ${{ steps.trigger.outputs.should-release }}
+      version: ${{ steps.targets.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore .NET tools
+        shell: pwsh
+        run: dotnet tool restore
+
+      - name: Test release scripts and workflows
+        run: node --test projects/cli/distribution/tests/*.test.mjs
+
+      - name: Check sanity timing gates
+        shell: pwsh
+        run: ./scripts/Test-CliSanity.ps1 -TimingBudgetSelfTest
+
+      - name: Select release trigger
+        id: trigger
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $stableTagPattern = '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'
+          $hasStableTag = $env:GITHUB_EVENT_NAME -eq 'push' -and $env:REF_TYPE -eq 'branch' -and @(
+            git tag --points-at HEAD | Where-Object { $_ -cmatch $stableTagPattern }
+          ).Count -gt 0
+          "should-release=$(!$hasStableTag)".ToLowerInvariant() >> $env:GITHUB_OUTPUT
+
+      - name: Create target matrix
+        id: targets
+        if: ${{ steps.trigger.outputs.should-release == 'true' }}
+        shell: pwsh
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          if ($env:REF_TYPE -eq 'tag') {
+            if ($env:REF_NAME -cnotmatch '^v(?<version>(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?)$') {
+              throw 'Release builds must run against a v<semantic-version> tag without build metadata.'
+            }
+
+            $buildVersion = $Matches['version']
+            $releaseType = 'stable'
+            $releaseVersion = $env:REF_NAME
+          }
+          else {
+            $buildVersion = dotnet minver . --tag-prefix v --default-pre-release-identifiers preview --verbosity error
+            if ($LASTEXITCODE -ne 0) {
+              throw 'MinVer failed to resolve a preview version.'
+            }
+            if ($buildVersion -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview\.(0|[1-9][0-9]*)$') {
+              throw "MinVer did not produce a preview version: $buildVersion"
+            }
+
+            $releaseType = 'preview'
+            $releaseVersion = $buildVersion
+          }
+
+          $selectedRuntimeIdentifiers = @(
+            'win-x64',
+            'linux-x64',
+            'linux-arm64',
+            'osx-x64',
+            'osx-arm64'
+          )
+
+          $targets = @{
+            'linux-x64' = [PSCustomObject]@{ runner = 'ubuntu-24.04'; runtimeIdentifier = 'linux-x64' }
+            'linux-arm64' = [PSCustomObject]@{ runner = 'ubuntu-24.04-arm'; runtimeIdentifier = 'linux-arm64' }
+            'osx-x64' = [PSCustomObject]@{ runner = 'macos-26-intel'; runtimeIdentifier = 'osx-x64' }
+            'osx-arm64' = [PSCustomObject]@{ runner = 'macos-26'; runtimeIdentifier = 'osx-arm64' }
+            'win-x64' = [PSCustomObject]@{ runner = 'windows-2025'; runtimeIdentifier = 'win-x64' }
+          }
+          $selectedTargets = @(
+            foreach ($runtimeIdentifier in $selectedRuntimeIdentifiers) {
+              if (-not $targets.ContainsKey($runtimeIdentifier)) {
+                throw "Unsupported runtime identifier: $runtimeIdentifier. Supported values: $($targets.Keys -join ', ')."
+              }
+
+              [PSCustomObject]@{
+                runner = $targets[$runtimeIdentifier].runner
+                runtimeIdentifier = $targets[$runtimeIdentifier].runtimeIdentifier
+                buildVersion = $buildVersion
+              }
+            }
+          )
+
+          $matrix = ConvertTo-Json -InputObject ([object[]]$selectedTargets) -Compress
+          "matrix=$matrix" >> $env:GITHUB_OUTPUT
+          "release-type=$releaseType" >> $env:GITHUB_OUTPUT
+          "version=$releaseVersion" >> $env:GITHUB_OUTPUT
+
+  build:
+    name: ${{ matrix.runtimeIdentifier }}
+    needs: plan
+    if: ${{ needs.plan.outputs.should-release == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      checks: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Build Luna CLI
+        uses: ./.github/actions/cli/build
+        with:
+          runtime-identifier: ${{ matrix.runtimeIdentifier }}
+          version: ${{ matrix.buildVersion }}
+          publish-artifacts: 'true'
+
+      - name: Run CLI sanity check
+        timeout-minutes: 10
+        uses: ./.github/actions/cli/sanity
+        with:
+          published-directory: ${{ github.workspace }}/projects/cli/src/Lunapack.Cli/bin/Release/net10.0/${{ matrix.runtimeIdentifier }}/publish
+          source-ref: ${{ github.sha }}
