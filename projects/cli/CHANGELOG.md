@@ -7,6 +7,8 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+## Version 1.10.0 - 2026-12-05
+
 ### Added
 
 - `luna discover` and `luna search` accept `--format json` and emit the
