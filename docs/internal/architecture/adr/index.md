@@ -119,6 +119,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0113](0113-explicit-aot-provider-registration.md)                          | Register narrow CLI variant providers explicitly for Native AOT.                        |
 | [ADR-0114](0114-gate-cli-sanity-operation-timings.md)                           | Gate provider-isolated Git and OCI cache-hit and network operation timings.             |
 | [ADR-0115](0115-target-dotnet-11.md)                                            | Build the CLI with .NET 11 and its default stable C# language version.                  |
+| [ADR-0116](0116-run-cli-test-projects-concurrently.md)                          | Run Unit, Integration, and Security concurrently with separate reports.                 |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

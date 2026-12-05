@@ -14,12 +14,9 @@ inputs:
     required: false
     default: 'false'
   test-project-paths:
-    description: Optional newline-separated test project paths for separate reporting.
+    description: Optional newline-separated test projects to run instead of testing the full solution.
     required: false
-    default: |
-      projects/cli/src/Lunapack.Cli.UnitTests/Lunapack.Cli.UnitTests.csproj
-      projects/cli/src/Lunapack.Cli.IntegrationTests/Lunapack.Cli.IntegrationTests.csproj
-      projects/cli/src/Lunapack.Cli.SecurityTests/Lunapack.Cli.SecurityTests.csproj
+    default: ''
   artifact-retention-days:
     description: Retention period for uploaded artifacts.
     required: false

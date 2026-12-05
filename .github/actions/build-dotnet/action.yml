@@ -22,7 +22,7 @@ inputs:
     required: false
     default: Debug
   test-project-paths:
-    description: Optional newline-separated test project paths for separate reporting.
+    description: Optional newline-separated test projects to run instead of testing the full solution.
     required: false
     default: ''
   should-run-tests:
@@ -131,9 +131,9 @@ runs:
           )
         }
 
+        $resultsDirectory = Join-Path $env:RUNNER_TEMP 'dotnet-test-results'
         $failures = [System.Collections.Generic.List[string]]::new()
         foreach ($target in $targets) {
-          $resultsDirectory = Join-Path $env:RUNNER_TEMP "dotnet-test-results/$($target.Name)"
           $testArguments = @(
             'test'
             $target.Option
@@ -141,25 +141,29 @@ runs:
             '--configuration'
             $env:TEST_BUILD_CONFIGURATION
             '--no-restore'
+            '--max-parallel-test-modules'
+            '3'
             '--results-directory'
             $resultsDirectory
+            '--results-directory-layout'
+            'per-module'
+            '--no-artifact-post-processing'
             '--diagnostic'
             '--diagnostic-output-directory'
             $resultsDirectory
             '--report-trx'
-            '--report-trx-filename'
-            "$($target.Name).trx"
             '--coverage'
             '--coverage-output'
-            "$($target.Name).cobertura.xml"
+            'coverage.cobertura.xml'
             '--coverage-output-format'
             'cobertura'
+            '--output'
+            'Detailed'
+            '--'
             '--minimum-expected-tests'
             '1'
             '--timeout'
             '10m'
-            '--output'
-            'Detailed'
           )
           dotnet @testArguments
           if ($LASTEXITCODE -ne 0) {
@@ -168,16 +172,41 @@ runs:
         }
 
         if ($failures.Count -gt 0) {
+          # A crashed host can write a TRX with a run error and no failed test cases.
+          $hostIssues = @(
+            foreach ($project in Get-ChildItem -LiteralPath $resultsDirectory -Directory -ErrorAction SilentlyContinue) {
+              $reports = @(Get-ChildItem -LiteralPath $project.FullName -Recurse -File -Filter '*.trx')
+              if ($reports.Count -eq 0) {
+                "- **$($project.Name)**: No TRX report."
+              }
+              foreach ($report in $reports) {
+                try {
+                  Select-Xml -LiteralPath $report.FullName -XPath '//trx:RunInfo[@outcome="Error"]/trx:Text' `
+                    -Namespace @{ trx = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' } |
+                    ForEach-Object { "- **$($project.Name)**: $($_.Node.InnerText)" }
+                }
+                catch {
+                  "- **$($project.Name)**: Could not read $($report.Name)."
+                }
+              }
+            }
+          )
           @(
             '## Test runs failed'
             ''
             '<details>'
-            '<summary>Failed test projects and exit codes</summary>'
+            '<summary>Test runner failures</summary>'
             ''
-            '| Test project | Exit code |'
+            '| Test target | Exit code |'
             '| --- | ---: |'
             $failures
             ''
+            if ($hostIssues.Count -gt 0) {
+              'Test host diagnostics:'
+              ''
+              $hostIssues
+              ''
+            }
             'See the test report for individual failures and the test-host artifact for runner diagnostics.'
             ''
             '</details>'
@@ -213,7 +242,7 @@ runs:
       if: ${{ inputs.should-run-tests == 'true' && steps.tests.outcome == 'success' }}
       uses: danielpalme/ReportGenerator-GitHub-Action@5f3701a41d14548c9b8e575a5c235230e515cbc0 # 5.6.0
       with:
-        reports: '${{ runner.temp }}/dotnet-test-results/**/*.cobertura.xml'
+        reports: '${{ runner.temp }}/dotnet-test-results/*/*/coverage.cobertura.xml'
         targetdir: TestReports
         reporttypes: MarkdownSummaryGithub
         tag: '${{ github.run_number }}_${{ github.run_id }}'

@@ -584,20 +584,28 @@ test('Scenario_ReleaseWorkflow_RunsAreBoundedAndSerialized', () => {
 })
 
 test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
+  const solution = readFileSync('projects/cli/src/Lunapack.slnx', 'utf8')
   for (const project of [
     'Lunapack.Cli.UnitTests',
     'Lunapack.Cli.IntegrationTests',
     'Lunapack.Cli.SecurityTests'
   ]) {
-    assert.match(buildAction, new RegExp(`${project}/${project}\\.csproj`))
+    assert.ok(solution.includes(`${project}/${project}.csproj`))
   }
 
+  assert.match(
+    buildAction,
+    /test-project-paths:\r?\n.*\r?\n.*\r?\n\s+default: ''/
+  )
   assert.doesNotMatch(buildAction, /coverage-settings-path/)
   assert.match(
     dotnetBuildAction,
     /test-build-configuration:[\s\S]*default: Debug/
   )
   assert.doesNotMatch(dotnetBuildAction, /coverage-settings-path/)
+  assert.match(dotnetBuildAction, /'--max-parallel-test-modules'\s+'3'/)
+  assert.match(dotnetBuildAction, /'--results-directory-layout'\s+'per-module'/)
+  assert.match(dotnetBuildAction, /'--no-artifact-post-processing'/)
   assert.match(dotnetBuildAction, /'--coverage'/)
   assert.match(
     dotnetBuildAction,
@@ -612,7 +620,7 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
     dotnetBuildAction,
     /danielpalme\/ReportGenerator-GitHub-Action@[0-9a-f]{40}\s/
   )
-  assert.match(dotnetBuildAction, /\*\*\/\*\.cobertura\.xml/)
+  assert.match(dotnetBuildAction, /\/\*\/\*\/coverage\.cobertura\.xml/)
   assert.match(dotnetBuildAction, /reporttypes: MarkdownSummaryGithub/)
   assert.match(dotnetBuildAction, /GITHUB_STEP_SUMMARY/)
 })
@@ -626,6 +634,12 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
     testStep,
     /foreach \(\$target in \$targets\) \{[\s\S]*\$failures\.Add/
   )
+  assert.match(
+    testStep,
+    /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'10m'/
+  )
+  assert.match(testStep, /RunInfo\[@outcome="Error"\]/)
+  assert.match(testStep, /No TRX report\./)
   assert.match(testStep, /<details>[\s\S]*GITHUB_STEP_SUMMARY[\s\S]*exit 1/)
 
   const reportStep = dotnetBuildAction.slice(

@@ -43,7 +43,8 @@ changing how tests run. Integration scenarios that use real Git share the
 `GitProcess` exclusion key, so their process trees and cache operations run one
 at a time while unrelated scenarios can run alongside them. Use unkeyed
 `[NotInParallel]` when a fixture mutates process-wide settings or needs an
-uncontended startup to test native process timeouts and cleanup.
+uncontended startup within its test project. This attribute does not prevent
+other test projects from running at the same time.
 
 Give subprocesses an isolated workspace and CLI profile. The integration
 harness closes stdin and gives each command one minute to exit and close its
@@ -80,8 +81,9 @@ testing cancellation, and await cleanup even when a readiness check fails.
 
 ### Run the suites
 
-Run every CLI test suite, one suite, or any combination from the repository
-root:
+From the repository root, run `./test.ps1` or `bash ./test.sh` to run Unit,
+Integration, and Security concurrently. Name suites to run only those suites,
+in the order listed:
 
 ```powershell
 ./test.ps1
@@ -90,12 +92,19 @@ root:
 ./test.ps1 -Suite int,security -Configuration Release
 ```
 
+```bash
+bash ./test.sh
+bash ./test.sh unit
+bash ./test.sh unit int
+bash ./test.sh int security --configuration Release
+```
+
 Restore and validate the strict build first:
 
 ```powershell
 dotnet restore projects/cli/src/Lunapack.slnx --locked-mode
 dotnet build projects/cli/src/Lunapack.slnx --configuration Release --no-restore
-dotnet test --solution projects/cli/src/Lunapack.slnx --configuration Release --no-build --no-restore
+dotnet test --solution projects/cli/src/Lunapack.slnx --configuration Release --no-build --no-restore --max-parallel-test-modules 3
 ```
 
 Collect attributable line and branch coverage from instrumentable Debug
@@ -132,15 +141,21 @@ that assert implementation details.
 
 ## Continuous integration
 
-The CLI action keeps Release validation separate from Debug instrumentation, as
-defined by [ADR-0061](../architecture/adr/0061-separate-release-builds-from-instrumented-tests.md).
-It runs all test projects even when one fails. The GitHub job summary shows
-project exit codes and collapsible failed tests from the available TRX reports.
-Download the `test-host-*` artifact for raw TRX and runner diagnostics if a test
-host exits before reporting its failures. Successful runs also include the
-combined ReportGenerator coverage report. TUnit supplies Microsoft code coverage
-and emits Cobertura reports directly; Coverlet is incompatible with TUnit's
-Microsoft.Testing.Platform runner.
+The CLI action keeps Release validation separate from Debug instrumentation
+([ADR-0061](../architecture/adr/0061-separate-release-builds-from-instrumented-tests.md)).
+Microsoft.Testing.Platform builds the Debug solution once, runs up to three
+test projects concurrently
+([ADR-0116](../architecture/adr/0116-run-cli-test-projects-concurrently.md)),
+and keeps each project's TRX and Cobertura files separate. CI applies the
+10-minute timeout and one-test minimum to each project independently.
+
+When a test fails, the other projects can still finish. The job summary shows
+the runner exit code, test host errors or missing reports, and collapsible
+failed tests from the reports that are available. Download the
+`test-host-*` artifact for raw TRX and runner diagnostics. Successful runs also
+include the combined ReportGenerator coverage report. TUnit supplies Microsoft
+code coverage and emits Cobertura reports directly; Coverlet is incompatible
+with TUnit's Microsoft.Testing.Platform runner.
 
 A public coverage badge is not published. GitHub Actions artifacts have no
 stable public metric endpoint, and LunaPack does not depend on an external
