@@ -643,7 +643,7 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
   )
   assert.match(
     testStep,
-    /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'10m'/
+    /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'15m'/
   )
   assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category!=IsolatedProcess\]'/)
   assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category=IsolatedProcess\]'/)

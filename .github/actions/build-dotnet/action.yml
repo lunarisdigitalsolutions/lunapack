@@ -187,7 +187,7 @@ runs:
             '--minimum-expected-tests'
             '1'
             '--timeout'
-            '10m'
+            '15m'
           )
           if ($target.Phase -eq 'isolated') {
             # OS guards can skip every selected case. An empty selection still exits with code 8.

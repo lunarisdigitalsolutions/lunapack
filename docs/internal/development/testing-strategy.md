@@ -153,7 +153,7 @@ test projects concurrently
 ([ADR-0117](../architecture/adr/0117-isolate-timing-sensitive-cli-tests.md)),
 then runs the `IsolatedProcess` cases from Unit and Security sequentially
 using the same build. CI keeps each phase's TRX and Cobertura files separate
-and applies a 10-minute timeout to each test host. The main batch requires
+and applies a 15-minute timeout to each test host. The main batch requires
 each host to run at least one test. An isolated batch can report only
 platform skips, but a filter that selects no tests still fails the job.
 
