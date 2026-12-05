@@ -903,8 +903,10 @@ public sealed class LinkProcessTests
                     "sources"
                 )
             : Path.Combine(
-                Environment.GetEnvironmentVariable("XDG_CACHE_HOME")
-                    ?? Path.Combine(
+                Environment.GetEnvironmentVariable("XDG_CACHE_HOME") is { } cache
+                && Path.IsPathFullyQualified(cache)
+                    ? cache
+                    : Path.Combine(
                         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                         ".cache"
                     ),

@@ -68,7 +68,7 @@ runs:
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
-        $publishDirectory = 'projects/cli/src/Lunapack.Cli/bin/Release/net10.0/${{ inputs.runtime-identifier }}/publish'
+        $publishDirectory = 'projects/cli/src/Lunapack.Cli/bin/Release/net11.0/${{ inputs.runtime-identifier }}/publish'
         $archiveDirectory = Join-Path $env:RUNNER_TEMP 'luna-cli/${{ inputs.runtime-identifier }}/archive'
         $archivePath = Join-Path $archiveDirectory "luna-cli-${{ steps.version.outputs.value }}-${{ inputs.runtime-identifier }}.zip"
 
@@ -82,7 +82,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        publish_directory="projects/cli/src/Lunapack.Cli/bin/Release/net10.0/${{ inputs.runtime-identifier }}/publish"
+        publish_directory="projects/cli/src/Lunapack.Cli/bin/Release/net11.0/${{ inputs.runtime-identifier }}/publish"
         archive_directory="$RUNNER_TEMP/luna-cli/${{ inputs.runtime-identifier }}/archive"
         archive_path="$archive_directory/luna-cli-${{ steps.version.outputs.value }}-${{ inputs.runtime-identifier }}.tar.gz"
 

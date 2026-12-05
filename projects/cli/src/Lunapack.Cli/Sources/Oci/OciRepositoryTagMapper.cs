@@ -103,7 +103,7 @@ internal static partial class OciRepositoryTagMapper
     }
 
     [GeneratedRegex(
-        @"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$",
+        @"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: 1000
     )]

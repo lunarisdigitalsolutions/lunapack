@@ -7,7 +7,7 @@ Persist project-wide managed-file directory and file remappings.
 ```text
 luna remap list [options]
 luna remap set <directory|file> <target> <new-target> [options]
-luna remap remove <directory|file> <target> [options]
+luna remap rm <directory|file> <target> [options]
 ```
 
 ## Arguments

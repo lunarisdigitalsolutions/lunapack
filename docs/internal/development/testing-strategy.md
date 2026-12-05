@@ -37,6 +37,28 @@ behavior.
 
 ## Local commands
 
+### Change review checklist
+
+- Write a failing behavioral test first. Reproduce the failure, fix its cause,
+  then rerun the focused test and all affected suites.
+- Before editing an existing assertion, identify the contract and check the
+  specification, CLI help and callers. Preserve what the test protects. Change
+  the expected behavior only when evidence shows it was wrong; record that
+  evidence in the PR. Never invert an assertion, skip or remove a test to get
+  a green run. A missing value alone cannot distinguish a successful lookup
+  from a failed operation.
+- Inspect uncovered **lines and branches** around changed behavior, especially
+  failures and preserved state. Run filesystem and process cases on the actual
+  supported hosts; distinguish simulated platform selection from native tests.
+- Check robustness and allocation costs on representative inputs. Prefer
+  stable runtime and language features when they simplify the code. Group
+  files by a responsibility readers can name, rather than a file-count quota.
+- Lead public guidance with the outcome and simplest working example; put
+  options and exceptions below. Run changed commands as written from the
+  stated starting directory. Record any prerequisite you could not exercise.
+
+### Run the suites
+
 Run every CLI test suite, one suite, or any combination from the repository
 root:
 

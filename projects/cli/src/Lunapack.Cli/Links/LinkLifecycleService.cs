@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using System.IO.Abstractions;
-using System.Security.Cryptography;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
@@ -613,7 +612,7 @@ internal sealed class LinkLifecycleService(
 
     private bool TargetMatchesDigest(string targetPath, string sha256) =>
         string.Equals(
-            Convert.ToHexString(SHA256.HashData(fileSystem.File.ReadAllBytes(targetPath))),
+            LinkTargetDigest.Compute(fileSystem, targetPath),
             sha256,
             StringComparison.OrdinalIgnoreCase
         );

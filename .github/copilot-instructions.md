@@ -2,6 +2,9 @@
 
 ## Decisions and Documentation
 
+Follow the [change review checklist](../docs/internal/development/testing-strategy.md#change-review-checklist)
+before implementation and again before opening a PR.
+
 - For every decision made while working, assess its documentation impact. Update the relevant internal documentation in `docs/internal` and developer documentation in `docs/developer` in the same change whenever the decision creates, changes, or clarifies a fact that maintainers or consumers need to know.
 - Keep implementation and public-consumption guidance separate. Do not document planned behavior as implemented.
 - Create an ADR for each accepted, durable decision that affects architecture boundaries, lifecycle behavior, trust, compatibility, governance, repository conventions, or recurring engineering workflows. Do not create ADRs for transient or strictly local implementation details.

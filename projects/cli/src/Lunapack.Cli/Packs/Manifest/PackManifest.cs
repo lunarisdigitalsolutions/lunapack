@@ -29,9 +29,9 @@ internal sealed record PackManifest
 
     public List<PackReference> Packs { get; set; } = [];
 
-    public Dictionary<string, PackParameter> Parameters { get; set; } = [];
+    public Dictionary<string, PackParameter> Parameters { get; set; } = new(StringComparer.Ordinal);
 
-    public Dictionary<string, PackSource> Sources { get; set; } = [];
+    public Dictionary<string, PackSource> Sources { get; set; } = new(StringComparer.Ordinal);
 
     public List<string> Tags { get; set; } = [];
 
@@ -144,7 +144,7 @@ internal sealed record PackManifest
 
         public required string Id { get; set; }
 
-        public Dictionary<string, object> Parameters { get; set; } = [];
+        public Dictionary<string, object> Parameters { get; set; } = new(StringComparer.Ordinal);
 
         public PackRemapping? Remap { get; set; }
 
@@ -153,8 +153,8 @@ internal sealed record PackManifest
 
     internal sealed record PackRemapping
     {
-        public Dictionary<string, string> Directories { get; set; } = [];
+        public Dictionary<string, string> Directories { get; set; } = new(StringComparer.Ordinal);
 
-        public Dictionary<string, string> Files { get; set; } = [];
+        public Dictionary<string, string> Files { get; set; } = new(StringComparer.Ordinal);
     }
 }

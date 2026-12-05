@@ -1,4 +1,4 @@
-namespace Lunapack.Cli.Sources.Oci;
+namespace Lunapack.Cli.Sources.Oci.NativeCredentials;
 
 internal interface INativeCredentialBackend
 {

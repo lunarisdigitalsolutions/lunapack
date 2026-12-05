@@ -82,9 +82,9 @@ registries do not invoke Azure Identity.
 
 ## Source cache
 
-| Variable         | Platforms | Default    | Behavior                         |
-| ---------------- | --------- | ---------- | -------------------------------- |
-| `XDG_CACHE_HOME` | Linux     | `~/.cache` | Selects base for Git link cache. |
+| Variable         | Platforms | Default    | Behavior                                                               |
+| ---------------- | --------- | ---------- | ---------------------------------------------------------------------- |
+| `XDG_CACHE_HOME` | Linux     | `~/.cache` | Absolute base for the Git link cache. Relative values use the default. |
 
 Linux Git link content is stored below
 `$XDG_CACHE_HOME/lunapack/sources/entries`, or

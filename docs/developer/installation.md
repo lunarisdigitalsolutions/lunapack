@@ -1,8 +1,7 @@
 # Install LunaPack
 
-LunaPack versions reusable project setup—such as CI, tooling, documentation,
-and team standards—in packs that can be reviewed and updated. Install the
-`luna` executable first to use those packs from a terminal or a coding agent.
+Install `luna` to preview and apply packs from a terminal or coding agent.
+After installation, run `luna --version` to verify it is on your path.
 
 ## Install the Luna CLI
 

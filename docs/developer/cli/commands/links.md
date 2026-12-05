@@ -9,7 +9,7 @@ pack manifest.
 luna links add <name> [options]
 luna links list
 luna links show <name>
-luna links remove <name>
+luna links rm <name>
 ```
 
 ## `luna links add`

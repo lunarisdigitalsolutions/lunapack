@@ -12,9 +12,9 @@ of files to software repositories. A pack can contain managed files, parameters,
 references to other packs, and opt-in lifecycle scripts. Luna records requested
 packs and resolved ownership so updates and removals remain explicit.
 
-Current code supports local and Git-backed sources, discovery, validation,
-inspection, installation, update, audit, and removal. LunaPack does not provide
-a hosted registry or sandbox pack scripts.
+Discover packs in a local directory, Git repository, or OCI registry. Preview
+an install, apply it, then audit or update the files Luna manages. LunaPack
+does not host a registry or sandbox pack scripts.
 
 Luna ships for Windows x64, Linux x64, Linux Arm64, macOS x64, and macOS Arm64
 through release archives, npm, and a .NET tool package. A Linux x64 OCI image

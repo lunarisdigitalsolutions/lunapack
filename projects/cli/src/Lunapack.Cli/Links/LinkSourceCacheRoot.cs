@@ -39,9 +39,9 @@ internal static class LinkSourceCacheRoot
                 "sources"
             ),
             _ => fileSystem.Path.Combine(
-                string.IsNullOrWhiteSpace(xdgCacheHome)
-                    ? fileSystem.Path.Combine(userProfile, ".cache")
-                    : xdgCacheHome,
+                xdgCacheHome?.StartsWith('/') == true
+                    ? xdgCacheHome
+                    : fileSystem.Path.Combine(userProfile, ".cache"),
                 "lunapack",
                 "sources"
             ),

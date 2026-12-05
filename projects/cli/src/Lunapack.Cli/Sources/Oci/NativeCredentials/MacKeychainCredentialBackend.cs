@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 
-namespace Lunapack.Cli.Sources.Oci;
+namespace Lunapack.Cli.Sources.Oci.NativeCredentials;
 
 [SupportedOSPlatform("macos")]
 internal sealed class MacKeychainCredentialBackend : INativeCredentialBackend
