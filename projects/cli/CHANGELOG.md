@@ -5,7 +5,10 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 ## Unreleased
 
-Update this section before creating a release tag.
+### Added
+
+- `luna discover --show-all` and `luna search <term> --show-all` override
+  composite-only filtering for one invocation. Drafts still require `--allow-draft`.
 
 ## Version 1.10.0 - 2026-12-05
 

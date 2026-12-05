@@ -43,6 +43,11 @@ internal sealed class SearchPacksCommandHandler(
         {
             Description = "Show only composite packs.",
         };
+        var showAllOption = new Option<bool>("--show-all")
+        {
+            Description =
+                "Show both composite and non-composite packs. Use --allow-draft to include drafts.",
+        };
         var formatOption = CliOutputFormatOption.Create();
         var command = new Command("search", "Search available packs.")
         {
@@ -50,6 +55,7 @@ internal sealed class SearchPacksCommandHandler(
             versionCountOption,
             allowDraftOption,
             onlyCompositesOption,
+            showAllOption,
             formatOption,
         };
         command.SetAction(async parseResult =>
@@ -75,7 +81,8 @@ internal sealed class SearchPacksCommandHandler(
                 parseResult.GetValue(allowDraftOption),
                 parseResult.GetValue(onlyCompositesOption),
                 format,
-                parseResult.InvocationConfiguration.Output
+                parseResult.InvocationConfiguration.Output,
+                showAll: parseResult.GetValue(showAllOption)
             );
         });
 
@@ -89,7 +96,8 @@ internal sealed class SearchPacksCommandHandler(
         bool allowDraft = false,
         bool onlyComposites = false,
         CliOutputFormat format = CliOutputFormat.Text,
-        TextWriter? output = null
+        TextWriter? output = null,
+        bool showAll = false
     )
     {
         var jsonOutput = format == CliOutputFormat.Json ? output ?? Console.Out : null;
@@ -130,7 +138,8 @@ internal sealed class SearchPacksCommandHandler(
         }
 
         var normalizedSearchTerm = searchTerm.Trim();
-        var filterComposites = onlyComposites || effectivePreferences.SearchOnlyComposites;
+        var filterComposites =
+            !showAll && (onlyComposites || effectivePreferences.SearchOnlyComposites);
         var packs = PackCatalog.Search(
             SelectSearchablePacks(catalogPacks, allowDraft, filterComposites),
             normalizedSearchTerm

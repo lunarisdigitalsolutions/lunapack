@@ -40,12 +40,18 @@ internal sealed class DiscoverPacksCommandHandler(
         {
             Description = "Show only composite packs.",
         };
+        var showAllOption = new Option<bool>("--show-all")
+        {
+            Description =
+                "Show both composite and non-composite packs. Use --allow-draft to include drafts.",
+        };
         var formatOption = CliOutputFormatOption.Create();
         var command = new Command("discover", "List available packs.")
         {
             versionCountOption,
             allowDraftOption,
             onlyCompositesOption,
+            showAllOption,
             formatOption,
         };
         command.SetAction(async parseResult =>
@@ -68,7 +74,8 @@ internal sealed class DiscoverPacksCommandHandler(
                 parseResult.GetValue(allowDraftOption),
                 parseResult.GetValue(onlyCompositesOption),
                 format,
-                parseResult.InvocationConfiguration.Output
+                parseResult.InvocationConfiguration.Output,
+                showAll: parseResult.GetValue(showAllOption)
             );
         });
 
@@ -81,7 +88,8 @@ internal sealed class DiscoverPacksCommandHandler(
         bool allowDraft = false,
         bool onlyComposites = false,
         CliOutputFormat format = CliOutputFormat.Text,
-        TextWriter? output = null
+        TextWriter? output = null,
+        bool showAll = false
     )
     {
         var jsonOutput = format == CliOutputFormat.Json ? output ?? Console.Out : null;
@@ -116,7 +124,8 @@ internal sealed class DiscoverPacksCommandHandler(
             return Fail(preferences.Error, jsonOutput);
         }
 
-        var filterComposites = onlyComposites || effectivePreferences.DiscoverOnlyComposites;
+        var filterComposites =
+            !showAll && (onlyComposites || effectivePreferences.DiscoverOnlyComposites);
         var eligiblePacks = CatalogPackFilter.ForBrowsing(catalogPacks, filterComposites);
 
         var packs = PackCatalog

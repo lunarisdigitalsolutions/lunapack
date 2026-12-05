@@ -13,7 +13,13 @@ luna discover [options]
 | `--versions`, `-v`  | Include available releases.                             |
 | `--allow-draft`     | Include directly valid draft releases from Git sources. |
 | `--only-composites` | Show only composite packs.                              |
+| `--show-all`        | Show both composite and non-composite packs.            |
 | `--format <format>` | Select `text` or `json` machine-readable output.        |
+
+Use `luna discover --show-all` or `luna search <term> --show-all` to override
+composite-only filtering for one invocation. `--show-all` takes precedence
+over `--only-composites` and the corresponding preference. Drafts still require
+`--allow-draft`, and dependency-only packs remain hidden.
 
 `--format json` writes one versioned envelope with `command: "discover"` to
 standard output. Its `result.packs` array contains `id`, `version`, `name`,
@@ -49,7 +55,7 @@ luna search <term> [options]
 ```
 
 The search term matches pack metadata and identifiers. It accepts the same
-`--versions`, `--allow-draft`, `--only-composites`, and `--format` options as
+`--versions`, `--allow-draft`, `--only-composites`, `--show-all`, and `--format` options as
 discovery. With `--format json`, `result` contains the trimmed `term`, a
 `packs` array with the discovery pack fields, and a `links` array with `name`,
 `source`, `target`, and `status` for matching configured links.

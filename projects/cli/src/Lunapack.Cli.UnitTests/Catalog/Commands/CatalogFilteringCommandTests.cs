@@ -132,6 +132,46 @@ public sealed class CatalogFilteringCommandTests
             .Contains($"set '{preferenceKey}' to false with 'luna config set' to include them.");
     }
 
+    [Test]
+    [Arguments("discover", false)]
+    [Arguments("discover", true)]
+    [Arguments("search", false)]
+    [Arguments("search", true)]
+    public async Task CatalogCommand_WhenShowAllSpecified_OverridesCompositeFilter(
+        string command,
+        bool allowDraft
+    )
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await ConfigureCatalogAsync(workspace);
+        CreatePack(workspace.Path, "draft", CreateManifest("draft-pack", "1.0.0", draft: true));
+        var setExitCode = await workspace.Application.RunAsync(
+            ["config", "set", $"{command}.only-composites", "true"],
+            workspace.Path
+        );
+        var options = new List<string> { "--show-all" };
+        if (allowDraft)
+        {
+            options.AddRange(["--only-composites", "--allow-draft"]);
+        }
+
+        var exitCode = await workspace.Application.RunAsync(
+            CreateArguments(command, options: [.. options]),
+            workspace.Path
+        );
+
+        await Assert.That(setExitCode).IsEqualTo(0);
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(ansiConsole.Output).Contains("raw-pack");
+        await Assert.That(ansiConsole.Output).Contains("composite-pack");
+        await Assert.That(ansiConsole.Output).DoesNotContain("hidden-pack");
+        await Assert.That(ansiConsole.Output).DoesNotContain("non-composite pack was hidden");
+        await Assert
+            .That(ansiConsole.Output.Contains("draft-pack", StringComparison.Ordinal))
+            .IsEqualTo(allowDraft);
+    }
+
     private static string Normalize(string output) =>
         string.Join(
             ' ',
