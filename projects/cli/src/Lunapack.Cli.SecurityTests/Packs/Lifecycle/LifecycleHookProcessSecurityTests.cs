@@ -10,6 +10,7 @@ using Spectre.Console.Testing;
 
 namespace Lunapack.Cli.SecurityTests.Packs.Lifecycle;
 
+[Category("IsolatedProcess")]
 [NotInParallel]
 public sealed class LifecycleHookProcessSecurityTests
 {

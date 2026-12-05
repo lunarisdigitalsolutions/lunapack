@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0117
 date: 2026-12-05
 decision-makers: LunaPack maintainers
 ---

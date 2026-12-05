@@ -597,6 +597,10 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
     buildAction,
     /test-project-paths:\r?\n.*\r?\n.*\r?\n\s+default: ''/
   )
+  assert.match(
+    buildAction,
+    /isolated-test-project-paths: \|\r?\n\s+projects\/cli\/src\/Lunapack\.Cli\.UnitTests\/Lunapack\.Cli\.UnitTests\.csproj\r?\n\s+projects\/cli\/src\/Lunapack\.Cli\.SecurityTests\/Lunapack\.Cli\.SecurityTests\.csproj/
+  )
   assert.doesNotMatch(buildAction, /coverage-settings-path/)
   assert.match(
     dotnetBuildAction,
@@ -620,7 +624,10 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
     dotnetBuildAction,
     /danielpalme\/ReportGenerator-GitHub-Action@[0-9a-f]{40}\s/
   )
-  assert.match(dotnetBuildAction, /\/\*\/\*\/coverage\.cobertura\.xml/)
+  assert.match(
+    dotnetBuildAction,
+    /dotnet-test-results\/\*\/\*\/\*\/coverage\.cobertura\.xml/
+  )
   assert.match(dotnetBuildAction, /reporttypes: MarkdownSummaryGithub/)
   assert.match(dotnetBuildAction, /GITHUB_STEP_SUMMARY/)
 })
@@ -637,6 +644,11 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
   assert.match(
     testStep,
     /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'10m'/
+  )
+  assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category!=IsolatedProcess\]'/)
+  assert.match(
+    testStep,
+    /'--no-build', '--treenode-filter', '\/\*\/\*\/\*\/\*\[Category=IsolatedProcess\]'/
   )
   assert.match(testStep, /RunInfo\[@outcome="Error"\]/)
   assert.match(testStep, /No TRX report\./)

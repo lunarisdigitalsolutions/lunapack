@@ -44,7 +44,11 @@ changing how tests run. Integration scenarios that use real Git share the
 at a time while unrelated scenarios can run alongside them. Use unkeyed
 `[NotInParallel]` when a fixture mutates process-wide settings or needs an
 uncontended startup within its test project. This attribute does not prevent
-other test projects from running at the same time.
+other test projects from running at the same time. Mark a case
+`[Category("IsolatedProcess")]` as well when its process timing contract
+requires isolation from the other test projects in CI. The CLI build action
+lists the projects with these cases so it can schedule them after the
+concurrent batch.
 
 Give subprocesses an isolated workspace and CLI profile. The integration
 harness closes stdin and gives each command one minute to exit and close its
@@ -83,7 +87,8 @@ testing cancellation, and await cleanup even when a readiness check fails.
 
 From the repository root, run `./test.ps1` or `bash ./test.sh` to run Unit,
 Integration, and Security concurrently. Name suites to run only those suites,
-in the order listed:
+in the order listed. To reproduce a timing failure locally without other
+suites running, select the affected suite explicitly:
 
 ```powershell
 ./test.ps1
@@ -145,13 +150,14 @@ The CLI action keeps Release validation separate from Debug instrumentation
 ([ADR-0061](../architecture/adr/0061-separate-release-builds-from-instrumented-tests.md)).
 Microsoft.Testing.Platform builds the Debug solution once, runs up to three
 test projects concurrently
-([ADR-0116](../architecture/adr/0116-run-cli-test-projects-concurrently.md)),
-and keeps each project's TRX and Cobertura files separate. CI applies the
-10-minute timeout and one-test minimum to each project independently.
+([ADR-0117](../architecture/adr/0117-isolate-timing-sensitive-cli-tests.md)),
+then runs the `IsolatedProcess` cases from Unit and Security sequentially
+using the same build. CI keeps each phase's TRX and Cobertura files separate
+and applies the 10-minute timeout and one-test minimum to each test host.
 
-When a test fails, the other projects can still finish. The job summary shows
-the runner exit code, test host errors or missing reports, and collapsible
-failed tests from the reports that are available. Download the
+When a test fails, the other projects and phases can still finish. The job
+summary shows the runner exit code, test host errors or missing reports, and
+collapsible details for failed tests from the available reports. Download the
 `test-host-*` artifact for raw TRX and runner diagnostics. Successful runs also
 include the combined ReportGenerator coverage report. TUnit supplies Microsoft
 code coverage and emits Cobertura reports directly; Coverlet is incompatible

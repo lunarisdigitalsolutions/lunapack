@@ -91,6 +91,7 @@ public sealed class LifecycleHookExecutorTests
     }
 
     [Test]
+    [Category("IsolatedProcess")]
     [NotInParallel]
     public async Task ExecuteAsync_OnWindowsWhenCanceledAfterCmdStarts_AllowsImmediateWorkspaceDeletion()
     {
@@ -159,6 +160,7 @@ public sealed class LifecycleHookExecutorTests
     }
 
     [Test]
+    [Category("IsolatedProcess")]
     [NotInParallel]
     public async Task DrainWindowsJobFromParentAsync_WhenForced_WaitsForLargeProcessTree()
     {
@@ -243,6 +245,7 @@ public sealed class LifecycleHookExecutorTests
     }
 
     [Test]
+    [Category("IsolatedProcess")]
     [NotInParallel]
     public async Task ExecuteAsync_WhenCanceledAndDetachedDescendantRetainsOutput_ReturnsPromptly()
     {

@@ -54,6 +54,9 @@ runs:
         solution-path: projects/cli/src/Lunapack.slnx
         publish-project-path: projects/cli/src/Lunapack.Cli/Lunapack.Cli.csproj
         test-project-paths: ${{ inputs.test-project-paths }}
+        isolated-test-project-paths: |
+          projects/cli/src/Lunapack.Cli.UnitTests/Lunapack.Cli.UnitTests.csproj
+          projects/cli/src/Lunapack.Cli.SecurityTests/Lunapack.Cli.SecurityTests.csproj
         runtime-identifier: ${{ inputs.runtime-identifier }}
         additional-publish-arguments: --self-contained -p:PublishAot=true
         artifact-name: cli-${{ inputs.runtime-identifier }}
