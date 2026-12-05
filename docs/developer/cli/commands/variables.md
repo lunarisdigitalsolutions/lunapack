@@ -7,7 +7,7 @@ Set project variables that satisfy matching pack parameters.
 ```text
 luna variables list [options]
 luna variables set <name> <value> [options]
-luna variables remove <name> [options]
+luna variables rm <name> [options]
 ```
 
 ## Arguments
@@ -31,5 +31,5 @@ exclude variables for one invocation.
 ```powershell
 luna variables set companyName Contoso
 luna variables list
-luna variables remove companyName
+luna variables rm companyName
 ```

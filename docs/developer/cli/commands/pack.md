@@ -6,7 +6,7 @@ Create and maintain a local `pack.yml` for pack authors.
 
 ```text
 luna pack init
-luna pack add [managed file|hook|reference] ...
+luna pack add <file|directory|glob|hook|reference|source|tag> ...
 luna pack set <author|description|homepage|id|license|name|version> <value>
 luna pack remove <selector>
 luna pack list
