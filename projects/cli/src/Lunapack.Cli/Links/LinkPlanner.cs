@@ -1,5 +1,4 @@
 ﻿using System.IO.Abstractions;
-using System.Security.Cryptography;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Packs.ManagedFiles;
@@ -157,9 +156,7 @@ internal sealed class LinkPlanner(IFileSystem fileSystem)
                 return ManifestOperationResult<List<PlannedPackUpdateAction>>.Success([]);
             }
 
-            var targetSha256 = Convert.ToHexString(
-                SHA256.HashData(fileSystem.File.ReadAllBytes(targetPath))
-            );
+            var targetSha256 = LinkTargetDigest.Compute(fileSystem, targetPath);
             var previousFile = new ManagedRootFile(
                 lockedFile.SourcePath,
                 lockedFile.DeclaredTargetPath,
@@ -209,7 +206,7 @@ internal sealed class LinkPlanner(IFileSystem fileSystem)
         }
 
         return string.Equals(
-            Convert.ToHexString(SHA256.HashData(fileSystem.File.ReadAllBytes(targetPath))),
+            LinkTargetDigest.Compute(fileSystem, targetPath),
             file.Sha256,
             StringComparison.OrdinalIgnoreCase
         )

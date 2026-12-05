@@ -1,5 +1,4 @@
 using System.IO.Abstractions;
-using System.Security.Cryptography;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Project;
 
@@ -94,7 +93,7 @@ internal sealed class LinkInspectionService(
             var targetPath = fileSystem.Path.GetFullPath(file.TargetPath, projectDirectory);
             return !fileSystem.File.Exists(targetPath)
                 || !string.Equals(
-                    Convert.ToHexString(SHA256.HashData(fileSystem.File.ReadAllBytes(targetPath))),
+                    LinkTargetDigest.Compute(fileSystem, targetPath),
                     file.Sha256,
                     StringComparison.OrdinalIgnoreCase
                 );
