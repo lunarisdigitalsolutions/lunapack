@@ -1,6 +1,7 @@
 using System.IO.Abstractions.TestingHelpers;
 using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache;
 using Lunapack.Cli.Links;
 using Lunapack.Cli.Project;
@@ -317,6 +318,34 @@ public sealed class GitLinkSourceTests
         await Assert.That(cache.TryReadBlob(identity, Commit, blobId)).IsNull();
         await Assert.That(fileSystem.File.Exists(path)).IsFalse();
         await Assert.That(cache.TryReadBlob(identity, Commit, blobId)).IsNull();
+    }
+
+    [Test]
+    [Arguments(1, 100000)]
+    [Arguments(3, 10)]
+    public async Task SaveMetadata_WhenLimitExceeded_PreservesExistingTree(int files, int bytes)
+    {
+        var cache = new GitLinkCache(new MockFileSystem(), "/cache/sources");
+        var identity = ConfiguredSourceIdentity.Create(CreateSource());
+        var original = new GitLinkCacheMetadata { ResolvedCommit = Commit, Source = identity };
+        var saved = cache.SaveMetadata(original);
+        await Assert.That(saved.IsSuccess).IsTrue();
+        var candidate = original with
+        {
+            Tree =
+            [
+                new GitLinkCacheEntry { BlobId = AgentBlobId, Path = "a" },
+                new GitLinkCacheEntry { BlobId = AgentBlobId, Path = "b" },
+            ],
+        };
+        var limits = ResourceLimits.Default with { FilesPerGraph = files, LockFileBytes = bytes };
+
+        var result = cache.SaveMetadata(candidate, limits);
+
+        await Assert
+            .That(result.ErrorKind)
+            .IsEqualTo(ManifestOperationErrorKind.ResourceLimitExceeded);
+        await Assert.That(cache.LoadMetadata(identity, Commit)?.Tree.Count).IsEqualTo(0);
     }
 
     [Test]
