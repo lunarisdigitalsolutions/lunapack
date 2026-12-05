@@ -498,12 +498,9 @@ public static class LocalOciRegistryTlsValidator
     }
 }
 
+# Only enter the cleanup scope once this invocation owns a new directory.
+New-Item -ItemType Directory -Path $fixturePath -ErrorAction Stop | Out-Null
 try {
-    if (Test-Path -LiteralPath $fixturePath) {
-        throw "OCI registry fixture directory already exists: $fixturePath"
-    }
-
-    New-Item -ItemType Directory -Force -Path $fixturePath | Out-Null
     if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
         [System.Runtime.InteropServices.OSPlatform]::Windows
     )) {

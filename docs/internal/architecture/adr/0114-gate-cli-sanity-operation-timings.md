@@ -65,9 +65,10 @@ The sanity action exposes `git-cached-operation-budget-seconds`,
 `git-network-operation-budget-seconds`, `oci-cached-operation-budget-seconds`,
 and `oci-network-operation-budget-seconds`; their conservative defaults are 15,
 90, 30, and 120 seconds. Legacy common cached/network overrides remain supported.
-A budget of `0` disables only that gate. Native runners require PowerShell 7 and
-download the matching Zot `v2.1.23` binary after SHA-256 verification; Go, Docker,
-and host trust-store changes are not required. The action writes separate Git and OCI tables and totals to the job
+A budget of `0` disables only that gate. Native runners use PowerShell 7 to
+download the matching Zot `v2.1.23` binary and verify its SHA-256 digest before
+execution. Go, Docker, and host trust-store changes are not required. The action
+writes separate Git and OCI tables and totals to the job
 summary. The script collects failures and emits the complete report before
 asserting them, with each failure naming provider, command, cache state,
 observed time, and budget.

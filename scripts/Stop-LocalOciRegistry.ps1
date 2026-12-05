@@ -63,10 +63,16 @@ if ($state.FixtureMarker -ne 'lunapack-local-oci-registry-v1') {
     throw "OCI registry fixture state marker is invalid: $statePath"
 }
 $fixturePath = [System.IO.Path]::GetFullPath([string]$state.FixtureDirectory)
+$pathComparison = if ($IsWindows) {
+    [System.StringComparison]::OrdinalIgnoreCase
+}
+else {
+    [System.StringComparison]::Ordinal
+}
 if (-not [string]::Equals(
     $fixturePath,
     $stateRoot,
-    [System.StringComparison]::OrdinalIgnoreCase
+    $pathComparison
 )) {
     throw 'OCI registry fixture state points outside the requested state directory.'
 }
@@ -75,7 +81,7 @@ $fixturePrefix = $fixturePath.TrimEnd(
     [System.IO.Path]::DirectorySeparatorChar,
     [System.IO.Path]::AltDirectorySeparatorChar
 ) + [System.IO.Path]::DirectorySeparatorChar
-if (-not $binaryPath.StartsWith($fixturePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+if (-not $binaryPath.StartsWith($fixturePrefix, $pathComparison)) {
     throw 'OCI registry fixture binary path is outside the fixture directory.'
 }
 

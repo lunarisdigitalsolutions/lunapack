@@ -103,9 +103,10 @@ budget, and outcome. The action inputs
 The four limits are independent; a zero limit disables only that gate. Legacy
 common cached/network inputs remain available for callers that intentionally
 override both providers. The full report is emitted before any timing assertion
-fails. Native runners require PowerShell 7 and download the matching Zot `v2.1.23`
-binary after SHA-256 verification; Go, Docker, globally installed certificates,
-and external OCI tooling are not required. Any native sanity failure fails the aggregate build job and blocks
+fails. Native runners use PowerShell 7 to download the matching Zot `v2.1.23`
+binary and verify its SHA-256 digest before execution. Go, Docker, globally
+installed certificates, and external OCI tooling are not required. Any native
+sanity failure fails the aggregate build job and blocks
 release, and the registry fixture is stopped and removed on every exit path.
 The release action rejects a missing, duplicate, or unexpected archive before
 dispatch. The NuGet publisher performs the equivalent RID package validation
