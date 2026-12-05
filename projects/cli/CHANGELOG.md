@@ -10,6 +10,11 @@ pack-package, documentation, CI, build, test, and release-process changes.
 - `luna discover --show-all` and `luna search <term> --show-all` override
   composite-only filtering for one invocation. Drafts still require `--allow-draft`.
 
+### Fixed
+
+- Canceling a lifecycle hook on Windows no longer waits for forced cleanup when
+  the supervisor and caller access the cancellation file at the same time.
+
 ## Version 1.10.0 - 2026-12-05
 
 ### Added
