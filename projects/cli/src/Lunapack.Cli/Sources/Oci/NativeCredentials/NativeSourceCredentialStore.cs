@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
 
-namespace Lunapack.Cli.Sources.Oci;
+namespace Lunapack.Cli.Sources.Oci.NativeCredentials;
 
 internal sealed class NativeSourceCredentialStore(
     INativeCredentialBackend? credentialBackend = null

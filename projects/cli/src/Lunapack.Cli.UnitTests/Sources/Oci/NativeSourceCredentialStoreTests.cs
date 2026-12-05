@@ -1,4 +1,5 @@
 using Lunapack.Cli.Sources.Oci;
+using Lunapack.Cli.Sources.Oci.NativeCredentials;
 
 namespace Lunapack.Cli.UnitTests.Sources.Oci;
 
