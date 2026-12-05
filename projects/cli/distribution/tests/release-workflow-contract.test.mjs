@@ -8,15 +8,18 @@ import {
 } from '../extract-release-notes.mjs'
 
 const workflow = readFileSync('.github/workflows/cli.yml', 'utf8')
+const verifyWorkflow = readFileSync('.github/workflows/cli-verify.yml', 'utf8')
+const prWorkflow = readFileSync('.github/workflows/cli-pr.yml', 'utf8')
+const sanityAction = readFileSync(
+  '.github/actions/cli/sanity/action.yml',
+  'utf8'
+)
 const websiteWorkflow = readFileSync('.github/workflows/website.yml', 'utf8')
-const planJob = workflow.slice(
-  workflow.indexOf('  plan:'),
-  workflow.indexOf('  build:')
+const planJob = verifyWorkflow.slice(
+  verifyWorkflow.indexOf('  plan:'),
+  verifyWorkflow.indexOf('  build:')
 )
-const buildJob = workflow.slice(
-  workflow.indexOf('  build:'),
-  workflow.indexOf('  release:')
-)
+const buildJob = verifyWorkflow.slice(verifyWorkflow.indexOf('  build:'))
 const releaseJob = workflow.slice(workflow.indexOf('  release:'))
 const sanityScript = readFileSync('scripts/Test-CliSanity.ps1', 'utf8')
 const buildAction = readFileSync('.github/actions/cli/build/action.yml', 'utf8')
@@ -95,7 +98,7 @@ test('Scenario_ReleaseWorkflow_Targets_AllSupportedRidsAreConfigured', () => {
     'osx-arm64'
   ]) {
     assert.match(
-      workflow,
+      planJob,
       new RegExp(`'${runtimeIdentifier}' = \\[PSCustomObject\\]@\\{ runner =`)
     )
   }
@@ -350,8 +353,8 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
   assert.match(planJob, /version: \$\{\{ steps\.targets\.outputs\.version \}\}/)
   assert.match(buildJob, /needs: plan/)
   assert.match(buildJob, /publish-artifacts: 'true'/)
-  assert.match(releaseJob, /needs: \[plan, build\]/)
-  assert.match(releaseJob, /needs\.build\.result == 'success'/)
+  assert.match(releaseJob, /needs: verify/)
+  assert.doesNotMatch(releaseJob, /always\(\)/)
   assert.match(releaseJob, /environment: Release/)
   assert.match(workflow, /cancel-in-progress: false/)
   assert.match(
@@ -366,7 +369,7 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
     buildJob,
     /if: \$\{\{ needs\.plan\.outputs\.should-release == 'true' \}\}/
   )
-  assert.match(releaseJob, /needs\.plan\.outputs\.should-release == 'true'/)
+  assert.match(releaseJob, /needs\.verify\.outputs\.should-release == 'true'/)
   assert.match(planJob, /-preview\\\.\(0\|\[1-9\]\[0-9\]\*\)/)
   assert.match(
     releaseNuGetAction,
@@ -386,9 +389,12 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
   )
   assert.match(
     releaseJob,
-    /release-type: \$\{\{ needs\.plan\.outputs\.release-type \}\}/
+    /release-type: \$\{\{ needs\.verify\.outputs\.release-type \}\}/
   )
-  assert.match(releaseJob, /version: \$\{\{ needs\.plan\.outputs\.version \}\}/)
+  assert.match(
+    releaseJob,
+    /version: \$\{\{ needs\.verify\.outputs\.version \}\}/
+  )
   assert.match(releaseJob, /nuget-user: \$\{\{ secrets\.NUGET_USER \}\}/)
   assert.match(releaseNuGetAction, /uses: NuGet\/login@[0-9a-f]{40}/)
   assert.match(releaseNuGetAction, /user: \$\{\{ inputs\.nuget-user \}\}/)
@@ -436,7 +442,7 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
     'osx-arm64'
   ]) {
     assert.match(
-      workflow,
+      planJob,
       new RegExp(`'${runtimeIdentifier}' = \\[PSCustomObject\\]@\\{ runner =`)
     )
   }
@@ -447,35 +453,51 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
   )
 })
 
-test('Scenario_ReleaseWorkflow_SanityChecksX64PackLifecycleWithoutScripts', () => {
+test('PR and release exercise the same native lifecycle on every target', () => {
   const buildStepIndex = buildJob.indexOf('- name: Build Luna CLI')
   const sanityStepIndex = buildJob.indexOf('- name: Run CLI sanity check')
 
   assert.ok(buildStepIndex >= 0)
   assert.ok(sanityStepIndex > buildStepIndex)
   assert.doesNotMatch(workflow, /  sanity-check:/)
-  assert.match(
-    buildJob,
-    /if: \$\{\{ endsWith\(matrix\.runtimeIdentifier, '-x64'\) \}\}/
+  for (const caller of [prWorkflow, workflow]) {
+    assert.match(caller, /uses: \.\/\.github\/workflows\/cli-verify\.yml/)
+  }
+  assert.ok(
+    prWorkflow.includes(
+      "linux: ${{ github.event.action != 'labeled' || (contains(github.event.pull_request.labels.*.name, 'ci-macos') && contains(github.event.pull_request.labels.*.name, 'ci-windows')) }}"
+    )
   )
-  assert.match(buildJob, /SOURCE_REF: \$\{\{ github\.sha \}\}/)
-  assert.match(buildJob, /HOME: \$\{\{ runner\.temp \}\}\/luna-sanity-home/)
-  assert.match(
-    buildJob,
-    /LUNA: \$\{\{ runner\.temp \}\}\/luna-cli\/\$\{\{ matrix\.runtimeIdentifier \}\}\/publish\//
-  )
-  assert.match(buildJob, /startsWith\(matrix\.runtimeIdentifier, 'win-'\)/)
+  for (const [platform, label] of [
+    ['macos', 'ci-macos'],
+    ['windows', 'ci-windows']
+  ]) {
+    assert.ok(
+      prWorkflow.includes(
+        `${platform}: \${{ contains(github.event.pull_request.labels.*.name, '${label}') }}`
+      )
+    )
+  }
+  assert.match(prWorkflow, /needs.verify.outputs.full-matrix == 'true'/)
+  assert.match(prWorkflow, /dry-run: 'true'/)
+  const sanityStep = buildJob.slice(sanityStepIndex)
+  assert.doesNotMatch(sanityStep, /\bif:/)
+  assert.match(sanityStep, /uses: \.\/\.github\/actions\/cli\/sanity/)
+  assert.match(sanityStep, /source-ref: \$\{\{ github\.sha \}\}/)
+  assert.match(sanityAction, /HOME: \$\{\{ runner\.temp \}\}\/luna-sanity-home/)
+  assert.match(sanityAction, /Join-Path \$env:PUBLISHED_DIRECTORY 'luna\.exe'/)
+  assert.match(sanityAction, /Join-Path \$env:PUBLISHED_DIRECTORY 'luna'/)
   assert.doesNotMatch(buildJob, /Download CLI|Check out sanity script/)
-  assert.match(buildJob, /pwsh -NoLogo -NoProfile -NonInteractive/)
+  assert.match(sanityAction, /pwsh -NoLogo -NoProfile -NonInteractive/)
   assert.doesNotMatch(buildAction, /Test-CliSanity/)
-  assert.match(releaseJob, /needs: \[plan, build\]/)
+  assert.match(releaseJob, /needs: verify/)
   assert.doesNotMatch(releaseJob, /sanity-check|needs\.sanity-check/)
 
   for (const command of [
     "@('init')",
     "@('sources', 'list')",
-    "@('discover')",
-    "@('search', 'luna')",
+    "@('discover', '--allow-draft', '--versions', '10', '--format', 'json')",
+    "@('search', 'luna', '--allow-draft', '--versions', '10', '--format', 'json')",
     "@('validate', 'lunapack-testing@1.0.0')",
     "@('inspect', 'lunapack-testing@1.0.0')",
     "@('outdated')",
@@ -487,7 +509,7 @@ test('Scenario_ReleaseWorkflow_SanityChecksX64PackLifecycleWithoutScripts', () =
 
   assert.match(sanityScript, /RedirectStandardInput = \$true/)
   assert.match(sanityScript, /StandardInput\.Close\(\)/)
-  assert.match(sanityScript, /Get-Command .* \| Select-Object -First 1/)
+  assert.match(sanityScript, /Get-Command .* \|\s+Select-Object -First 1/)
   for (const parameter of [
     'projectName=Sanity Check',
     'includeOptional=true',
@@ -504,8 +526,8 @@ test('Scenario_ReleaseWorkflow_SanityChecksX64PackLifecycleWithoutScripts', () =
 })
 
 test('Scenario_ReleaseWorkflow_AcceptsOnlyOciSafeSemanticVersions', () => {
-  assert.match(workflow, /-cnotmatch/)
-  const workflowPattern = workflow.match(/-cnotmatch '([^']+)'/)[1]
+  assert.match(planJob, /-cnotmatch/)
+  const workflowPattern = planJob.match(/-cnotmatch '([^']+)'/)[1]
   const releasePattern = releasePrepareAction.match(
     /\[\[ ! "\$TAG" =~ (\^v[^\n]+) \]\]/
   )[1]
@@ -541,7 +563,7 @@ test('Scenario_ReleaseWorkflow_AcceptsOnlyOciSafeSemanticVersions', () => {
     }
   }
 
-  assert.match(workflow, /without build metadata/)
+  assert.match(planJob, /without build metadata/)
   assert.match(releasePrepareAction, /without build metadata/)
 })
 
@@ -551,7 +573,9 @@ test('Scenario_ReleaseWorkflow_RunsAreBoundedAndSerialized', () => {
     /concurrency:\s+group: cli-release-\$\{\{ github\.ref \}\}/
   )
   assert.match(workflow, /cancel-in-progress: false/)
-  assert.equal([...workflow.matchAll(/timeout-minutes:/g)].length, 3)
+  for (const job of [planJob, buildJob, releaseJob]) {
+    assert.match(job, /timeout-minutes: \d+/)
+  }
   assert.match(buildAction, /default: '3'/)
   assert.match(
     buildAction,
@@ -586,7 +610,7 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
   assert.match(dotnetBuildAction, /reporter: dotnet-trx/)
   assert.match(
     dotnetBuildAction,
-    /danielpalme\/ReportGenerator-GitHub-Action@[0-9a-f]{40} # 5\.5\.11/
+    /danielpalme\/ReportGenerator-GitHub-Action@[0-9a-f]{40}\s/
   )
   assert.match(dotnetBuildAction, /\*\*\/\*\.cobertura\.xml/)
   assert.match(dotnetBuildAction, /reporttypes: MarkdownSummaryGithub/)
@@ -595,7 +619,9 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
 
 test('Scenario_ReleaseAction_ThirdPartyActionsUseCommitPins', () => {
   const externalActions = releaseActions.flatMap((action) => [
-    ...action.matchAll(/^\s*uses: ([^./][^@]+)@([^\s]+)$/gm)
+    ...action.matchAll(
+      /^[ \t]*uses: ([^./\s][^\s@]+)@(\S+)(?:[ \t]+#.*)?\r?$/gm
+    )
   ])
   assert.ok(externalActions.length > 0)
   for (const [, action, reference] of externalActions) {

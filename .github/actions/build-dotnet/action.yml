@@ -151,6 +151,10 @@ runs:
             'cobertura'
             '--minimum-expected-tests'
             '1'
+            '--timeout'
+            '10m'
+            '--output'
+            'Detailed'
           )
           dotnet @testArguments
           if ($LASTEXITCODE -ne 0) {

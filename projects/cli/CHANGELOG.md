@@ -35,6 +35,11 @@ Update this section before creating a release tag.
   Cache hits restore isolated copies and rerun normal pack, policy, script, and
   provenance validation; corrupt entries are rebuilt instead of becoming stale
   fallback.
+- Canceled lifecycle hooks on Windows now finish terminating and reaping their
+  descendant processes before returning, so project workspaces can be cleaned
+  immediately without leaving file handles or working directories in use.
+- Git pack installs on Windows can write packfiles with paths longer than 260
+  characters without requiring a global Git configuration change.
 
 ## Version 1.9.0 - 2026-12-03
 

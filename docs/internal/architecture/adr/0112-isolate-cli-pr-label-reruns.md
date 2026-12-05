@@ -37,9 +37,10 @@ retain label-based selection."
 
 On `opened`, `reopened`, `ready_for_review`, and `synchronize`, Linux runs. macOS
 and Windows also run only when their existing `ci-macos` or `ci-windows` label is
-present. On a `labeled` event, Linux does not run; macOS runs only when the
-newly added label is exactly `ci-macos`, and Windows runs only when the newly
-added label is exactly `ci-windows`. The workflow does not trigger for
+present. Adding the first platform label runs only that platform. Adding the
+second requests a full release rehearsal: all five builds run together so the
+preview packaging check can consume a complete archive set from the same commit
+and workflow run. Releases always use all five targets. The workflow does not trigger for
 `unlabeled`. Consequently, adding `ready-to-merge` produces no CLI matrix job.
 
 ### Consequences

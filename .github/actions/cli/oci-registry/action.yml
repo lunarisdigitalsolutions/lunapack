@@ -1,8 +1,8 @@
 name: Start local OCI registry fixture
 description: >-
-  Build the pinned official distribution/cmd/registry with the installed Go toolchain,
-  start a loopback-only HTTPS registry, and return process-scoped test CA state. Docker
-  is not required and the fixture CA is never installed in a host trust store.
+  Download and verify the pinned official Zot registry binary for the native runner,
+  start a loopback-only HTTPS registry, and return process-scoped test CA state. Go,
+  Docker, and host trust-store changes are not required.
 
 inputs:
   fixture-directory:

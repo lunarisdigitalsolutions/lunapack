@@ -21,6 +21,7 @@ internal sealed class LifecycleHookExecutor(
     private const int MaximumOutputCharacters = 64 * 1024;
     private const int AbortTimeoutSeconds = 5;
     private static readonly TimeSpan _abortTimeout = TimeSpan.FromSeconds(AbortTimeoutSeconds);
+    private static readonly TimeSpan _forcedAbortTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan _outputDrainTimeout = TimeSpan.FromSeconds(5);
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
@@ -116,6 +117,9 @@ internal sealed class LifecycleHookExecutor(
     )
     {
         WarnAboutUnallowedEnvironmentVariables(invocation, policy);
+        using var windowsJobHandle = LifecycleHookContainment.CreateWindowsJobForSupervisor(
+            controlPath
+        );
         using var process = new Process
         {
             StartInfo = CreateSupervisorStartInfo(
@@ -149,6 +153,7 @@ internal sealed class LifecycleHookExecutor(
             policy.TimeoutSeconds,
             resultPath,
             controlPath,
+            windowsJobHandle,
             cancellationToken
         );
         if (interrupted is not null)
@@ -187,6 +192,7 @@ internal sealed class LifecycleHookExecutor(
         int timeoutSeconds,
         string resultPath,
         string controlPath,
+        LifecycleHookJobHandle? windowsJobHandle,
         CancellationToken cancellationToken
     )
     {
@@ -198,6 +204,22 @@ internal sealed class LifecycleHookExecutor(
                     standardError
                 )
                 .WaitAsync(TimeSpan.FromSeconds(timeoutSeconds), cancellationToken);
+            if (windowsJobHandle is not null)
+            {
+                try
+                {
+                    await LifecycleHookContainment.DrainWindowsJobFromParentAsync(windowsJobHandle);
+                }
+                catch (Exception exception)
+                    when (exception is Win32Exception or InvalidOperationException)
+                {
+                    return LifecycleHookExecutionResult.Failure(
+                        $"Unable to drain lifecycle hook process tree: {exception.Message}",
+                        process.HasExited ? process.ExitCode : null
+                    );
+                }
+            }
+
             return null;
         }
         catch (TimeoutException)
@@ -211,6 +233,7 @@ internal sealed class LifecycleHookExecutor(
                 timeoutSeconds,
                 resultPath,
                 controlPath,
+                windowsJobHandle,
                 cancellationToken
             );
         }
@@ -225,6 +248,7 @@ internal sealed class LifecycleHookExecutor(
                 timeoutSeconds,
                 resultPath,
                 controlPath,
+                windowsJobHandle,
                 cancellationToken
             );
         }
@@ -239,11 +263,12 @@ internal sealed class LifecycleHookExecutor(
         int timeoutSeconds,
         string resultPath,
         string controlPath,
+        LifecycleHookJobHandle? windowsJobHandle,
         CancellationToken cancellationToken
     )
     {
         await RequestAbortAsync(controlPath);
-        var cleanupError = await StopAsync(process);
+        var cleanupError = await StopAsync(process, windowsJobHandle);
         outputReadCancellation.Cancel();
         CloseRedirectedOutput(process);
         if (cleanupError is not null)
@@ -648,8 +673,16 @@ internal sealed class LifecycleHookExecutor(
             _ => throw new ArgumentOutOfRangeException(nameof(scope)),
         };
 
-    private static async Task<string?> StopAsync(Process process)
+    private static async Task<string?> StopAsync(
+        Process process,
+        LifecycleHookJobHandle? windowsJobHandle
+    )
     {
+        if (windowsJobHandle is not null)
+        {
+            return await StopWindowsAsync(process, windowsJobHandle);
+        }
+
         try
         {
             await process.WaitForExitAsync().WaitAsync(_abortTimeout);
@@ -679,6 +712,63 @@ internal sealed class LifecycleHookExecutor(
         catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
         {
             return $"Unable to reap lifecycle hook process tree: {exception.Message}";
+        }
+    }
+
+    private static async Task<string?> StopWindowsAsync(
+        Process process,
+        LifecycleHookJobHandle windowsJobHandle
+    )
+    {
+        var forceSupervisorTermination = false;
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(_abortTimeout);
+        }
+        catch (TimeoutException)
+        {
+            forceSupervisorTermination = true;
+        }
+        catch (InvalidOperationException) when (process.HasExited) { }
+
+        if (forceSupervisorTermination && !process.HasExited)
+        {
+            try
+            {
+                process.Kill();
+            }
+            catch (InvalidOperationException) when (process.HasExited) { }
+            catch (InvalidOperationException)
+            {
+                // The Job drain below is the authoritative termination fallback.
+            }
+            catch (Win32Exception)
+            {
+                // The Job drain below is the authoritative termination fallback.
+            }
+        }
+
+        try
+        {
+            await LifecycleHookContainment.DrainWindowsJobFromParentAsync(
+                windowsJobHandle,
+                forceTermination: forceSupervisorTermination
+            );
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+        {
+            return $"Unable to drain lifecycle hook Windows job: {exception.Message}";
+        }
+
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(_forcedAbortTimeout);
+            return null;
+        }
+        catch (Exception exception)
+            when (exception is TimeoutException or InvalidOperationException or Win32Exception)
+        {
+            return $"Unable to reap lifecycle hook supervisor: {exception.Message}";
         }
     }
 

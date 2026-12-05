@@ -37,7 +37,7 @@ internal static class LifecycleHookSupervisor
 
         try
         {
-            containment = LifecycleHookContainment.Create(fileSystem);
+            containment = LifecycleHookContainment.Create(fileSystem, controlPath);
             return await ExecuteHookAsync(
                 fileSystem,
                 containment,
@@ -133,6 +133,7 @@ internal static class LifecycleHookSupervisor
         }
 
         await StopTrackingAsync(trackingCancellation, trackingTask);
+        containment.Complete();
         return exitCode;
     }
 

@@ -10,7 +10,16 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$distributionModule = 'github.com/distribution/distribution/v3/cmd/registry@v3.0.0'
+$zotVersion = 'v2.1.23'
+$zotBaseUrl = "https://github.com/project-zot/zot/releases/download/$zotVersion"
+$zotChecksums = @{
+    'zot-darwin-amd64-minimal'     = 'df64d223eb042e8bf352f77e3e49e48e8106c3f70f9d78b0d17331ee09bb1920'
+    'zot-darwin-arm64-minimal'     = 'e352d2a6f3a9cf35bbc473f9fd3ded9431d09eb0367a1d1cedef221080d5e3c2'
+    'zot-linux-amd64-minimal'      = '8a6e77686bc0e7751766c49828cff6c66b115c854d350c9d936b855463f6c973'
+    'zot-linux-arm64-minimal'      = '931d687899cc4b1fcad4c026d2792df6132e6de1b2f329aa730dccee14ec0395'
+    'zot-windows-amd64-minimal.exe' = 'd8b29c9cd9d68f46a338a2ae0533991415148587703ec3bd0f909c22604f7bed'
+    'zot-windows-arm64-minimal.exe' = '0bcbf5e7641ae250a0adac93cc1da002e87e219890ea6fbb4ea9d838b1c56296'
+}
 $fixturePath = [System.IO.Path]::GetFullPath($FixtureDirectory)
 $statePath = Join-Path $fixturePath 'fixture-state.json'
 $started = $false
@@ -31,44 +40,90 @@ function Restore-EnvironmentValue {
     }
 }
 
-function Install-DistributionRegistry {
+function Get-ZotAssetName {
+    $platform = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+        [System.Runtime.InteropServices.OSPlatform]::Windows
+    )) {
+        'windows'
+    }
+    elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+        [System.Runtime.InteropServices.OSPlatform]::Linux
+    )) {
+        'linux'
+    }
+    elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+        [System.Runtime.InteropServices.OSPlatform]::OSX
+    )) {
+        'darwin'
+    }
+    else {
+        throw "Unsupported operating system for the pinned Zot registry fixture: $([System.Environment]::OSVersion)."
+    }
+
+    $architecture = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture) {
+        ([System.Runtime.InteropServices.Architecture]::X64) { 'amd64' }
+        ([System.Runtime.InteropServices.Architecture]::Arm64) { 'arm64' }
+        default {
+            throw "Unsupported architecture for the pinned Zot registry fixture: $([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)."
+        }
+    }
+
+    $extension = if ($platform -eq 'windows') { '.exe' } else { '' }
+    return "zot-$platform-$architecture-minimal$extension"
+}
+
+function Install-ZotRegistry {
     param(
         [Parameter(Mandatory)]
         [string]$FixturePath
     )
 
-    $goCommand = Get-Command 'go' -CommandType Application -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if ($null -eq $goCommand) {
-        throw 'Go is required to build the pinned local OCI registry fixture.'
+    $assetName = Get-ZotAssetName
+    $expectedChecksum = $zotChecksums[$assetName]
+    if ([string]::IsNullOrWhiteSpace($expectedChecksum)) {
+        throw "No checksum is pinned for Zot registry asset '$assetName'."
     }
 
     $binaryDirectory = Join-Path $FixturePath 'bin'
     New-Item -ItemType Directory -Force -Path $binaryDirectory | Out-Null
-    $previousGoBin = $env:GOBIN
-    $previousGoWork = $env:GOWORK
+    $binaryPath = Join-Path $binaryDirectory $assetName
+    $downloadPath = "$binaryPath.download"
+    $previousProgressPreference = $ProgressPreference
     try {
-        $env:GOBIN = $binaryDirectory
-        $env:GOWORK = 'off'
-        $output = @(& $goCommand.Source 'install' '-trimpath' $distributionModule 2>&1)
-        if ($LASTEXITCODE -ne 0) {
-            throw "Unable to build pinned distribution registry ($distributionModule): $($output -join [Environment]::NewLine)"
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest `
+            -Uri "$zotBaseUrl/$assetName" `
+            -OutFile $downloadPath `
+            -Headers @{ 'User-Agent' = 'LunaPack-CLI-sanity' } `
+            -MaximumRetryCount 3 `
+            -RetryIntervalSec 2
+        $actualChecksum = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash
+        if (-not [string]::Equals(
+            $actualChecksum,
+            $expectedChecksum,
+            [System.StringComparison]::OrdinalIgnoreCase
+        )) {
+            throw "Checksum mismatch for pinned Zot registry asset '$assetName'. Expected $expectedChecksum, got $actualChecksum."
         }
-        if ($output.Count -gt 0) {
-            Write-Information ($output -join [Environment]::NewLine) -InformationAction Continue
-        }
+        Move-Item -LiteralPath $downloadPath -Destination $binaryPath
+    }
+    catch {
+        Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
+        throw
     }
     finally {
-        Restore-EnvironmentValue -Name 'GOBIN' -Value $previousGoBin
-        Restore-EnvironmentValue -Name 'GOWORK' -Value $previousGoWork
+        $ProgressPreference = $previousProgressPreference
     }
 
-    $binaryName = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+    if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
         [System.Runtime.InteropServices.OSPlatform]::Windows
-    )) { 'registry.exe' } else { 'registry' }
-    $binaryPath = Join-Path $binaryDirectory $binaryName
-    if (-not (Test-Path -LiteralPath $binaryPath -PathType Leaf)) {
-        throw "Pinned distribution registry build did not produce '$binaryPath'."
+    )) {
+        [System.IO.File]::SetUnixFileMode(
+            $binaryPath,
+            [System.IO.UnixFileMode]::UserRead -bor
+                [System.IO.UnixFileMode]::UserWrite -bor
+                [System.IO.UnixFileMode]::UserExecute
+        )
     }
     return $binaryPath
 }
@@ -93,6 +148,8 @@ function New-RegistryProcess {
         [string]$ConfigPath,
         [Parameter(Mandatory)]
         [string]$WorkingDirectory,
+        [Parameter(Mandatory)]
+        [string]$ProcessIdentity,
         [Parameter(Mandatory)]
         [string]$StdoutPath,
         [Parameter(Mandatory)]
@@ -122,19 +179,23 @@ function New-RegistryProcess {
     }
 
     $previousEnvironment = @{
-        LUNAPACK_OCI_FIXTURE_BINARY = $env:LUNAPACK_OCI_FIXTURE_BINARY
-        LUNAPACK_OCI_FIXTURE_CONFIG = $env:LUNAPACK_OCI_FIXTURE_CONFIG
-        LUNAPACK_OCI_FIXTURE_WORKDIR = $env:LUNAPACK_OCI_FIXTURE_WORKDIR
-        LUNAPACK_OCI_FIXTURE_STDOUT = $env:LUNAPACK_OCI_FIXTURE_STDOUT
-        LUNAPACK_OCI_FIXTURE_STDERR = $env:LUNAPACK_OCI_FIXTURE_STDERR
+        LUNAPACK_OCI_FIXTURE_BINARY   = $env:LUNAPACK_OCI_FIXTURE_BINARY
+        LUNAPACK_OCI_FIXTURE_CONFIG   = $env:LUNAPACK_OCI_FIXTURE_CONFIG
+        LUNAPACK_OCI_FIXTURE_IDENTITY = $env:LUNAPACK_OCI_FIXTURE_IDENTITY
+        LUNAPACK_OCI_FIXTURE_STDERR   = $env:LUNAPACK_OCI_FIXTURE_STDERR
+        LUNAPACK_OCI_FIXTURE_STDOUT   = $env:LUNAPACK_OCI_FIXTURE_STDOUT
+        LUNAPACK_OCI_FIXTURE_WORKDIR  = $env:LUNAPACK_OCI_FIXTURE_WORKDIR
     }
     try {
         $env:LUNAPACK_OCI_FIXTURE_BINARY = $RegistryExecutable
         $env:LUNAPACK_OCI_FIXTURE_CONFIG = $ConfigPath
-        $env:LUNAPACK_OCI_FIXTURE_WORKDIR = $WorkingDirectory
-        $env:LUNAPACK_OCI_FIXTURE_STDOUT = $StdoutPath
+        $env:LUNAPACK_OCI_FIXTURE_IDENTITY = $ProcessIdentity
         $env:LUNAPACK_OCI_FIXTURE_STDERR = $StderrPath
-        $command = 'cd "$LUNAPACK_OCI_FIXTURE_WORKDIR" && ' +
+        $env:LUNAPACK_OCI_FIXTURE_STDOUT = $StdoutPath
+        $env:LUNAPACK_OCI_FIXTURE_WORKDIR = $WorkingDirectory
+        # Background only nohup. A shell waiting on a backgrounded "cd && nohup"
+        # list can retain the PID pipe until the registry exits (macOS /bin/sh).
+        $command = 'cd "$LUNAPACK_OCI_FIXTURE_WORKDIR" || exit 1; ' +
             'nohup "$LUNAPACK_OCI_FIXTURE_BINARY" serve ' +
             '"$LUNAPACK_OCI_FIXTURE_CONFIG" </dev/null ' +
             '>>"$LUNAPACK_OCI_FIXTURE_STDOUT" ' +
@@ -301,11 +362,6 @@ function New-LocalTlsCertificate {
     }
 }
 
-function ConvertTo-YamlString {
-    param([Parameter(Mandatory)][string]$Value)
-    return "'" + $Value.Replace('\', '/').Replace("'", "''") + "'"
-}
-
 function Test-RegistryReadiness {
     param(
         [Parameter(Mandatory)]
@@ -442,12 +498,9 @@ public static class LocalOciRegistryTlsValidator
     }
 }
 
+# Only enter the cleanup scope once this invocation owns a new directory.
+New-Item -ItemType Directory -Path $fixturePath -ErrorAction Stop | Out-Null
 try {
-    if (Test-Path -LiteralPath $fixturePath) {
-        throw "OCI registry fixture directory already exists: $fixturePath"
-    }
-
-    New-Item -ItemType Directory -Force -Path $fixturePath | Out-Null
     if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
         [System.Runtime.InteropServices.OSPlatform]::Windows
     )) {
@@ -458,48 +511,64 @@ try {
                 [System.IO.UnixFileMode]::UserExecute
         )
     }
-    $registryExecutable = Install-DistributionRegistry -FixturePath $fixturePath
+    $registryExecutable = Install-ZotRegistry -FixturePath $fixturePath
     $tls = New-LocalTlsCertificate -FixturePath $fixturePath
     $port = Get-AvailableLoopbackPort
     $registryUrl = "https://127.0.0.1:$port"
     $storagePath = Join-Path $fixturePath 'registry-data'
     New-Item -ItemType Directory -Force -Path $storagePath | Out-Null
-    $configPath = Join-Path $fixturePath 'config.yml'
-    $config = @"
-version: 0.1
-log:
-  level: info
-storage:
-  filesystem:
-    rootdirectory: $(ConvertTo-YamlString $storagePath)
-http:
-  addr: 127.0.0.1:$port
-  tls:
-    certificate: $(ConvertTo-YamlString $tls.CertificatePath)
-    key: $(ConvertTo-YamlString $tls.PrivateKeyPath)
-"@
+    $configPath = Join-Path $fixturePath 'config.json'
+    $config = [ordered]@{
+        distSpecVersion = '1.1.0'
+        storage = [ordered]@{
+            rootDirectory = $storagePath
+        }
+        http = [ordered]@{
+            address = '127.0.0.1'
+            port = $port.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+            tls = [ordered]@{
+                cert = $tls.CertificatePath
+                key = $tls.PrivateKeyPath
+            }
+        }
+        log = [ordered]@{
+            level = 'info'
+        }
+    }
+    $configJson = $config | ConvertTo-Json -Depth 4
     [System.IO.File]::WriteAllText(
         $configPath,
-        $config,
+        $configJson,
         [System.Text.UTF8Encoding]::new($false)
     )
     $stdoutPath = Join-Path $fixturePath 'registry-stdout.log'
     $stderrPath = Join-Path $fixturePath 'registry-stderr.log'
+    $processIdentity = [guid]::NewGuid().ToString('N')
     $registryProcess = New-RegistryProcess `
         -RegistryExecutable $registryExecutable `
         -ConfigPath $configPath `
         -WorkingDirectory $fixturePath `
+        -ProcessIdentity $processIdentity `
         -StdoutPath $stdoutPath `
         -StderrPath $stderrPath
     $started = $true
+    $processStartTimeUtcTicks = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+        [System.Runtime.InteropServices.OSPlatform]::Windows
+    )) {
+        $registryProcess.StartTime.ToUniversalTime().Ticks
+    }
+    else {
+        0
+    }
     $state = [pscustomobject]@{
-        FixtureMarker          = 'lunapack-local-oci-registry-v1'
-        FixtureDirectory       = $fixturePath
-        RegistryBinaryPath     = $registryExecutable
-        RegistryUrl            = $registryUrl
-        CaCertificatePath      = $tls.CaCertificatePath
-        ProcessId              = $registryProcess.Id
-        ProcessStartTimeUtcTicks = $registryProcess.StartTime.ToUniversalTime().Ticks
+        FixtureMarker            = 'lunapack-local-oci-registry-v1'
+        FixtureDirectory         = $fixturePath
+        RegistryBinaryPath       = $registryExecutable
+        RegistryUrl              = $registryUrl
+        CaCertificatePath        = $tls.CaCertificatePath
+        ProcessId                = $registryProcess.Id
+        ProcessIdentity          = $processIdentity
+        ProcessStartTimeUtcTicks = $processStartTimeUtcTicks
     }
     $state | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding utf8NoBOM
 

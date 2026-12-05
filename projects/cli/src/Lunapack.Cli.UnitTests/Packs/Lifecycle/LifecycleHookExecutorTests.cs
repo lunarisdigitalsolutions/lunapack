@@ -91,6 +91,125 @@ public sealed class LifecycleHookExecutorTests
     }
 
     [Test]
+    public async Task ExecuteAsync_OnWindowsWhenCanceledAfterCmdStarts_AllowsImmediateWorkspaceDeletion()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("This regression test requires Windows.");
+        }
+
+        using var workspace = new TestWorkspace();
+        using var cancellation = new CancellationTokenSource();
+        const int descendantCount = 20;
+        const string markerName = "cmd-started.txt";
+        var markerPath = Path.Combine(workspace.Path, markerName);
+        // cmd.exe output redirection holds each lock file without delete sharing.
+        var command =
+            $"(for /l %i in (1,1,{descendantCount}) do @start /b cmd.exe /d /c ping.exe -n 30 127.0.0.1 ^> holder-%i.lock) & echo started>{markerName} & ping.exe -n 30 127.0.0.1 > nul";
+        var execution = CreateExecutor()
+            .ExecuteAsync(
+                workspace.Path,
+                CreateInvocation(ShellArgument, command),
+                cancellation.Token
+            );
+        var setup = Stopwatch.StartNew();
+        while (
+            (!File.Exists(markerPath) || CountLockFiles(workspace.Path) < descendantCount)
+            && !execution.IsCompleted
+            && setup.Elapsed < TimeSpan.FromSeconds(10)
+        )
+        {
+            await Task.Delay(10);
+        }
+
+        var cmdStarted = File.Exists(markerPath);
+        var heldFileCount = CountLockFiles(workspace.Path);
+        var deleteBlocked = IsFileDeleteBlocked(Path.Combine(workspace.Path, "holder-1.lock"));
+        var cancellationElapsed = Stopwatch.StartNew();
+        cancellation.Cancel();
+        var result = await execution.WaitAsync(TimeSpan.FromSeconds(10));
+        cancellationElapsed.Stop();
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Outcome).IsEqualTo(LifecycleHookOutcome.Cancelled);
+        await Assert.That(result.Error).Contains("canceled");
+        await Assert.That(result.ExitCode).IsNotNull();
+        await Assert.That(cmdStarted).IsTrue();
+        await Assert.That(heldFileCount).IsEqualTo(descendantCount);
+        await Assert.That(deleteBlocked).IsTrue();
+        await Assert.That(cancellationElapsed.Elapsed < TimeSpan.FromSeconds(5)).IsTrue();
+
+        Directory.Delete(workspace.Path, recursive: true);
+        await Assert.That(Directory.Exists(workspace.Path)).IsFalse();
+    }
+
+    [Test]
+    public async Task DrainWindowsJobFromParentAsync_WhenForced_WaitsForLargeProcessTree()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("This regression test requires Windows.");
+        }
+
+        using var workspace = new TestWorkspace();
+        const int descendantCount = 40;
+        using var jobHandle = LifecycleHookContainment.CreateWindowsJobForSupervisor(
+            Path.Combine(workspace.Path, "control.txt")
+        );
+        using var process = new Process
+        {
+            StartInfo = new ProcessStartInfo(ShellExecutable)
+            {
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                UseShellExecute = false,
+                WorkingDirectory = workspace.Path,
+            },
+        };
+        process.StartInfo.ArgumentList.Add("/d");
+        process.StartInfo.ArgumentList.Add("/q");
+        process.Start();
+
+        try
+        {
+            var assigned = LifecycleHookWindowsNativeMethods.AssignProcessToJobObject(
+                jobHandle!.DangerousGetHandle(),
+                process.Handle
+            );
+            await Assert.That(assigned).IsTrue();
+            await process.StandardInput.WriteLineAsync(
+                $"for /l %i in (1,1,{descendantCount}) do @start /b cmd.exe /d /c ping.exe -n 30 127.0.0.1 ^> holder-%i.lock"
+            );
+            await process.StandardInput.WriteLineAsync("ping.exe -n 30 127.0.0.1 > nul");
+            process.StandardInput.Close();
+            await WaitForLockFilesAsync(workspace.Path, descendantCount, process);
+
+            await Assert.That(CountLockFiles(workspace.Path)).IsEqualTo(descendantCount);
+            await Assert
+                .That(IsFileDeleteBlocked(Path.Combine(workspace.Path, "holder-1.lock")))
+                .IsTrue();
+            var drainElapsed = Stopwatch.StartNew();
+            await LifecycleHookContainment
+                .DrainWindowsJobFromParentAsync(jobHandle, forceTermination: true)
+                .WaitAsync(TimeSpan.FromSeconds(10));
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            drainElapsed.Stop();
+
+            await Assert.That(drainElapsed.Elapsed < TimeSpan.FromSeconds(5)).IsTrue();
+            Directory.Delete(workspace.Path, recursive: true);
+            await Assert.That(Directory.Exists(workspace.Path)).IsFalse();
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+    }
+
+    [Test]
     public async Task ExecuteAsync_WhenCanceledAndDetachedDescendantRetainsOutput_ReturnsPromptly()
     {
         const string pythonExecutable = "/usr/bin/python3";
@@ -255,6 +374,41 @@ public sealed class LifecycleHookExecutorTests
     private static LifecycleHookExecutor CreateExecutor(
         LifecycleHookHistoryStore? historyStore = null
     ) => new(new FileSystem(), TestConsole.Create(), historyStore);
+
+    private static int CountLockFiles(string directory) =>
+        Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, "holder-*.lock").Count()
+            : 0;
+
+    private static async Task WaitForLockFilesAsync(
+        string directory,
+        int expectedCount,
+        Process process
+    )
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (
+            CountLockFiles(directory) < expectedCount
+            && !process.HasExited
+            && elapsed.Elapsed < TimeSpan.FromSeconds(10)
+        )
+        {
+            await Task.Delay(10);
+        }
+    }
+
+    private static bool IsFileDeleteBlocked(string path)
+    {
+        try
+        {
+            File.Delete(path);
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
 
     private static LifecycleHookHistoryStore CreateHistoryStore(TestWorkspace workspace) =>
         new(workspace.FileSystem, workspace.UserSettingsStore.SettingsDirectory);

@@ -587,11 +587,10 @@ internal sealed class GitPackDiscovery(
         CancellationToken cancellationToken
     )
     {
-        var packs = new List<GitCachedPack>();
         var manifestEntries = repositoryEntries.Where(entry => IsManifestPath(entry.Path)).ToList();
         if (manifestEntries.Count is 0)
         {
-            return ManifestOperationResult<List<GitCachedPack>>.Success(packs);
+            return ManifestOperationResult<List<GitCachedPack>>.Success([]);
         }
 
         if (
@@ -635,14 +634,32 @@ internal sealed class GitPackDiscovery(
             );
         }
 
+        return await ParseManifestsAsync(
+            source,
+            repositoryEntries,
+            manifestEntries,
+            manifestContents
+        );
+    }
+
+    private async Task<ManifestOperationResult<List<GitCachedPack>>> ParseManifestsAsync(
+        ProjectConfiguration.GitSource source,
+        IReadOnlyList<RepositoryEntry> repositoryEntries,
+        List<RepositoryEntry> manifestEntries,
+        List<string> manifestContents
+    )
+    {
+        var packs = new List<GitCachedPack>(manifestEntries.Count);
         var repositoryPaths = repositoryEntries.Select(entry => entry.Path).ToList();
+        repositoryPaths.Sort(StringComparer.Ordinal);
         long catalogManifestBytes = 0;
         for (var index = 0; index < manifestEntries.Count; index++)
         {
             var path = manifestEntries[index].Path;
+            var packPath = GetPackPath(path);
             var manifest = await TryParseAsync(
                 manifestContents[index],
-                GetPackSourceFiles(repositoryPaths, GetPackPath(path))
+                GetPackSourceFiles(repositoryPaths, packPath)
             );
             if (manifest is null)
             {
@@ -660,7 +677,7 @@ internal sealed class GitPackDiscovery(
                         ManifestOperationErrorKind.ResourceLimitExceeded
                     );
                 }
-                packs.Add(manifest with { PackPath = GetPackPath(path) });
+                packs.Add(manifest with { PackPath = packPath });
             }
         }
 
@@ -911,20 +928,26 @@ internal sealed class GitPackDiscovery(
         return separator < 0 ? "." : manifestPath[..separator];
     }
 
-    private static List<string> GetPackSourceFiles(
-        IReadOnlyList<string> repositoryPaths,
-        string packPath
-    )
+    private static List<string> GetPackSourceFiles(List<string> repositoryPaths, string packPath)
     {
-        var prefix = string.Equals(packPath, ".", StringComparison.Ordinal)
-            ? string.Empty
-            : $"{packPath}/";
-        return
-        [
-            .. repositoryPaths
-                .Where(path => path.StartsWith(prefix, StringComparison.Ordinal))
-                .Select(path => path[prefix.Length..]),
-        ];
+        if (string.Equals(packPath, ".", StringComparison.Ordinal))
+        {
+            return repositoryPaths;
+        }
+
+        var prefix = $"{packPath}/";
+        var first = repositoryPaths.BinarySearch(prefix, StringComparer.Ordinal);
+        var files = new List<string>();
+        for (var index = first < 0 ? ~first : first; index < repositoryPaths.Count; index++)
+        {
+            var path = repositoryPaths[index];
+            if (!path.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                break;
+            }
+            files.Add(path[prefix.Length..]);
+        }
+        return files;
     }
 
     private static bool IsManifestPath(string path) =>

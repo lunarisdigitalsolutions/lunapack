@@ -87,7 +87,7 @@ test('Scenario_ValidArchives_StagesConstrainedNpmPackages', () => {
       `luna-cli-1.2.3-${target.rid}.${target.archive}`
     )
     if (target.archive === 'zip') {
-      execFileSync('powershell.exe', [
+      execFileSync('pwsh', [
         '-NoProfile',
         '-NonInteractive',
         '-Command',

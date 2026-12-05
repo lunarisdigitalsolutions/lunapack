@@ -103,6 +103,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task SourcesList_WhenSourcesConfigured_OutputsTypesAndProperties()
     {
         using var workspace = new TestWorkspace();
@@ -148,6 +149,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task GitPack_WhenConfiguredUrlHasTrailingSlash_InstallsSuccessfully()
     {
         using var workspace = new TestWorkspace();
@@ -822,6 +824,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task PackLifecycle_WhenGitSourceUsesDefaultBranch_InstallsAndLocksProvenance()
     {
         using var workspace = new TestWorkspace();
@@ -859,6 +862,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task PackLifecycle_WhenGitSourceUsesExplicitCommit_InstallsPinnedContent()
     {
         using var workspace = new TestWorkspace();
@@ -909,6 +913,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task PackLifecycle_WhenGitSourceUsesExplicitBranch_InstallsBranchContent()
     {
         using var workspace = new TestWorkspace();
@@ -958,6 +963,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task Discover_WhenGitSourceContainsInvalidManifest_ExcludesInvalidCandidate()
     {
         using var workspace = new TestWorkspace();
@@ -1003,6 +1009,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task Discover_WhenGitDefaultBranchAdvances_RefreshesCachedCatalog()
     {
         using var workspace = new TestWorkspace();
@@ -1077,6 +1084,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task Discover_WhenLegacyGitCacheExists_MigratesToUserProfile()
     {
         using var workspace = new TestWorkspace();
@@ -1148,12 +1156,14 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task PackLifecycle_WhenGitCompositeSelected_InstallsDependenciesAndLocksProvenance()
     {
         using var workspace = new TestWorkspace();
         using var repository = await CreateGitPackSourceAsync(
             (
-                "shared",
+                // Materializing this dependency places its template beyond Windows MAX_PATH.
+                new string('s', 128),
                 "id: shared\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/content.txt\n    target: shared.txt\n",
                 "shared from git"
             ),
@@ -1192,6 +1202,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task PackLifecycle_WhenLocalAndGitPacksTie_UsesEarlierConfiguredSource()
     {
         using var workspace = new TestWorkspace();
@@ -1234,6 +1245,7 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    [NotInParallel]
     public async Task PackLifecycle_WhenGitSourceAdvances_UpdatesInstalledRelease()
     {
         using var workspace = new TestWorkspace();
@@ -2753,7 +2765,7 @@ public sealed class CliProcessTests
         }
 
         await GitProcess.InvokeAsync(repositoryPath, "init", "--initial-branch=main");
-        await GitProcess.InvokeAsync(repositoryPath, "add", ".");
+        await GitProcess.InvokeAsync(repositoryPath, "-c", "core.longpaths=true", "add", ".");
         await GitProcess.InvokeAsync(
             repositoryPath,
             "-c",
