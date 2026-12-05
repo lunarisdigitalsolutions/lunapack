@@ -22,15 +22,7 @@ internal static class CliProcess
     )
     {
         var cliAssemblyPath = Path.Combine(AppContext.BaseDirectory, "luna.dll");
-        var startInfo = new ProcessStartInfo("dotnet")
-        {
-            CreateNoWindow = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            WorkingDirectory = workingDirectory,
-        };
+        var startInfo = new ProcessStartInfo("dotnet") { WorkingDirectory = workingDirectory };
         startInfo.Environment["NO_COLOR"] = "1";
         startInfo.Environment["LUNAPACK_USER_PROFILE"] = Path.Combine(
             workingDirectory,
@@ -50,15 +42,7 @@ internal static class CliProcess
             startInfo.ArgumentList.Add(argument);
         }
 
-        using var process =
-            Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Unable to start the LunaPack CLI process.");
-        process.StandardInput.Close();
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
-
-        await process.WaitForExitAsync();
-
-        return new CliResult(process.ExitCode, await standardOutput, await standardError);
+        var (exitCode, standardOutput, standardError) = await TestProcess.RunAsync(startInfo);
+        return new CliResult(exitCode, standardOutput, standardError);
     }
 }
