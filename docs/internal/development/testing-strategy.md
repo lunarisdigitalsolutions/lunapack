@@ -53,6 +53,10 @@ behavior.
 - Check robustness and allocation costs on representative inputs. Prefer
   stable runtime and language features when they simplify the code. Group
   files by a responsibility readers can name, rather than a file-count quota.
+- When updating .NET, review direct and transitive NuGet advisories, deprecated
+  dependencies, and stable updates. Keep test helpers and CLI tools aligned with
+  their production packages, regenerate locks, and verify a clean locked restore.
+  Record allocation and elapsed time separately when reporting performance.
 - Lead public guidance with the outcome and simplest working example; put
   options and exceptions below. Run changed commands as written from the
   stated starting directory. Record any prerequisite you could not exercise.
