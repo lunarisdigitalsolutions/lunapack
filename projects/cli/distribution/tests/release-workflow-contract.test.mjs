@@ -617,6 +617,34 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
   assert.match(dotnetBuildAction, /GITHUB_STEP_SUMMARY/)
 })
 
+test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', () => {
+  const testStep = dotnetBuildAction.slice(
+    dotnetBuildAction.indexOf('- name: Run tests'),
+    dotnetBuildAction.indexOf('- name: Retain test host diagnostics')
+  )
+  assert.match(
+    testStep,
+    /foreach \(\$target in \$targets\) \{[\s\S]*\$failures\.Add/
+  )
+  assert.match(testStep, /<details>[\s\S]*GITHUB_STEP_SUMMARY[\s\S]*exit 1/)
+
+  const reportStep = dotnetBuildAction.slice(
+    dotnetBuildAction.indexOf('- name: Upload test report'),
+    dotnetBuildAction.indexOf('- name: Generate test coverage report')
+  )
+  assert.match(
+    reportStep,
+    /if:.*!cancelled\(\).*steps\.tests\.outcome == 'failure'/
+  )
+  assert.match(reportStep, /use-actions-summary: true/)
+  assert.match(reportStep, /list-tests: failed/)
+  assert.match(reportStep, /collapsed: always/)
+  assert.match(
+    reportStep,
+    /fail-on-empty: \$\{\{ steps\.tests\.outcome == 'success' \}\}/
+  )
+})
+
 test('Scenario_ReleaseAction_ThirdPartyActionsUseCommitPins', () => {
   const externalActions = releaseActions.flatMap((action) => [
     ...action.matchAll(

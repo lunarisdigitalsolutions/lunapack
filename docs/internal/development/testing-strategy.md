@@ -117,11 +117,13 @@ that assert implementation details.
 
 The CLI action keeps Release validation separate from Debug instrumentation, as
 defined by [ADR-0061](../architecture/adr/0061-separate-release-builds-from-instrumented-tests.md).
-It runs every test project independently, publishes TRX results through dorny
-Test Reporter, and writes the combined ReportGenerator coverage report to the
-GitHub job summary. TUnit supplies Microsoft code coverage and emits Cobertura
-reports directly; Coverlet is not installed because it is incompatible with
-TUnit's Microsoft.Testing.Platform runner.
+It runs all test projects even when one fails. The GitHub job summary shows
+project exit codes and collapsible failed tests from the available TRX reports.
+Download the `test-host-*` artifact for raw TRX and runner diagnostics if a test
+host exits before reporting its failures. Successful runs also include the
+combined ReportGenerator coverage report. TUnit supplies Microsoft code coverage
+and emits Cobertura reports directly; Coverlet is incompatible with TUnit's
+Microsoft.Testing.Platform runner.
 
 A public coverage badge is not published. GitHub Actions artifacts have no
 stable public metric endpoint, and LunaPack does not depend on an external

@@ -110,6 +110,7 @@ runs:
         TEST_PROJECT_PATHS: ${{ inputs.test-project-paths }}
       run: |
         $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $false
         $projectPaths = @(
           $env:TEST_PROJECT_PATHS -split '\r?\n' |
             ForEach-Object { $_.Trim() } |
@@ -130,6 +131,7 @@ runs:
           )
         }
 
+        $failures = [System.Collections.Generic.List[string]]::new()
         foreach ($target in $targets) {
           $resultsDirectory = Join-Path $env:RUNNER_TEMP "dotnet-test-results/$($target.Name)"
           $testArguments = @(
@@ -161,8 +163,26 @@ runs:
           )
           dotnet @testArguments
           if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+            $failures.Add("| $($target.Name) | $LASTEXITCODE |")
           }
+        }
+
+        if ($failures.Count -gt 0) {
+          @(
+            '## Test runs failed'
+            ''
+            '<details>'
+            '<summary>Failed test projects and exit codes</summary>'
+            ''
+            '| Test project | Exit code |'
+            '| --- | ---: |'
+            $failures
+            ''
+            'See the test report for individual failures and the test-host artifact for runner diagnostics.'
+            ''
+            '</details>'
+          ) >> $env:GITHUB_STEP_SUMMARY
+          exit 1
         }
 
     - name: Retain test host diagnostics on failure
@@ -170,17 +190,24 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-host-${{ runner.os }}-${{ runner.arch }}-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/dotnet-test-results/**/*.diag
+        path: |
+          ${{ runner.temp }}/dotnet-test-results/**/*.diag
+          ${{ runner.temp }}/dotnet-test-results/**/*.trx
         retention-days: 3
 
     - name: Upload test report
-      if: ${{ inputs.should-run-tests == 'true' && steps.tests.outcome == 'success' }}
+      if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
       uses: dorny/test-reporter@a43b3a5f7366b97d083190328d2c652e1a8b6aa2 # v3.0.0
       with:
         name: Tests
         path: '${{ runner.temp }}/dotnet-test-results/**/*.trx'
         reporter: dotnet-trx
         path-replace-backslashes: true
+        use-actions-summary: true
+        list-suites: failed
+        list-tests: failed
+        collapsed: always
+        fail-on-empty: ${{ steps.tests.outcome == 'success' }}
 
     - name: Generate test coverage report
       if: ${{ inputs.should-run-tests == 'true' && steps.tests.outcome == 'success' }}
