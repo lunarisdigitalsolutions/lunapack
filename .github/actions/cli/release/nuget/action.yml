@@ -106,6 +106,21 @@ runs:
         test -f "release-staging/nuget/Lunaris.Lunapack.Luna.$version.nupkg"
         printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
+    - name: Install and run the staged tool
+      shell: bash
+      env:
+        VERSION: ${{ steps.packages.outputs.version }}
+      run: |
+        set -euo pipefail
+        tool_dir="$(mktemp -d "$RUNNER_TEMP/luna-tool.XXXXXXXX")"
+        dotnet tool install Lunaris.Lunapack.Luna --version "$VERSION" \
+          --source "$PWD/release-staging/nuget" --tool-path "$tool_dir"
+        actual="$("$tool_dir/luna" --version)"
+        if [[ "${actual%%+*}" != "$VERSION" ]]; then
+          echo "Expected Luna $VERSION from the staged packages, got '$actual'." >&2
+          exit 1
+        fi
+
     - name: NuGet login
       id: login
       if: ${{ inputs.dry-run != 'true' }}
