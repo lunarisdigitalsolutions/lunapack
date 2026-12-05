@@ -18,6 +18,8 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- OCI discovery rejects version tags ending with a newline.
+
 - `luna discover` reads Git pack manifests in one batch and loads configured
   sources concurrently, cutting discovery across large GitHub sources from
   minutes to seconds. Git sources whose file listing exceeds 64 MiB are no

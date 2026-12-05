@@ -52,6 +52,24 @@ public sealed class OciRepositoryTagMapperTests
     }
 
     [Test]
+    [Arguments("1.2.3\n")]
+    [Arguments("not-a-version")]
+    [Arguments("1.2.3+metadata")]
+    public async Task Scenario_ReadVersion_RejectsInvalidRegistryTag(string tag)
+    {
+        await Assert.That(OciRepositoryTagMapper.ReadVersion(tag).IsSuccess).IsFalse();
+    }
+
+    [Test]
+    public async Task Scenario_CreateTag_EnforcesRegistryLengthLimit()
+    {
+        var maximumTag = "1.0.0-" + new string('a', 122);
+
+        await Assert.That(OciRepositoryTagMapper.CreateTag(maximumTag).Value).IsEqualTo(maximumTag);
+        await Assert.That(OciRepositoryTagMapper.CreateTag(maximumTag + "a").IsSuccess).IsFalse();
+    }
+
+    [Test]
     public async Task Scenario_ReadPackId_RejectsSiblingPathAndNestedRepository()
     {
         var sibling = OciRepositoryTagMapper.ReadPackId("packs-old/backend", "packs");
