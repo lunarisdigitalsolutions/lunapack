@@ -2,7 +2,19 @@ name: Verify CLI distributions
 
 on:
   workflow_call:
+    inputs:
+      linux:
+        type: boolean
+        default: true
+      macos:
+        type: boolean
+        default: true
+      windows:
+        type: boolean
+        default: true
     outputs:
+      full-matrix:
+        value: ${{ jobs.plan.outputs.full-matrix }}
       release-type:
         value: ${{ jobs.plan.outputs.release-type }}
       should-release:
@@ -19,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      full-matrix: ${{ steps.targets.outputs.full-matrix }}
       matrix: ${{ steps.targets.outputs.matrix }}
       release-type: ${{ steps.targets.outputs.release-type }}
       should-release: ${{ steps.trigger.outputs.should-release }}
@@ -64,6 +77,9 @@ jobs:
         shell: pwsh
         env:
           REF_NAME: ${{ github.ref_name }}
+          INCLUDE_LINUX: ${{ inputs.linux }}
+          INCLUDE_MACOS: ${{ inputs.macos }}
+          INCLUDE_WINDOWS: ${{ inputs.windows }}
           REF_TYPE: ${{ github.ref_type }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -91,11 +107,9 @@ jobs:
           }
 
           $selectedRuntimeIdentifiers = @(
-            'win-x64',
-            'linux-x64',
-            'linux-arm64',
-            'osx-x64',
-            'osx-arm64'
+            if ($env:INCLUDE_LINUX -eq 'true') { 'linux-x64'; 'linux-arm64' }
+            if ($env:INCLUDE_MACOS -eq 'true') { 'osx-x64'; 'osx-arm64' }
+            if ($env:INCLUDE_WINDOWS -eq 'true') { 'win-x64' }
           )
 
           $targets = @{
@@ -121,6 +135,7 @@ jobs:
 
           $matrix = ConvertTo-Json -InputObject ([object[]]$selectedTargets) -Compress
           "matrix=$matrix" >> $env:GITHUB_OUTPUT
+          "full-matrix=$($selectedTargets.Count -eq $targets.Count)".ToLowerInvariant() >> $env:GITHUB_OUTPUT
           "release-type=$releaseType" >> $env:GITHUB_OUTPUT
           "version=$releaseVersion" >> $env:GITHUB_OUTPUT
 

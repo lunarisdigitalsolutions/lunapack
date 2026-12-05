@@ -2,7 +2,7 @@ name: 'PR: CLI'
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review, synchronize]
+    types: [opened, reopened, ready_for_review, synchronize, labeled]
     branches: [main]
     paths:
       - 'projects/cli/**'
@@ -20,13 +20,22 @@ permissions:
   contents: read
 
 concurrency:
-  group: cli-pr-${{ github.event.pull_request.number }}
+  group: cli-pr-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || 'code' }}
   cancel-in-progress: true
 
 jobs:
   verify:
-    if: ${{ !github.event.pull_request.draft }}
+    if: >-
+      ${{
+        !github.event.pull_request.draft &&
+        (github.event.action != 'labeled' || github.event.label.name == 'ci-macos' || github.event.label.name == 'ci-windows')
+      }}
     uses: ./.github/workflows/cli-verify.yml
+    with:
+      # The combined preview needs all five artifacts from the same run.
+      linux: ${{ github.event.action != 'labeled' || (contains(github.event.pull_request.labels.*.name, 'ci-macos') && contains(github.event.pull_request.labels.*.name, 'ci-windows')) }}
+      macos: ${{ contains(github.event.pull_request.labels.*.name, 'ci-macos') }}
+      windows: ${{ contains(github.event.pull_request.labels.*.name, 'ci-windows') }}
     permissions:
       checks: write
       contents: read
@@ -34,6 +43,7 @@ jobs:
   preview:
     name: Validate preview release
     needs: verify
+    if: ${{ needs.verify.outputs.full-matrix == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

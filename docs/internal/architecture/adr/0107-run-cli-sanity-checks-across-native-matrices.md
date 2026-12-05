@@ -7,10 +7,6 @@ decision-makers:
 
 # ADR-0107: Run CLI Sanity Checks Across Native Matrices
 
-**Update:** All five native targets now run automatically on relevant pull
-requests and releases through `.github/workflows/cli-verify.yml`. The
-label-based selection described below is historical.
-
 ## Context and Problem Statement
 
 ADR-0080 ran lifecycle sanity checks only for native x64 build entries. It

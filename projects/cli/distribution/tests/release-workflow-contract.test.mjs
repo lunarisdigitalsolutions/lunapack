@@ -463,7 +463,22 @@ test('PR and release exercise the same native lifecycle on every target', () => 
   for (const caller of [prWorkflow, workflow]) {
     assert.match(caller, /uses: \.\/\.github\/workflows\/cli-verify\.yml/)
   }
-  assert.doesNotMatch(prWorkflow, /ci-macos|ci-windows/)
+  assert.ok(
+    prWorkflow.includes(
+      "linux: ${{ github.event.action != 'labeled' || (contains(github.event.pull_request.labels.*.name, 'ci-macos') && contains(github.event.pull_request.labels.*.name, 'ci-windows')) }}"
+    )
+  )
+  for (const [platform, label] of [
+    ['macos', 'ci-macos'],
+    ['windows', 'ci-windows']
+  ]) {
+    assert.ok(
+      prWorkflow.includes(
+        `${platform}: \${{ contains(github.event.pull_request.labels.*.name, '${label}') }}`
+      )
+    )
+  }
+  assert.match(prWorkflow, /needs.verify.outputs.full-matrix == 'true'/)
   assert.match(prWorkflow, /dry-run: 'true'/)
   const sanityStep = buildJob.slice(sanityStepIndex)
   assert.doesNotMatch(sanityStep, /\bif:/)

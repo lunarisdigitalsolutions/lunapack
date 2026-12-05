@@ -1,15 +1,11 @@
 ---
-status: superseded
+status: accepted
 date: 2026-12-01
 decision-makers:
   - Lunaris Engineering
 ---
 
 # ADR-0112: Isolate CLI Pull Request Label Reruns
-
-CLI pull requests now run the complete release matrix through
-`.github/workflows/cli-verify.yml`. Platform labels no longer select or rerun
-jobs. The rationale below records the previous policy.
 
 ## Context and Problem Statement
 
@@ -41,9 +37,10 @@ retain label-based selection."
 
 On `opened`, `reopened`, `ready_for_review`, and `synchronize`, Linux runs. macOS
 and Windows also run only when their existing `ci-macos` or `ci-windows` label is
-present. On a `labeled` event, Linux does not run; macOS runs only when the
-newly added label is exactly `ci-macos`, and Windows runs only when the newly
-added label is exactly `ci-windows`. The workflow does not trigger for
+present. Adding the first platform label runs only that platform. Adding the
+second requests a full release rehearsal: all five builds run together so the
+preview packaging check can consume a complete archive set from the same commit
+and workflow run. Releases always use all five targets. The workflow does not trigger for
 `unlabeled`. Consequently, adding `ready-to-merge` produces no CLI matrix job.
 
 ### Consequences
