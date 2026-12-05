@@ -181,6 +181,7 @@ public sealed class LifecycleHookExecutorTests
                 $"for /l %i in (1,1,{descendantCount}) do @start /b cmd.exe /d /c ping.exe -n 30 127.0.0.1 ^> holder-%i.lock"
             );
             await process.StandardInput.WriteLineAsync("ping.exe -n 30 127.0.0.1 > nul");
+            process.StandardInput.Close();
             await WaitForLockFilesAsync(workspace.Path, descendantCount, process);
 
             await Assert.That(CountLockFiles(workspace.Path)).IsEqualTo(descendantCount);
@@ -203,7 +204,7 @@ public sealed class LifecycleHookExecutorTests
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
             }
         }
     }
