@@ -246,19 +246,17 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
         fileSystem.Path.Combine(CacheRoot, CreateSourceKey(identity), commit);
 
     private static string CreateSourceKey(ConfiguredSourceIdentity identity) =>
-        Convert
-            .ToHexString(
-                SHA256.HashData(
-                    Encoding.UTF8.GetBytes(
-                        string.Join(
-                            '\u001f',
-                            identity.Type,
-                            identity.Url ?? string.Empty,
-                            identity.Ref ?? string.Empty,
-                            identity.Path ?? string.Empty
-                        )
+        Convert.ToHexStringLower(
+            SHA256.HashData(
+                Encoding.UTF8.GetBytes(
+                    string.Join(
+                        '\u001f',
+                        identity.Type,
+                        identity.Url ?? string.Empty,
+                        identity.Ref ?? string.Empty,
+                        identity.Path ?? string.Empty
                     )
                 )
             )
-            .ToLowerInvariant();
+        );
 }

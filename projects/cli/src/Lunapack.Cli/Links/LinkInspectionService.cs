@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Project;
 
 namespace Lunapack.Cli.Links;
@@ -93,7 +94,7 @@ internal sealed class LinkInspectionService(
             var targetPath = fileSystem.Path.GetFullPath(file.TargetPath, projectDirectory);
             return !fileSystem.File.Exists(targetPath)
                 || !string.Equals(
-                    LinkTargetDigest.Compute(fileSystem, targetPath),
+                    FileSha256.Compute(fileSystem, targetPath),
                     file.Sha256,
                     StringComparison.OrdinalIgnoreCase
                 );

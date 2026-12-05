@@ -156,7 +156,7 @@ internal sealed class LinkPlanner(IFileSystem fileSystem)
                 return ManifestOperationResult<List<PlannedPackUpdateAction>>.Success([]);
             }
 
-            var targetSha256 = LinkTargetDigest.Compute(fileSystem, targetPath);
+            var targetSha256 = FileSha256.Compute(fileSystem, targetPath);
             var previousFile = new ManagedRootFile(
                 lockedFile.SourcePath,
                 lockedFile.DeclaredTargetPath,
@@ -206,7 +206,7 @@ internal sealed class LinkPlanner(IFileSystem fileSystem)
         }
 
         return string.Equals(
-            LinkTargetDigest.Compute(fileSystem, targetPath),
+            FileSha256.Compute(fileSystem, targetPath),
             file.Sha256,
             StringComparison.OrdinalIgnoreCase
         )

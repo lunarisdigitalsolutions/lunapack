@@ -400,7 +400,7 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
                 return ManifestOperationResult<bool>.Success(true);
             }
 
-            var plannedTargetSha256 = ComputeSha256(fileSystem.File.ReadAllBytes(targetPath));
+            var plannedTargetSha256 = FileSha256.Compute(fileSystem, targetPath);
             var wasModified = previousTargets.Any(entry =>
                 !string.Equals(
                     entry.Value.ManagedFile.Sha256,

@@ -612,7 +612,7 @@ internal sealed class LinkLifecycleService(
 
     private bool TargetMatchesDigest(string targetPath, string sha256) =>
         string.Equals(
-            LinkTargetDigest.Compute(fileSystem, targetPath),
+            FileSha256.Compute(fileSystem, targetPath),
             sha256,
             StringComparison.OrdinalIgnoreCase
         );

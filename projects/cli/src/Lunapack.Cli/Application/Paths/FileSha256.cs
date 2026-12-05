@@ -1,9 +1,9 @@
 using System.IO.Abstractions;
 using System.Security.Cryptography;
 
-namespace Lunapack.Cli.Links;
+namespace Lunapack.Cli.Application.Paths;
 
-internal static class LinkTargetDigest
+internal static class FileSha256
 {
     public static string Compute(IFileSystem fileSystem, string path)
     {
