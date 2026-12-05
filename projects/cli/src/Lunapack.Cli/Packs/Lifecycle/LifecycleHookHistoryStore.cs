@@ -291,7 +291,8 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
                 fileSystem.File.Move(temporaryPath, HistoryPath, overwrite: true);
                 return;
             }
-            catch (Exception exception) when (IsTransientWriteFailure(exception))
+            catch (Exception exception)
+                when (OperatingSystem.IsWindows() && IsTransientWriteFailure(exception))
             {
                 if (attempt == WriteRetryAttempts)
                 {
