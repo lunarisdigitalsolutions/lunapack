@@ -30,4 +30,6 @@ internal sealed class CliRedirectedConsole : IAnsiConsole
     public void Clear(bool home) => _outputConsole.Clear(home);
 
     public void Write(IRenderable renderable) => _outputConsole.Write(renderable);
+
+    public void WriteAnsi(Action<AnsiWriter> write) => _outputConsole.WriteAnsi(write);
 }

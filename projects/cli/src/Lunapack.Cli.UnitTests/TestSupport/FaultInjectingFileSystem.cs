@@ -38,6 +38,8 @@ internal sealed class FaultInjectingFileSystem : IFileSystem
 
     public IPath Path => _inner.Path;
 
+    public IRandomAccess RandomAccess => _inner.RandomAccess;
+
     private void HandleInvocation(MethodInfo method, object?[] arguments)
     {
         switch (method.Name)
