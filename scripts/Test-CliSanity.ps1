@@ -382,8 +382,10 @@ function Assert-ProviderCatalog {
     if ($wrongSources.Count -ne 0) {
         throw "[$Provider] catalog used another source: $($wrongSources.sourceName -join ', ')."
     }
-    if (@($packs | Where-Object { $_.id -eq 'lunapack-testing' -and $_.version -eq '1.0.0' }).Count -ne 1) {
-        throw "[$Provider] catalog did not contain lunapack-testing@1.0.0 from '$expectedSource'."
+    foreach ($version in @('1.0.0', '1.1.0', '2.0.0')) {
+        if (@($packs | Where-Object { $_.id -ceq 'lunapack-testing' -and $_.version -ceq $version }).Count -ne 1) {
+            throw "[$Provider] expected exactly one lunapack-testing@$version from '$expectedSource'."
+        }
     }
 }
 
@@ -423,10 +425,7 @@ function Invoke-CatalogAndLifecycle {
         -Phase 'catalog-search' `
         -CacheState hit `
         -Quiet
-    $searchDocument = $search.Output | ConvertFrom-Json -ErrorAction Stop
-    if (@($searchDocument.result.packs | Where-Object id -EQ 'lunapack-testing').Count -eq 0) {
-        throw "[$Provider] search did not find the sanity pack."
-    }
+    Assert-ProviderCatalog -Json $search.Output -Provider $Provider
 
     Invoke-Luna `
         -Provider $Provider `
@@ -463,6 +462,11 @@ function Invoke-CatalogAndLifecycle {
         ) `
         -Phase 'materialization-install' `
         -CacheState $materializationCacheState | Out-Null
+    $readme = Join-Path $WorkspaceDirectory '.lunapack-testing/README.md'
+    $guide = Join-Path $WorkspaceDirectory '.lunapack-testing/GUIDE.md'
+    if ((Get-Content -LiteralPath $readme -TotalCount 1) -cne '# Sanity Check') {
+        throw "[$Provider] install did not render the requested project name."
+    }
     if ($Provider -eq 'OCI') {
         Assert-OciLockPublication `
             -WorkspaceDirectory $WorkspaceDirectory `
@@ -487,6 +491,10 @@ function Invoke-CatalogAndLifecycle {
         -Arguments @('update', 'lunapack-testing', '--scripts', 'skip') `
         -Phase 'materialization-update' `
         -CacheState $materializationCacheState | Out-Null
+    if ((Test-Path -LiteralPath $readme) -or
+        -not (Select-String -LiteralPath $guide -SimpleMatch 'Updated to `lunapack-testing` 2.0.0' -CaseSensitive -Quiet)) {
+        throw "[$Provider] update did not replace the installed README with the 2.0.0 guide."
+    }
     if ($Provider -eq 'OCI') {
         Assert-OciLockPublication `
             -WorkspaceDirectory $WorkspaceDirectory `
@@ -505,6 +513,9 @@ function Invoke-CatalogAndLifecycle {
         -Arguments @('uninstall', 'lunapack-testing', '--scripts', 'skip') `
         -Phase 'materialization-uninstall' `
         -CacheState hit | Out-Null
+    if (Test-Path -LiteralPath $guide) {
+        throw "[$Provider] uninstall left the managed guide in the workspace."
+    }
     Invoke-Luna `
         -Provider $Provider `
         -WorkingDirectory $WorkspaceDirectory `
