@@ -51,7 +51,9 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
                 || metadata.Version != CacheVersion
                 || metadata.Source != identity
                 || !string.Equals(metadata.ResolvedCommit, commit, StringComparison.Ordinal)
+                || metadata.Tree is null
                 || metadata.Tree.Count > limits.FilesPerGraph
+                || metadata.Tree.Contains(null!)
                 ? null
                 : metadata;
         }

@@ -309,9 +309,13 @@ public sealed class GitLinkSourceTests
         var identity = ConfiguredSourceIdentity.Create(CreateSource());
         var contents = Encoding.UTF8.GetBytes("agent");
         var blobId = GitObjectId.ComputeBlobId(contents, 40);
-        cache.SaveBlob(identity, Commit, blobId, Encoding.UTF8.GetBytes("tampered"));
+        var saved = cache.SaveBlob(identity, Commit, blobId, Encoding.UTF8.GetBytes("tampered"));
+        await Assert.That(saved.IsSuccess).IsTrue();
+        var path = Path.Combine(cache.GetCommitDirectory(identity, Commit), "blobs", blobId);
+        await Assert.That(fileSystem.File.Exists(path)).IsTrue();
 
         await Assert.That(cache.TryReadBlob(identity, Commit, blobId)).IsNull();
+        await Assert.That(fileSystem.File.Exists(path)).IsFalse();
         await Assert.That(cache.TryReadBlob(identity, Commit, blobId)).IsNull();
     }
 
@@ -369,6 +373,28 @@ public sealed class GitLinkSourceTests
             )
             .Single();
         fileSystem.File.WriteAllText(metadataPath, "{ not json");
+
+        await Assert.That(cache.LoadMetadata(identity, Commit)).IsNull();
+    }
+
+    [Test]
+    [Arguments("null")]
+    [Arguments("[null]")]
+    public async Task LoadMetadata_WhenTreeIsInvalid_TreatsEntryAsMiss(string tree)
+    {
+        var fileSystem = new MockFileSystem();
+        var cache = new GitLinkCache(fileSystem, "/cache/sources");
+        var identity = ConfiguredSourceIdentity.Create(CreateSource());
+        var saved = cache.SaveMetadata(
+            new GitLinkCacheMetadata { ResolvedCommit = Commit, Source = identity }
+        );
+        await Assert.That(saved.IsSuccess).IsTrue();
+        var path = Path.Combine(cache.GetCommitDirectory(identity, Commit), "metadata.json");
+        var metadata = System
+            .Text.Json.Nodes.JsonNode.Parse(fileSystem.File.ReadAllText(path))!
+            .AsObject();
+        metadata["tree"] = System.Text.Json.Nodes.JsonNode.Parse(tree);
+        fileSystem.File.WriteAllText(path, metadata.ToJsonString());
 
         await Assert.That(cache.LoadMetadata(identity, Commit)).IsNull();
     }
