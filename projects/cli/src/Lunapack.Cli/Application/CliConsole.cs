@@ -170,7 +170,7 @@ internal sealed class CliConsole(
         ansiConsole.Prompt(new TextPrompt<string>(Markup.Escape(Sanitize(prompt))).Secret());
 
     public Task<T> RunWithStatusAsync<T>(string description, Func<Task<T>> action) =>
-        IsEnabled(CliLogLevel.Info)
+        IsEnabled(CliLogLevel.Info) && IsInteractive && ansiConsole.Profile.Capabilities.Ansi
             ? ansiConsole
                 .Status()
                 .Spinner(Spinner.Known.Dots)

@@ -7,6 +7,20 @@ namespace Lunapack.Cli.UnitTests.Application;
 public sealed class CliConsoleTests
 {
     [Test]
+    public async Task RunWithStatusAsync_WhenOutputIsPlain_DoesNotRenderProgress()
+    {
+        var terminal = new SpectreTestConsole();
+        terminal.Profile.Capabilities.Interactive = true;
+        terminal.Profile.Capabilities.Ansi = false;
+        var console = new CliConsole(terminal, CliLogLevel.Info);
+
+        var result = await console.RunWithStatusAsync("Searching", () => Task.FromResult(42));
+
+        await Assert.That(result).IsEqualTo(42);
+        await Assert.That(terminal.Output).IsEqualTo(string.Empty);
+    }
+
+    [Test]
     public async Task Prompt_WhenStringParameterRequired_UsesDisplayMetadataAndTypedInput()
     {
         var ansiConsole = new SpectreTestConsole();
