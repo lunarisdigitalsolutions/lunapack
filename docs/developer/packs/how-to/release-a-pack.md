@@ -44,14 +44,15 @@ luna pack validate
 
 ## Exercise the release as a consumer
 
-Create an empty fixture project beside the pack catalog. Register the catalog,
+From the directory containing `packs`, create an empty fixture project beside the catalog. Register the catalog,
 then validate the exact release selected through normal discovery:
 
 ```powershell
-mkdir release-test
-cd release-test
+mkdir candidate-test
+Copy-Item -Recurse packs candidate-test/catalog
+cd candidate-test
 luna init
-luna sources add local candidate ../packs
+luna sources add local candidate ./catalog
 luna discover --versions 3
 luna validate example-documentation-standard@1.1.0
 luna inspect example-documentation-standard@1.1.0

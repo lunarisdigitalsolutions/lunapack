@@ -31,7 +31,7 @@ easy to review and prevents a new release from replacing old content.
 
 ## Copy the previous release
 
-Copy `1.0.0` to `1.1.0`, then enter the new directory. Update only the new
+From `engineering-packs`, copy `1.0.0` to `1.1.0`, then enter the new directory. Update only the new
 manifest:
 
 ```powershell
@@ -62,10 +62,12 @@ Create a fixture beside `packs`, configure that directory as a source, and
 validate catalog selection:
 
 ```powershell
-mkdir release-test
-cd release-test
+cd ../../..
+mkdir upgrade-test
+Copy-Item -Recurse packs upgrade-test/catalog
+cd upgrade-test
 luna init
-luna sources add local candidate ../packs
+luna sources add local candidate ./catalog
 luna discover --versions 2
 luna validate example-documentation-standard@1.1.0
 ```
