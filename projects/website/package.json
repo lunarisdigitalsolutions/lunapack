@@ -15,7 +15,7 @@
     "@docusaurus/core": "3.10.2",
     "@docusaurus/preset-classic": "3.10.2",
     "@easyops-cn/docusaurus-search-local": "0.55.3",
-    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@fontsource-variable/space-grotesk": "5.3.0",
     "@mdx-js/react": "3.1.1",
     "lucide-react": "1.74.0",
