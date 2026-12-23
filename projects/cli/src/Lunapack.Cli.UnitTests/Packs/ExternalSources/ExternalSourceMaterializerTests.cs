@@ -120,6 +120,73 @@ public sealed class ExternalSourceMaterializerTests
     }
 
     [Test]
+    [Arguments("ls-remote")]
+    [Arguments("fetch")]
+    [Arguments("blob fetch")]
+    public async Task MaterializeAsync_WhenAuthenticationFails_ReportsGuidanceAndSourceOnce(
+        string failingStep
+    )
+    {
+        const string authenticationError =
+            "Git exited with code 128: Git authentication failed. Configure credentials.";
+        var isBlobFetch = string.Equals(failingStep, "blob fetch", StringComparison.Ordinal);
+        var runner = new MaterializingGitProcessRunner(
+            createBasePath: true,
+            snapshotFileSizes: [1L],
+            blobFetchError: isBlobFetch ? authenticationError : null,
+            failingCommand: isBlobFetch ? null : failingStep,
+            commandError: authenticationError
+        );
+        using var workspace = new TestWorkspace(gitProcessRunner: runner);
+
+        var result = await CreateMaterializer(workspace, runner)
+            .MaterializeAsync(
+                workspace.Path,
+                CreatePlan([new ExternalSourceRequirementUse("pack", "1.0.0", "upstream", null, 1)])
+            );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(result.Error)
+            .StartsWith("Unable to authenticate to Git source 'upstream'.");
+        await Assert.That(result.Error).Contains("luna sources ignore upstream");
+        await Assert.That(result.Error).DoesNotContain("External source 'upstream'");
+        await Assert.That(runner.CheckoutCount).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("remote", "remote setup")]
+    [Arguments("fetch", "commit fetch")]
+    [Arguments("sparse-checkout", "sparse checkout setup")]
+    [Arguments("ls-tree", "tree enumeration")]
+    [Arguments("checkout", "checkout")]
+    public async Task MaterializeAsync_WhenGitCommandFails_ReportsSourceAndStep(
+        string failingCommand,
+        string expectedStep
+    )
+    {
+        var runner = new MaterializingGitProcessRunner(
+            createBasePath: true,
+            snapshotFileSizes: [1L],
+            failingCommand: failingCommand,
+            commandError: "Git operation timed out after 300 seconds."
+        );
+        using var workspace = new TestWorkspace(gitProcessRunner: runner);
+
+        var result = await CreateMaterializer(workspace, runner)
+            .MaterializeAsync(
+                workspace.Path,
+                CreatePlan([new ExternalSourceRequirementUse("pack", "1.0.0", "upstream", null, 1)])
+            );
+
+        await Assert
+            .That(result.Error)
+            .IsEqualTo(
+                $"External source 'upstream' Git {expectedStep} failed: Git operation timed out after 300 seconds."
+            );
+    }
+
+    [Test]
     public async Task MaterializeAsync_WhenGitSnapshotExceedsByteLimit_StopsBeforeCheckout()
     {
         var runner = new MaterializingGitProcessRunner(
@@ -219,6 +286,18 @@ public sealed class ExternalSourceMaterializerTests
         await Assert.That(runner.CheckoutCount).IsEqualTo(0);
     }
 
+    private static ExternalSourceMaterializer CreateMaterializer(
+        TestWorkspace workspace,
+        IGitProcessRunner runner
+    ) =>
+        new(
+            workspace.FileSystem,
+            runner,
+            new GitRefResolver(runner),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create()
+        );
+
     private static ExternalSourceRequirementPlan CreatePlan(
         IReadOnlyList<ExternalSourceRequirementUse> uses
     )
@@ -257,7 +336,9 @@ public sealed class ExternalSourceMaterializerTests
         bool createBasePath,
         IReadOnlyList<long>? snapshotFileSizes = null,
         bool nestedSnapshotFiles = false,
-        string? blobFetchError = null
+        string? blobFetchError = null,
+        string? failingCommand = null,
+        string? commandError = null
     ) : IGitProcessRunner
     {
         public int CheckoutCount { get; private set; }
@@ -316,6 +397,18 @@ public sealed class ExternalSourceMaterializerTests
             IReadOnlyList<string> arguments
         )
         {
+            if (
+                failingCommand is not null
+                && arguments.Contains(failingCommand, StringComparer.Ordinal)
+            )
+            {
+                return Task.FromResult(
+                    ManifestOperationResult<GitProcessOutput>.Failure(
+                        commandError ?? "Git operation failed."
+                    )
+                );
+            }
+
             if (
                 arguments.Count > 0
                 && string.Equals(arguments[0], "ls-remote", StringComparison.Ordinal)

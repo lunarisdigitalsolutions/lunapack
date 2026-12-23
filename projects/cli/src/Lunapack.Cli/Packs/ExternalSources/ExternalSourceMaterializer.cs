@@ -151,7 +151,7 @@ internal sealed class ExternalSourceMaterializer(
         if (resolution.Value is not { } resolved)
         {
             return ManifestOperationResult<MaterializedGroup>.Failure(
-                $"External source '{group.WorkspaceSourceName}' Git ref resolution failed: {resolution.Error}"
+                FormatGitFailure(group.WorkspaceSourceName, "ref resolution", resolution.Error)
             );
         }
 
@@ -238,7 +238,7 @@ internal sealed class ExternalSourceMaterializer(
         if (!checkout.IsSuccess)
         {
             return ManifestOperationResult<MaterializedRoot>.Failure(
-                $"External source '{group.WorkspaceSourceName}' Git checkout failed: {checkout.Error}"
+                FormatGitFailure(group.WorkspaceSourceName, "checkout", checkout.Error)
             );
         }
 
@@ -274,13 +274,20 @@ internal sealed class ExternalSourceMaterializer(
         fileSystem.Directory.CreateDirectory(workspace);
         var commands = new[]
         {
-            (new[] { "init", "--quiet", workspace }, GitTransportMode.SecureOnly, (string?)null),
             (
+                "init",
+                new[] { "init", "--quiet", workspace },
+                GitTransportMode.SecureOnly,
+                (string?)null
+            ),
+            (
+                "remote setup",
                 ["-C", workspace, "remote", "add", "--", "origin", group.Source.Url],
                 GitTransportMode.SecureOnly,
                 null
             ),
             (
+                "commit fetch",
                 new[]
                 {
                     "-C",
@@ -295,11 +302,13 @@ internal sealed class ExternalSourceMaterializer(
                 group.Source.Url
             ),
             (
+                "sparse checkout setup",
                 ["-C", workspace, "sparse-checkout", "init", "--no-cone"],
                 GitTransportMode.SecureOnly,
                 null
             ),
             (
+                "sparse checkout setup",
                 [
                     "-C",
                     workspace,
@@ -313,7 +322,7 @@ internal sealed class ExternalSourceMaterializer(
                 null
             ),
         };
-        foreach (var (command, commandTransportMode, repositoryUrl) in commands)
+        foreach (var (step, command, commandTransportMode, repositoryUrl) in commands)
         {
             var result = await processRunner.RunAsync(
                 command,
@@ -324,16 +333,22 @@ internal sealed class ExternalSourceMaterializer(
             );
             if (!result.IsSuccess)
             {
-                var error = GitSourceFailureFormatter.Format(
-                    group.WorkspaceSourceName,
-                    result.Error,
-                    "External source Git materialization failed."
-                );
-                return $"External source '{group.WorkspaceSourceName}' Git {command[string.Equals(command[0], "-C", StringComparison.Ordinal) ? 2 : 0]} failed: {error}";
+                return FormatGitFailure(group.WorkspaceSourceName, step, result.Error);
             }
         }
 
         return null;
+    }
+
+    private static string FormatGitFailure(string sourceName, string step, string? error)
+    {
+        var message = GitSourceFailureFormatter.Format(sourceName, error, "Git operation failed.");
+
+        // Authentication guidance already names the source, whether it was formatted here or by
+        // the ref resolver.
+        return message.Contains($"Git source '{sourceName.Trim()}'", StringComparison.Ordinal)
+            ? message
+            : $"External source '{sourceName}' Git {step} failed: {message}";
     }
 
     private async Task<ManifestOperationResult<bool>> PreflightSnapshotAsync(
@@ -457,7 +472,7 @@ internal sealed class ExternalSourceMaterializer(
             if (!fetched.IsSuccess)
             {
                 return ManifestOperationResult<bool>.Failure(
-                    $"External source '{group.WorkspaceSourceName}' Git blob fetch failed: {fetched.Error}",
+                    FormatGitFailure(group.WorkspaceSourceName, "blob fetch", fetched.Error),
                     fetched.ErrorKind
                 );
             }
@@ -497,7 +512,7 @@ internal sealed class ExternalSourceMaterializer(
         if (listed.Value is not { } output)
         {
             return ManifestOperationResult<string>.Failure(
-                $"External source '{group.WorkspaceSourceName}' Git tree enumeration failed: {listed.Error}",
+                FormatGitFailure(group.WorkspaceSourceName, "tree enumeration", listed.Error),
                 listed.ErrorKind
             );
         }
