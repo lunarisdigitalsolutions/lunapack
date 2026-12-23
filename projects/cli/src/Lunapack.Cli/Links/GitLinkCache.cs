@@ -114,12 +114,15 @@ internal sealed class GitLinkCache(IFileSystem fileSystem, string cacheRoot)
 
         try
         {
-            using var contents = fileSystem.File.OpenRead(blobPath);
-            if (GitObjectId.Matches(blobId, contents, contents.Length))
+            using (var contents = fileSystem.File.OpenRead(blobPath))
             {
-                return blobPath;
+                if (GitObjectId.Matches(blobId, contents, contents.Length))
+                {
+                    return blobPath;
+                }
             }
 
+            // Windows rejects deletion while the read handle is still open.
             fileSystem.File.Delete(blobPath);
             return null;
         }

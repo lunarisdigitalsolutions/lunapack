@@ -7,6 +7,11 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+### Fixed
+
+- On Windows, Luna now deletes Git link cache files that fail their integrity
+  check instead of leaving them in the cache.
+
 ## Version 1.11.0 - 2026-12-05
 
 ### Added
@@ -83,6 +88,11 @@ Update this section before creating a release tag.
 
 Update this section before creating a release tag.
 
+### Fixed
+
+- On Windows, Luna now deletes Git link cache files that fail their integrity
+  check instead of leaving them in the cache.
+
 ## Version 1.8.0 - 2026-12-01
 
 ### Added
@@ -97,6 +107,11 @@ Update this section before creating a release tag.
   longer creates or modifies `.gitignore` for generated state.
 
 Update this section before creating a release tag.
+
+### Fixed
+
+- On Windows, Luna now deletes Git link cache files that fail their integrity
+  check instead of leaving them in the cache.
 
 ### Project Policy
 
