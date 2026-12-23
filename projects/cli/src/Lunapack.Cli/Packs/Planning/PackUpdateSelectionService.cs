@@ -18,8 +18,8 @@ internal sealed class PackUpdateSelectionService(
     ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
-    private readonly ProjectPolicyEvaluator _policyEvaluator =
-        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
+    private readonly ProjectPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
+        ?? new ProjectPolicyEvaluator();
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
         configuredSourceIgnoreService;
 

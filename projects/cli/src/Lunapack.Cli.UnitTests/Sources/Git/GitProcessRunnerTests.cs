@@ -923,8 +923,8 @@ public sealed class GitProcessRunnerTests
             startInfo.ArgumentList.Add(argument);
         }
 
-        using var process =
-            Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start Git.");
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Unable to start Git.");
 
         var standardOutput = process.StandardOutput.ReadToEndAsync();
         var standardError = process.StandardError.ReadToEndAsync();

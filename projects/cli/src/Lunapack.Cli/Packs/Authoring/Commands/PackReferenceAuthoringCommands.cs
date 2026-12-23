@@ -120,39 +120,36 @@ internal sealed class PackReferenceAuthoringCommands(PackAuthoringCommandContext
             );
         }
 
-        var result = await context.UpdateManifestAsync(
-            workspace,
-            manifest =>
+        var result = await context.UpdateManifestAsync(workspace, manifest =>
+        {
+            var existing = manifest.Packs.FindIndex(reference =>
+                string.Equals(reference.Id, id, StringComparison.Ordinal)
+            );
+            if (existing >= 0 && !replace)
             {
-                var existing = manifest.Packs.FindIndex(reference =>
-                    string.Equals(reference.Id, id, StringComparison.Ordinal)
-                );
-                if (existing >= 0 && !replace)
-                {
-                    return $"Pack reference '{id}' already exists; use '--replace'.";
-                }
-
-                var reference = new PackManifest.PackReference
-                {
-                    Id = id,
-                    Version = version,
-                    Condition = condition,
-                    Parameters = parameters,
-                    DisabledHooks = [.. hooks],
-                    Remap = parsedRemapping.HasMappings ? parsedRemapping.ToManifest() : null,
-                };
-                if (existing >= 0)
-                {
-                    manifest.Packs[existing] = reference;
-                }
-                else
-                {
-                    manifest.Packs.Add(reference);
-                }
-
-                return null;
+                return $"Pack reference '{id}' already exists; use '--replace'.";
             }
-        );
+
+            var reference = new PackManifest.PackReference
+            {
+                Id = id,
+                Version = version,
+                Condition = condition,
+                Parameters = parameters,
+                DisabledHooks = [.. hooks],
+                Remap = parsedRemapping.HasMappings ? parsedRemapping.ToManifest() : null,
+            };
+            if (existing >= 0)
+            {
+                manifest.Packs[existing] = reference;
+            }
+            else
+            {
+                manifest.Packs.Add(reference);
+            }
+
+            return null;
+        });
         return context.ReportMutation(result, $"Set pack reference '{id}'.");
     }
 

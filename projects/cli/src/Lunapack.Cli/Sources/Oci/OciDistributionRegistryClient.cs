@@ -1632,10 +1632,9 @@ internal sealed class OciDistributionRegistryClient(
             throw new OciRegistryContractException("Registry authentication challenge is invalid.");
         }
 
-        var challenge =
-            challenges.FirstOrDefault(value =>
-                string.Equals(value.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase)
-            )
+        var challenge = challenges.FirstOrDefault(value =>
+            string.Equals(value.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase)
+        )
             ?? challenges.FirstOrDefault(value =>
                 string.Equals(value.Scheme, "Basic", StringComparison.OrdinalIgnoreCase)
             );

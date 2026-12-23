@@ -2885,8 +2885,7 @@ public sealed class CliProcessTests
         {
             var relativePath = Path.GetRelativePath(sourcePath, sourceFile);
             var destinationFile = Path.Combine(destinationPath, relativePath);
-            var destinationDirectory =
-                Path.GetDirectoryName(destinationFile)
+            var destinationDirectory = Path.GetDirectoryName(destinationFile)
                 ?? throw new InvalidOperationException(
                     $"Unable to determine destination directory for '{destinationFile}'."
                 );

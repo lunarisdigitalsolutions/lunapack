@@ -13,8 +13,7 @@ internal static class PackDryRunFormatter
 {
     public static IReadOnlyList<string> FormatInstall(PackInstallDryRunResult dryRun)
     {
-        var selectedVersion =
-            dryRun.SelectedRelease.Version
+        var selectedVersion = dryRun.SelectedRelease.Version
             ?? throw new InvalidOperationException(
                 "An install plan must select a release version."
             );
@@ -180,8 +179,7 @@ internal static class PackDryRunFormatter
         {
             if (change.DisabledHooks.Count > 0)
             {
-                var incomingPack =
-                    change.IncomingPack
+                var incomingPack = change.IncomingPack
                     ?? throw new InvalidOperationException(
                         "A lifecycle change with disabled hooks must include an incoming pack."
                     );

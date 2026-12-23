@@ -60,9 +60,8 @@ internal sealed class InspectPackCommandHandler(
             return prerequisiteFailure.Value;
         }
 
-        var catalog = await console.RunWithStatusAsync(
-            $"Inspecting {packReference.Id}...",
-            () => catalogService.LoadAsync(projectDirectory)
+        var catalog = await console.RunWithStatusAsync($"Inspecting {packReference.Id}...", () =>
+            catalogService.LoadAsync(projectDirectory)
         );
         if (catalog.Value is not { } catalogPacks)
         {

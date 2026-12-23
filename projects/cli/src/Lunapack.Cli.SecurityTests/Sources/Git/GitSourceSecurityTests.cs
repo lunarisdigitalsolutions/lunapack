@@ -111,8 +111,7 @@ public sealed class GitSourceSecurityTests
             );
             await Assert.That(opened.IsSuccess).IsTrue().Because(opened.Error ?? string.Empty);
             using (
-                var session =
-                    opened.Value
+                var session = opened.Value
                     ?? throw new InvalidOperationException("The cache session was not created.")
             )
             {
@@ -151,8 +150,7 @@ public sealed class GitSourceSecurityTests
         Directory.CreateDirectory(root);
         UserSettingsPathSecurity.Apply(root, directory: true);
         using var windowsIdentity = WindowsIdentity.GetCurrent();
-        var userSid =
-            windowsIdentity.User
+        var userSid = windowsIdentity.User
             ?? throw new InvalidOperationException("The current Windows user has no SID.");
         var fileSystem = new FileSystem();
         var cache = new GitSourceCache(fileSystem, settingsDirectory);

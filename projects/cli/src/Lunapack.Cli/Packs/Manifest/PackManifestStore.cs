@@ -40,9 +40,8 @@ internal sealed class PackManifestStore(IFileSystem fileSystem)
         PackManifest manifest,
         long byteLimit
     ) =>
-        WithWriteLockAsync(
-            projectDirectory,
-            () => CreateCoreAsync(projectDirectory, manifest, byteLimit)
+        WithWriteLockAsync(projectDirectory, () =>
+            CreateCoreAsync(projectDirectory, manifest, byteLimit)
         );
 
     private Task<ManifestOperationResult<PackManifest>> CreateCoreAsync(
@@ -141,9 +140,8 @@ internal sealed class PackManifestStore(IFileSystem fileSystem)
         Func<PackManifest, string?> mutation,
         long byteLimit
     ) =>
-        await WithWriteLockAsync(
-            projectDirectory,
-            () => UpdateCoreAsync(projectDirectory, mutation, byteLimit)
+        await WithWriteLockAsync(projectDirectory, () =>
+            UpdateCoreAsync(projectDirectory, mutation, byteLimit)
         );
 
     private async Task<ManifestOperationResult<PackManifest>> UpdateCoreAsync(
@@ -180,8 +178,7 @@ internal sealed class PackManifestStore(IFileSystem fileSystem)
             }
 
             originalContents = contents.Text;
-            manifest =
-                _deserializer.Deserialize<PackManifest>(originalContents)
+            manifest = _deserializer.Deserialize<PackManifest>(originalContents)
                 ?? throw new YamlDotNet.Core.YamlException("Manifest is empty.");
         }
         catch (Exception exception)

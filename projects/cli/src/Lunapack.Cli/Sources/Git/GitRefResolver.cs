@@ -53,21 +53,18 @@ internal sealed partial class GitRefResolver(
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var pending = _resolutions.GetOrAdd(
-                key,
-                _ => new MemoizedResolution(
-                    operationCancellation =>
-                        ResolveUncachedAsync(
-                            sourceSnapshot,
-                            cachedDefaultBranch,
-                            transportMode,
-                            operationCancellation
-                        ),
-                    retainSuccessfulResult: !IsCommit(sourceSnapshot.Ref)
-                        && !IsCommit(cachedDefaultBranch),
-                    evict: resolution => RemoveResolution(key, resolution)
-                )
-            );
+            var pending = _resolutions.GetOrAdd(key, _ => new MemoizedResolution(
+                operationCancellation =>
+                    ResolveUncachedAsync(
+                        sourceSnapshot,
+                        cachedDefaultBranch,
+                        transportMode,
+                        operationCancellation
+                    ),
+                retainSuccessfulResult: !IsCommit(sourceSnapshot.Ref)
+                    && !IsCommit(cachedDefaultBranch),
+                evict: resolution => RemoveResolution(key, resolution)
+            ));
             if (!pending.TryAcquire(cancellationToken, out var sharedResolution))
             {
                 continue;

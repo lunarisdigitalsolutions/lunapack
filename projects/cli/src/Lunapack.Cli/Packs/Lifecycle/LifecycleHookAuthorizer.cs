@@ -12,8 +12,8 @@ internal sealed class LifecycleHookAuthorizer(
     ScriptPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
-    private readonly ScriptPolicyEvaluator _policyEvaluator =
-        configuredPolicyEvaluator ?? new ScriptPolicyEvaluator(userSettingsStore);
+    private readonly ScriptPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
+        ?? new ScriptPolicyEvaluator(userSettingsStore);
 
     public Task<ManifestOperationResult<ScriptPolicyEvaluation>> EvaluateScriptPolicyAsync(
         string projectDirectory,

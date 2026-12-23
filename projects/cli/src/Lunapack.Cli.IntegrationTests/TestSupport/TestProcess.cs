@@ -17,8 +17,7 @@ internal static class TestProcess
         startInfo.RedirectStandardOutput = true;
         startInfo.UseShellExecute = false;
 
-        using var process =
-            Process.Start(startInfo)
+        using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException($"Unable to start {startInfo.FileName}.");
         process.StandardInput.Close();
         using var stopReading = new CancellationTokenSource();

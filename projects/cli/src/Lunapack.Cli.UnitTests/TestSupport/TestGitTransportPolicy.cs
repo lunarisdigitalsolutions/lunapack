@@ -15,8 +15,7 @@ internal static class TestGitTransportPolicy
         CliConsole? console = null
     )
     {
-        var effectiveUserSettingsStore =
-            userSettingsStore
+        var effectiveUserSettingsStore = userSettingsStore
             ?? new UserSettingsStore(
                 fileSystem,
                 fileSystem.Path.Combine(fileSystem.Path.GetTempPath(), "lunapack-tests-profile")

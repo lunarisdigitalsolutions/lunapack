@@ -19,8 +19,8 @@ internal sealed class AuditCommandHandler(
     ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
-    private readonly ProjectPolicyEvaluator _policyEvaluator =
-        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
+    private readonly ProjectPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
+        ?? new ProjectPolicyEvaluator();
 
     public Command CreateCommand(string projectDirectory, Option<string?> workspaceOption)
     {

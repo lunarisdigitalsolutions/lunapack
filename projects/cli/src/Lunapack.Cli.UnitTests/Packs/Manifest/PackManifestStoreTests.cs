@@ -167,14 +167,11 @@ public sealed class PackManifestStoreTests
         );
         var store = new PackManifestStore(workspace.FileSystem);
 
-        var result = await store.UpdateAsync(
-            workspace.Path,
-            manifest =>
-            {
-                manifest.Description = "Updated";
-                return null;
-            }
-        );
+        var result = await store.UpdateAsync(workspace.Path, manifest =>
+        {
+            manifest.Description = "Updated";
+            return null;
+        });
 
         await Assert.That(result.IsSuccess).IsTrue().Because(result.Error ?? string.Empty);
         var content = File.ReadAllText(path);
@@ -193,14 +190,11 @@ public sealed class PackManifestStoreTests
         File.WriteAllText(path, original);
         var store = new PackManifestStore(workspace.FileSystem);
 
-        var result = await store.UpdateAsync(
-            workspace.Path,
-            manifest =>
-            {
-                manifest.Version = "invalid";
-                return null;
-            }
-        );
+        var result = await store.UpdateAsync(workspace.Path, manifest =>
+        {
+            manifest.Version = "invalid";
+            return null;
+        });
 
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(File.ReadAllText(path)).IsEqualTo(original);
@@ -240,15 +234,12 @@ public sealed class PackManifestStoreTests
         File.WriteAllText(path, original);
         var store = new PackManifestStore(workspace.FileSystem);
 
-        var result = await store.UpdateAsync(
-            workspace.Path,
-            manifest =>
-            {
-                manifest.Description = "stale write";
-                File.WriteAllText(path, concurrent);
-                return null;
-            }
-        );
+        var result = await store.UpdateAsync(workspace.Path, manifest =>
+        {
+            manifest.Description = "stale write";
+            File.WriteAllText(path, concurrent);
+            return null;
+        });
 
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(File.ReadAllText(path)).IsEqualTo(concurrent);
@@ -270,14 +261,11 @@ public sealed class PackManifestStoreTests
         );
         var store = new PackManifestStore(workspace.FileSystem);
 
-        var result = await store.UpdateAsync(
-            workspace.Path,
-            manifest =>
-            {
-                manifest.Description = "competing write";
-                return null;
-            }
-        );
+        var result = await store.UpdateAsync(workspace.Path, manifest =>
+        {
+            manifest.Description = "competing write";
+            return null;
+        });
 
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(File.ReadAllText(path)).IsEqualTo(original);
@@ -296,14 +284,11 @@ public sealed class PackManifestStoreTests
         File.WriteAllText(lockPath, string.Empty);
         var store = new PackManifestStore(workspace.FileSystem);
 
-        var result = await store.UpdateAsync(
-            workspace.Path,
-            manifest =>
-            {
-                manifest.Description = "Recovered";
-                return null;
-            }
-        );
+        var result = await store.UpdateAsync(workspace.Path, manifest =>
+        {
+            manifest.Description = "Recovered";
+            return null;
+        });
 
         await Assert.That(result.IsSuccess).IsTrue();
         await Assert.That(File.ReadAllText(path)).Contains("description: Recovered");
@@ -412,25 +397,22 @@ public sealed class PackManifestStoreTests
         );
         var store = new PackManifestStore(workspace.FileSystem);
 
-        var result = await store.UpdateAsync(
-            workspace.Path,
-            manifest =>
+        var result = await store.UpdateAsync(workspace.Path, manifest =>
+        {
+            manifest.Hooks = new PackManifest.PackHooks
             {
-                manifest.Hooks = new PackManifest.PackHooks
-                {
-                    PostInstall =
-                    [
-                        new PackManifest.PackHook
-                        {
-                            Type = "instruction",
-                            File = "instructions/setup.md",
-                        },
-                        new PackManifest.PackHook { Type = "script", Command = "dotnet" },
-                    ],
-                };
-                return null;
-            }
-        );
+                PostInstall =
+                [
+                    new PackManifest.PackHook
+                    {
+                        Type = "instruction",
+                        File = "instructions/setup.md",
+                    },
+                    new PackManifest.PackHook { Type = "script", Command = "dotnet" },
+                ],
+            };
+            return null;
+        });
         var contents = File.ReadAllText(path);
 
         await Assert.That(result.IsSuccess).IsTrue();
@@ -470,14 +452,11 @@ public sealed class PackManifestStoreTests
         );
         var store = new PackManifestStore(workspace.FileSystem);
 
-        var result = await store.UpdateAsync(
-            workspace.Path,
-            manifest =>
-            {
-                manifest.Description = "Description";
-                return null;
-            }
-        );
+        var result = await store.UpdateAsync(workspace.Path, manifest =>
+        {
+            manifest.Description = "Description";
+            return null;
+        });
         var loaded = await store.LoadAsync(workspace.Path);
         var loadedManifest = loaded.RequireValue();
 

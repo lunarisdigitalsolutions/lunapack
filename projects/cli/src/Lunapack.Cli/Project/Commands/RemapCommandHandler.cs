@@ -139,8 +139,7 @@ internal sealed class RemapCommandHandler(
             return console.Fail(state.Error);
         }
 
-        var normalizedNewTarget =
-            normalizedPaths.NewTarget
+        var normalizedNewTarget = normalizedPaths.NewTarget
             ?? throw new InvalidOperationException("Setting a remapping requires a new target.");
         var remapping = projectState.Configuration.Remap ?? new ProjectConfiguration.Remapping();
         var updatedRemapping = string.Equals(

@@ -585,8 +585,7 @@ internal sealed class LifecycleHookExecutor(
                 0,
                 Convert.ToInt64(Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds)
             ),
-            Outcome =
-                result.HistoryOutcome
+            Outcome = result.HistoryOutcome
                 ?? (
                     result.Outcome switch
                     {

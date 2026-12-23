@@ -25,8 +25,7 @@ internal sealed class CacheInventoryService
         _fileSystem = fileSystem;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _resourceLimits = resourceLimits ?? ResourceLimits.Default;
-        _locationResolver =
-            locationResolver
+        _locationResolver = locationResolver
             ?? (
                 projectDirectory =>
                     CacheLocationCatalog.Resolve(

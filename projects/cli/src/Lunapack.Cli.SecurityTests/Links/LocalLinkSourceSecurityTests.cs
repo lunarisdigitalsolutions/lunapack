@@ -73,8 +73,8 @@ public sealed class LocalLinkSourceSecurityTests
                 cancellationToken: CancellationToken.None
             );
             await Assert.That(listingResult.IsSuccess).IsTrue();
-            using var listing =
-                listingResult.Value ?? throw new InvalidOperationException(listingResult.Error);
+            using var listing = listingResult.Value
+                ?? throw new InvalidOperationException(listingResult.Error);
             Directory.Delete(nestedDirectory, recursive: true);
             try
             {

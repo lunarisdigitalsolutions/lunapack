@@ -28,8 +28,8 @@ internal sealed class GitPackMaterializer(
 )
 {
     private const int DefaultTimeoutSeconds = 300;
-    private readonly IOperationSnapshotSecurity _snapshotSecurity =
-        snapshotSecurity ?? new OperationSnapshotSecurity();
+    private readonly IOperationSnapshotSecurity _snapshotSecurity = snapshotSecurity
+        ?? new OperationSnapshotSecurity();
     private readonly OciPackSource? _ociPackSource = ociPackSource;
     private readonly PackManifestStore _packManifestStore = packManifestStore ?? new(fileSystem);
     private readonly PackContentCache _packContentCache = packContentCache ?? new(fileSystem);
