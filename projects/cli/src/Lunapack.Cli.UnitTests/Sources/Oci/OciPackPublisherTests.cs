@@ -1189,6 +1189,7 @@ public sealed class OciPackPublisherTests
                 gitRunner,
                 gitRefResolver,
                 transportPolicy,
+                console ?? TestConsole.Create(),
                 new NoOpOperationSnapshotSecurity()
             ),
             new PackInstallationPlanner(fileSystem, new PackTemplateRenderer(fileSystem)),

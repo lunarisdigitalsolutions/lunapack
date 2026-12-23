@@ -23,7 +23,8 @@ public sealed class ExternalSourceMaterializerTests
             workspace.FileSystem,
             runner,
             new GitRefResolver(runner),
-            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create()
         );
 
         await using var materialization = (
@@ -38,6 +39,37 @@ public sealed class ExternalSourceMaterializerTests
     }
 
     [Test]
+    public async Task MaterializeAsync_WhenBlobsAreMissing_FetchesThemBeforeSizeEnumeration()
+    {
+        var runner = new MaterializingGitProcessRunner(
+            createBasePath: true,
+            snapshotFileSizes: [1L, 2L]
+        );
+        using var workspace = new TestWorkspace(gitProcessRunner: runner);
+        var plan = CreatePlan([
+            new ExternalSourceRequirementUse("pack", "1.0.0", "upstream", null, 1),
+        ]);
+        var materializer = new ExternalSourceMaterializer(
+            workspace.FileSystem,
+            runner,
+            new GitRefResolver(runner),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create()
+        );
+
+        await using var materialization = (
+            await materializer.MaterializeAsync(workspace.Path, plan)
+        ).Value;
+
+        await Assert.That(materialization).IsNotNull();
+        await Assert
+            .That(runner.BlobFetchInput)
+            .IsEqualTo("1111111111111111111111111111111111111111\n");
+        await Assert.That(runner.BlobFetchRepositoryUrl).IsEqualTo(plan.Groups[0].Source.Url);
+        await Assert.That(runner.SizeEnumerationBeforeBlobFetch).IsFalse();
+    }
+
+    [Test]
     public async Task MaterializeAsync_WhenBasePathMissing_ReturnsFailure()
     {
         var runner = new MaterializingGitProcessRunner(createBasePath: false);
@@ -46,7 +78,8 @@ public sealed class ExternalSourceMaterializerTests
             workspace.FileSystem,
             runner,
             new GitRefResolver(runner),
-            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create()
         );
 
         var result = await materializer.MaterializeAsync(
@@ -56,6 +89,67 @@ public sealed class ExternalSourceMaterializerTests
 
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(result.Error).Contains("base path");
+    }
+
+    [Test]
+    public async Task MaterializeAsync_WhenBlobFetchTimesOut_ReportsSourceAndStep()
+    {
+        var runner = new MaterializingGitProcessRunner(
+            createBasePath: true,
+            snapshotFileSizes: [1L],
+            blobFetchError: "Git operation timed out after 300 seconds."
+        );
+        using var workspace = new TestWorkspace(gitProcessRunner: runner);
+        var materializer = new ExternalSourceMaterializer(
+            workspace.FileSystem,
+            runner,
+            new GitRefResolver(runner),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create()
+        );
+
+        var result = await materializer.MaterializeAsync(
+            workspace.Path,
+            CreatePlan([new ExternalSourceRequirementUse("pack", "1.0.0", "upstream", null, 1)])
+        );
+
+        await Assert.That(result.Error).Contains("upstream");
+        await Assert.That(result.Error).Contains("Git blob fetch");
+        await Assert.That(result.Error).Contains("timed out");
+        await Assert.That(runner.CheckoutCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task MaterializeAsync_WhenGitSnapshotExceedsByteLimit_StopsBeforeCheckout()
+    {
+        var runner = new MaterializingGitProcessRunner(
+            createBasePath: true,
+            snapshotFileSizes: [2L]
+        );
+        using var workspace = new TestWorkspace(gitProcessRunner: runner);
+        var materializer = new ExternalSourceMaterializer(
+            workspace.FileSystem,
+            runner,
+            new GitRefResolver(runner),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create()
+        );
+
+        var result = await materializer.MaterializeAsync(
+            workspace.Path,
+            CreatePlan([new ExternalSourceRequirementUse("pack", "1.0.0", "upstream", null, 1)]),
+            ResourceLimits.Default with
+            {
+                PackSnapshotBytes = 1,
+            }
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(result.ErrorKind)
+            .IsEqualTo(ManifestOperationErrorKind.ResourceLimitExceeded);
+        await Assert.That(runner.BlobFetchInput).IsNotNull();
+        await Assert.That(runner.CheckoutCount).IsEqualTo(0);
     }
 
     [Test]
@@ -70,7 +164,8 @@ public sealed class ExternalSourceMaterializerTests
             workspace.FileSystem,
             runner,
             new GitRefResolver(runner),
-            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create()
         );
 
         var result = await materializer.MaterializeAsync(
@@ -87,6 +182,7 @@ public sealed class ExternalSourceMaterializerTests
             .That(result.ErrorKind)
             .IsEqualTo(ManifestOperationErrorKind.ResourceLimitExceeded);
         await Assert.That(runner.CheckoutCount).IsEqualTo(0);
+        await Assert.That(runner.BlobFetchInput).IsNull();
     }
 
     [Test]
@@ -102,7 +198,8 @@ public sealed class ExternalSourceMaterializerTests
             workspace.FileSystem,
             runner,
             new GitRefResolver(runner),
-            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore)
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create()
         );
 
         var result = await materializer.MaterializeAsync(
@@ -159,12 +256,39 @@ public sealed class ExternalSourceMaterializerTests
     private sealed class MaterializingGitProcessRunner(
         bool createBasePath,
         IReadOnlyList<long>? snapshotFileSizes = null,
-        bool nestedSnapshotFiles = false
+        bool nestedSnapshotFiles = false,
+        string? blobFetchError = null
     ) : IGitProcessRunner
     {
         public int CheckoutCount { get; private set; }
 
         public string? CheckoutRepositoryUrl { get; private set; }
+
+        public string? BlobFetchInput { get; private set; }
+
+        public string? BlobFetchRepositoryUrl { get; private set; }
+
+        public bool SizeEnumerationBeforeBlobFetch { get; private set; }
+
+        public Task<ManifestOperationResult<byte[]>> RunBinaryAsync(
+            IReadOnlyList<string> arguments,
+            string standardInput,
+            TimeSpan timeout,
+            long standardOutputByteLimit,
+            string outputName,
+            GitTransportMode transportMode,
+            string? repositoryUrl,
+            CancellationToken cancellationToken
+        )
+        {
+            BlobFetchInput = standardInput;
+            BlobFetchRepositoryUrl = repositoryUrl;
+            return Task.FromResult(
+                blobFetchError is null
+                    ? ManifestOperationResult<byte[]>.Success([])
+                    : ManifestOperationResult<byte[]>.Failure(blobFetchError)
+            );
+        }
 
         public Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
             IReadOnlyList<string> arguments,
@@ -213,11 +337,16 @@ public sealed class ExternalSourceMaterializerTests
 
             if (arguments.Contains("ls-tree", StringComparer.Ordinal))
             {
+                var includeSizes = arguments.Contains("-l", StringComparer.Ordinal);
+                if (includeSizes && snapshotFileSizes is { Count: > 0 } && BlobFetchInput is null)
+                {
+                    SizeEnumerationBeforeBlobFetch = true;
+                }
                 return Success(
                     string.Concat(
                         (snapshotFileSizes ?? []).Select(
                             (size, index) =>
-                                $"100644 blob 1111111111111111111111111111111111111111 {size}\tdocs/{(nestedSnapshotFiles ? $"directory-{index}/" : string.Empty)}file-{index}\0"
+                                $"100644 blob 1111111111111111111111111111111111111111{(includeSizes ? $" {size}" : string.Empty)}\tdocs/{(nestedSnapshotFiles ? $"directory-{index}/" : string.Empty)}file-{index}\0"
                         )
                     )
                 );

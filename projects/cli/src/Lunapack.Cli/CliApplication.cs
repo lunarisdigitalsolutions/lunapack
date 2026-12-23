@@ -788,7 +788,8 @@ internal sealed class CliApplication(
                 fileSystem,
                 gitProcessRunner,
                 gitRefResolver,
-                transportPolicy
+                transportPolicy,
+                console
             ),
             new PackInstallationPlanner(fileSystem, new PackTemplateRenderer(fileSystem)),
             console
@@ -1102,7 +1103,8 @@ internal sealed class CliApplication(
                 fileSystem,
                 gitProcessRunner,
                 gitRefResolver,
-                transportPolicy
+                transportPolicy,
+                console
             ),
             configuredExternalSourceConsentCoordinator: new ExternalSourceConsentCoordinator(
                 console.IsInteractive
