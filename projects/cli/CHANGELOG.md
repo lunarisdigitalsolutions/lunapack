@@ -11,6 +11,10 @@ Update this section before creating a release tag.
 
 - External Git sources with many files materialize faster and report their progress in debug logs.
 
+### Security
+
+- Updated YamlDotNet to 18.1.2, which fixes a high-severity stack exhaustion vulnerability.
+
 ## Version 1.11.0 - 2026-12-05
 
 ### Added
