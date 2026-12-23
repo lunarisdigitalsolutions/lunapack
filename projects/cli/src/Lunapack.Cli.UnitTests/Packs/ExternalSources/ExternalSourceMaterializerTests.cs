@@ -187,6 +187,66 @@ public sealed class ExternalSourceMaterializerTests
     }
 
     [Test]
+    [Arguments("100644 blob\tdocs/file\0")]
+    [Arguments("100644 blob 1111\tdocs/file\0")]
+    [Arguments("100644 blob --upload-pack=malicious-command-of-40-chars.\tdocs/file\0")]
+    [Arguments("100644 blob 1111111111111111111111111111111111111111 extra\tdocs/file\0")]
+    public async Task MaterializeAsync_WhenTreeEntryIsMalformed_StopsBeforeBlobFetch(
+        string treeOutput
+    )
+    {
+        var runner = new MaterializingGitProcessRunner(
+            createBasePath: true,
+            treeOutput: treeOutput
+        );
+        using var workspace = new TestWorkspace(gitProcessRunner: runner);
+
+        var result = await CreateMaterializer(workspace, runner)
+            .MaterializeAsync(
+                workspace.Path,
+                CreatePlan([new ExternalSourceRequirementUse("pack", "1.0.0", "upstream", null, 1)])
+            );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("Invalid external source Git tree entry");
+        await Assert.That(runner.BlobFetchInput).IsNull();
+        await Assert.That(runner.CheckoutCount).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(true, "1111111111111111111111111111111111111111\n")]
+    [Arguments(false, null)]
+    public async Task MaterializeAsync_WhenTreeContainsSubmodule_FetchesOnlyBlobs(
+        bool includeBlob,
+        string? expectedFetchInput
+    )
+    {
+        var runner = new MaterializingGitProcessRunner(
+            createBasePath: true,
+            treeOutput: "160000 commit 2222222222222222222222222222222222222222\tdocs/module\0"
+                + (
+                    includeBlob
+                        ? "100644 blob 1111111111111111111111111111111111111111\tdocs/file\0"
+                        : string.Empty
+                )
+        );
+        using var workspace = new TestWorkspace(gitProcessRunner: runner);
+
+        await using var materialization = (
+            await CreateMaterializer(workspace, runner)
+                .MaterializeAsync(
+                    workspace.Path,
+                    CreatePlan([
+                        new ExternalSourceRequirementUse("pack", "1.0.0", "upstream", null, 1),
+                    ])
+                )
+        ).Value;
+
+        await Assert.That(materialization).IsNotNull();
+        await Assert.That(runner.BlobFetchInput).IsEqualTo(expectedFetchInput);
+    }
+
+    [Test]
     public async Task MaterializeAsync_WhenGitSnapshotExceedsByteLimit_StopsBeforeCheckout()
     {
         var runner = new MaterializingGitProcessRunner(
@@ -338,7 +398,8 @@ public sealed class ExternalSourceMaterializerTests
         bool nestedSnapshotFiles = false,
         string? blobFetchError = null,
         string? failingCommand = null,
-        string? commandError = null
+        string? commandError = null,
+        string? treeOutput = null
     ) : IGitProcessRunner
     {
         public int CheckoutCount { get; private set; }
@@ -430,6 +491,11 @@ public sealed class ExternalSourceMaterializerTests
 
             if (arguments.Contains("ls-tree", StringComparer.Ordinal))
             {
+                if (treeOutput is not null)
+                {
+                    return Success(treeOutput);
+                }
+
                 var includeSizes = arguments.Contains("-l", StringComparer.Ordinal);
                 if (includeSizes && snapshotFileSizes is { Count: > 0 } && BlobFetchInput is null)
                 {
