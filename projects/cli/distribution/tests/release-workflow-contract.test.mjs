@@ -743,7 +743,7 @@ test('Scenario_ContainerImage_UsesPublishedBinaryAndNonRootRuntime', () => {
   assert.equal((dockerfile.match(/^FROM /gm) ?? []).length, 1)
   assert.match(
     dockerfile,
-    /^FROM mcr\.microsoft\.com\/dotnet\/runtime-deps:10\.0-noble-chiseled-extra@sha256:[0-9a-f]{64}$/m
+    /^FROM mcr\.microsoft\.com\/dotnet\/runtime-deps:11\.0-resolute-chiseled-extra@sha256:[0-9a-f]{64}$/m
   )
   assert.match(dockerfile, /^COPY --chmod=0555 luna \/usr\/local\/bin\/luna$/m)
   assert.match(dockerfile, /^USER app$/m)

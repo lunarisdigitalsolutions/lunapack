@@ -7,6 +7,10 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+### Changed
+
+- The container image now uses the .NET 11 runtime dependencies on Ubuntu 26.04.
+
 ### Fixed
 
 - On Windows, Luna now deletes Git link cache files that fail their integrity
@@ -88,6 +92,10 @@ Update this section before creating a release tag.
 
 Update this section before creating a release tag.
 
+### Changed
+
+- The container image now uses the .NET 11 runtime dependencies on Ubuntu 26.04.
+
 ### Fixed
 
 - On Windows, Luna now deletes Git link cache files that fail their integrity
@@ -107,6 +115,10 @@ Update this section before creating a release tag.
   longer creates or modifies `.gitignore` for generated state.
 
 Update this section before creating a release tag.
+
+### Changed
+
+- The container image now uses the .NET 11 runtime dependencies on Ubuntu 26.04.
 
 ### Fixed
 
