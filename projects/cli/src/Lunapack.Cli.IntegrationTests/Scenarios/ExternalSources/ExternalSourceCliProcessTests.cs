@@ -29,7 +29,7 @@ public sealed class ExternalSourceCliProcessTests
             "--accept-sources",
             "--dry-run",
             "--log-level",
-            "verbose"
+            "debug"
         );
         var install = await CliProcess.InvokeAsync(
             workspace.Path,
@@ -37,7 +37,7 @@ public sealed class ExternalSourceCliProcessTests
             "external-pack",
             "--accept-sources",
             "--log-level",
-            "verbose"
+            "debug"
         );
 
         await Assert.That(dryRun.ExitCode).IsEqualTo(0);

@@ -196,7 +196,7 @@ internal sealed class ExternalSourceMaterializer(
         CancellationToken cancellationToken
     )
     {
-        console.Verbose($"Materializing external source '{group.WorkspaceSourceName}'.");
+        console.Debug($"Materializing external source '{group.WorkspaceSourceName}'.");
         var timeout = TimeSpan.FromSeconds(group.Source.TimeoutSeconds ?? DefaultTimeoutSeconds);
         var preparationError = await PrepareWorkspaceAsync(
             group,
@@ -427,7 +427,7 @@ internal sealed class ExternalSourceMaterializer(
             }
         }
 
-        console.Verbose(
+        console.Debug(
             $"Materializing external source '{group.WorkspaceSourceName}': {entries.Length} files."
         );
         if (blobs.Count > 0)

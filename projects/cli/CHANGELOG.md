@@ -9,7 +9,7 @@ Update this section before creating a release tag.
 
 ### Fixed
 
-- External Git sources with many files materialize faster and report their progress in verbose logs.
+- External Git sources with many files materialize faster and report their progress in debug logs.
 
 ## Version 1.11.0 - 2026-12-05
 
