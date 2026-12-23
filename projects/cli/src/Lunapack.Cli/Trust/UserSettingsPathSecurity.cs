@@ -456,8 +456,7 @@ internal static class UserSettingsPathSecurity
     ) GetWindowsIdentity()
     {
         using var identity = WindowsIdentity.GetCurrent();
-        var user =
-            identity.User
+        var user = identity.User
             ?? throw new UnauthorizedAccessException(
                 "Current Windows user has no security identifier."
             );

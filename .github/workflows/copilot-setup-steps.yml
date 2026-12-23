@@ -18,4 +18,4 @@ jobs:
 
       - shell: bash
         name: Install RTK
-        run: curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/9cc4937dac3ba9aa27147699afe66a2842e7bffc/install.sh | sh
+        run: curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/53db0fe8254ac6589b4c7f8ff8e4d00b880a3a56/install.sh | RTK_VERSION=v1.4.0 sh

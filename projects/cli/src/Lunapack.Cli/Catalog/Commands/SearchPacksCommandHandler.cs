@@ -122,9 +122,8 @@ internal sealed class SearchPacksCommandHandler(
         }
 
         var startedAt = Stopwatch.GetTimestamp();
-        var catalog = await console.RunWithStatusAsync(
-            "Searching available packs...",
-            () => catalogService.LoadAsync(projectDirectory)
+        var catalog = await console.RunWithStatusAsync("Searching available packs...", () =>
+            catalogService.LoadAsync(projectDirectory)
         );
         if (catalog.Value is not { } catalogPacks)
         {

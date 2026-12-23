@@ -32,8 +32,7 @@ internal sealed class OciPackSource : IDisposable
         PackContentCache? packContentCache = null
     )
     {
-        _registryClient =
-            registryClient
+        _registryClient = registryClient
             ?? new OciDistributionRegistryClient(accessTokenProvider: accessTokenProvider);
         _credentialCoordinator = new OciSourceCredentialCoordinator(
             fileSystem,

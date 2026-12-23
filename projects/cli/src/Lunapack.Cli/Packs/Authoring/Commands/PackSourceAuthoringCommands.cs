@@ -187,10 +187,8 @@ internal sealed class PackSourceAuthoringCommands(PackAuthoringCommandContext co
         }
 
         var packPath = ProjectPath.NormalizeOptional(basePath)?.Trim('/');
-        var result = await context.UpdateManifestAsync(
-            manifestDirectory,
-            manifest =>
-                AddPackSource(manifest, alias, repositoryUrl, resolvedRef, packPath, description)
+        var result = await context.UpdateManifestAsync(manifestDirectory, manifest =>
+            AddPackSource(manifest, alias, repositoryUrl, resolvedRef, packPath, description)
         );
         return context.ReportMutation(
             result,

@@ -260,7 +260,7 @@ runs:
 
     - name: Upload test report
       if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
-      uses: dorny/test-reporter@a43b3a5f7366b97d083190328d2c652e1a8b6aa2 # v3.0.0
+      uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
       with:
         name: Tests
         path: '${{ runner.temp }}/dotnet-test-results/**/*.trx'
@@ -274,7 +274,7 @@ runs:
 
     - name: Generate test coverage report
       if: ${{ inputs.should-run-tests == 'true' && steps.tests.outcome == 'success' }}
-      uses: danielpalme/ReportGenerator-GitHub-Action@5f3701a41d14548c9b8e575a5c235230e515cbc0 # 5.6.0
+      uses: danielpalme/ReportGenerator-GitHub-Action@fd404d06b34ea07a99ad9bf691bfc0b2cb9fcdb4 # 5.6.3
       with:
         reports: '${{ runner.temp }}/dotnet-test-results/*/*/*/coverage.cobertura.xml'
         targetdir: TestReports

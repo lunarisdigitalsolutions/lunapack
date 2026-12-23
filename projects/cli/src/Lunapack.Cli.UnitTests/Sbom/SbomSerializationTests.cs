@@ -15,8 +15,7 @@ public sealed class SbomSerializationTests
         string targetName
     )
     {
-        var target =
-            SbomTarget.Parse(targetName)
+        var target = SbomTarget.Parse(targetName)
             ?? throw new InvalidOperationException($"Unknown test target '{targetName}'.");
         var inventory = CreateInventory();
         var json = SbomDocumentSerializer.Serialize(
@@ -93,8 +92,7 @@ public sealed class SbomSerializationTests
     )
     {
         var inventory = CreateInventory();
-        var target =
-            SbomTarget.Parse(targetName)
+        var target = SbomTarget.Parse(targetName)
             ?? throw new InvalidOperationException($"Unknown test target '{targetName}'.");
         var first = ParseObject(
             SbomDocumentSerializer.Serialize(
@@ -123,8 +121,7 @@ public sealed class SbomSerializationTests
     [Test]
     public async Task Serialize_WhenSpdx23HasManagedFiles_DoesNotClaimPackageContainment()
     {
-        var target =
-            SbomTarget.Parse("spdx-2.3")
+        var target = SbomTarget.Parse("spdx-2.3")
             ?? throw new InvalidOperationException("SPDX 2.3 target is required.");
         using var document = JsonDocument.Parse(
             SbomDocumentSerializer.Serialize(CreateInventory(), target, DateTimeOffset.UtcNow)
@@ -286,15 +283,15 @@ public sealed class SbomSerializationTests
         }
 
         return graph
-                .OfType<JsonObject>()
-                .Single(element =>
-                    string.Equals(
-                        element["type"]?.GetValue<string>(),
-                        "SpdxDocument",
-                        StringComparison.Ordinal
-                    )
-                )["spdxId"]
-                ?.GetValue<string>()
+            .OfType<JsonObject>()
+            .Single(element =>
+                string.Equals(
+                    element["type"]?.GetValue<string>(),
+                    "SpdxDocument",
+                    StringComparison.Ordinal
+                )
+            )["spdxId"]
+            ?.GetValue<string>()
             ?? throw new InvalidOperationException("SPDX 3.0.1 document spdxId is required.");
     }
 

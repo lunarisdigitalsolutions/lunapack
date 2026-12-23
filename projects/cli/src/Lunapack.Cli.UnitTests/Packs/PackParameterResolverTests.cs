@@ -884,8 +884,7 @@ public sealed class PackParameterResolverTests
         new(new PackReference("root", null), null, false)
         {
             Parameters = parameters ?? new Dictionary<string, string>(StringComparer.Ordinal),
-            ParameterValues =
-                parameterValues
+            ParameterValues = parameterValues
                 ?? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal),
             SkippedVariables = skippedVariables ?? new HashSet<string>(StringComparer.Ordinal),
         };

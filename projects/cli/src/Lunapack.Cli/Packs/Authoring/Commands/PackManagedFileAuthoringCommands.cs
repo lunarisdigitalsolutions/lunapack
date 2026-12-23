@@ -47,29 +47,22 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
                 return context.Console.Fail(normalizedResult.Error);
             }
 
-            var result = await context.UpdateManifestAsync(
-                workspace,
-                manifest =>
+            var result = await context.UpdateManifestAsync(workspace, manifest =>
+            {
+                var matches = manifest
+                    .ManagedFiles.Select((file, index) => (File: file, Index: index))
+                    .Where(item =>
+                        string.Equals(GetSelector(item.File), normalized, StringComparison.Ordinal)
+                    )
+                    .ToArray();
+                if (matches.Length != 1)
                 {
-                    var matches = manifest
-                        .ManagedFiles.Select((file, index) => (File: file, Index: index))
-                        .Where(item =>
-                            string.Equals(
-                                GetSelector(item.File),
-                                normalized,
-                                StringComparison.Ordinal
-                            )
-                        )
-                        .ToArray();
-                    if (matches.Length != 1)
-                    {
-                        return $"Managed selector '{normalized}' must match exactly one entry.";
-                    }
-
-                    manifest.ManagedFiles.RemoveAt(matches[0].Index);
-                    return null;
+                    return $"Managed selector '{normalized}' must match exactly one entry.";
                 }
-            );
+
+                manifest.ManagedFiles.RemoveAt(matches[0].Index);
+                return null;
+            });
             return context.ReportMutation(result, $"Removed managed selector '{normalized}'.");
         });
         return command;
@@ -150,9 +143,8 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
             return context.Console.Fail(prepared.Error);
         }
 
-        var result = await context.UpdateManifestAsync(
-            workspace,
-            manifest => AddSelector(manifest, values)
+        var result = await context.UpdateManifestAsync(workspace, manifest =>
+            AddSelector(manifest, values)
         );
         if (
             !result.IsSuccess
@@ -181,8 +173,7 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
             );
         }
 
-        var targetValue =
-            request.RawTarget
+        var targetValue = request.RawTarget
             ?? (
                 string.Equals(request.SelectorKind, "glob", StringComparison.Ordinal)
                     ? DeriveGlobTarget(normalizedSelector)

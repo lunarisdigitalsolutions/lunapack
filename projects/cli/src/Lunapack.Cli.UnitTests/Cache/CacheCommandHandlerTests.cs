@@ -147,10 +147,8 @@ public sealed class CacheCommandHandlerTests
         console.Profile.Capabilities.Interactive = interactive;
         var cliConsole = new CliConsole(console, CliLogLevel.Info);
         var location = new CacheLocation(CacheLocationKind.Operations, root);
-        var inventory = new CacheInventoryService(
-            fileSystem,
-            new FixedTimeProvider(now),
-            _ => [location]
+        var inventory = new CacheInventoryService(fileSystem, new FixedTimeProvider(now), _ =>
+            [location]
         );
         var cleanup = new CacheCleanupService(
             fileSystem,

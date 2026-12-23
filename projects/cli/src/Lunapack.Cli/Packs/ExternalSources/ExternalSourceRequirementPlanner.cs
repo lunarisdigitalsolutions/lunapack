@@ -17,8 +17,8 @@ internal sealed class ExternalSourceRequirementPlanner(
     ProjectPolicyEvaluator? policyEvaluator = null
 )
 {
-    private readonly ProjectPolicyEvaluator _policyEvaluator =
-        policyEvaluator ?? new ProjectPolicyEvaluator();
+    private readonly ProjectPolicyEvaluator _policyEvaluator = policyEvaluator
+        ?? new ProjectPolicyEvaluator();
 
     public async Task<ManifestOperationResult<ExternalSourceRequirementPlan>> PlanAsync(
         string projectDirectory,

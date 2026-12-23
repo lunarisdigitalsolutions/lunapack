@@ -535,8 +535,8 @@ internal sealed class CliApplication(
             return doctorService;
         }
 
-        var effectiveGitProcessRunner =
-            gitProcessRunner ?? new GitProcessRunner(nonInteractive: true);
+        var effectiveGitProcessRunner = gitProcessRunner
+            ?? new GitProcessRunner(nonInteractive: true);
         return new DoctorService(
             fileSystem,
             new ProjectStateStore(fileSystem),

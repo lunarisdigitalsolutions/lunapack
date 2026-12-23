@@ -67,29 +67,20 @@ public sealed class LifecycleHookProcessSecurityTests
             var secretValue = $"secret-{Guid.NewGuid():N}";
             var outputPath = Path.Combine(projectDirectory, "inherited.txt");
             var (executor, console) = CreateExecutor();
-            await WithEnvironmentVariableAsync(
-                secretName,
-                secretValue,
-                () =>
-                    WithEnvironmentVariableAsync(
-                        outputName,
-                        outputPath,
-                        async () =>
-                        {
-                            var result = await executor.ExecuteAsync(
-                                projectDirectory,
-                                CreateEnvironmentCaptureInvocation(secretName, outputName),
-                                CreatePolicy()
-                            );
+            await WithEnvironmentVariableAsync(secretName, secretValue, () =>
+                WithEnvironmentVariableAsync(outputName, outputPath, async () =>
+                {
+                    var result = await executor.ExecuteAsync(
+                        projectDirectory,
+                        CreateEnvironmentCaptureInvocation(secretName, outputName),
+                        CreatePolicy()
+                    );
 
-                            await Assert.That(result.Error).IsNull();
-                            await Assert.That(console.Output).Contains(secretName);
-                            await Assert.That(console.Output).DoesNotContain(secretValue);
-                            await Assert
-                                .That(File.ReadAllText(outputPath).Trim())
-                                .IsEqualTo(secretValue);
-                        }
-                    )
+                    await Assert.That(result.Error).IsNull();
+                    await Assert.That(console.Output).Contains(secretName);
+                    await Assert.That(console.Output).DoesNotContain(secretValue);
+                    await Assert.That(File.ReadAllText(outputPath).Trim()).IsEqualTo(secretValue);
+                })
             );
         });
     }
@@ -106,23 +97,19 @@ public sealed class LifecycleHookProcessSecurityTests
         {
             var name = $"LUNAPACK_TEST_{Guid.NewGuid():N}\u001B[31m";
             var (executor, console) = CreateExecutor();
-            await WithEnvironmentVariableAsync(
-                name,
-                "value",
-                async () =>
-                {
-                    var result = await executor.ExecuteAsync(
-                        projectDirectory,
-                        CreateInvocation(ShellArgument, "exit 0"),
-                        CreatePolicy()
-                    );
+            await WithEnvironmentVariableAsync(name, "value", async () =>
+            {
+                var result = await executor.ExecuteAsync(
+                    projectDirectory,
+                    CreateInvocation(ShellArgument, "exit 0"),
+                    CreatePolicy()
+                );
 
-                    await Assert.That(result.IsSuccess).IsTrue();
-                    var renderedWarning = console.Output.ReplaceLineEndings(string.Empty);
-                    await Assert.That(renderedWarning).Contains("\\u001B[31m");
-                    await Assert.That(renderedWarning).DoesNotContain(name);
-                }
-            );
+                await Assert.That(result.IsSuccess).IsTrue();
+                var renderedWarning = console.Output.ReplaceLineEndings(string.Empty);
+                await Assert.That(renderedWarning).Contains("\\u001B[31m");
+                await Assert.That(renderedWarning).DoesNotContain(name);
+            });
         });
     }
 

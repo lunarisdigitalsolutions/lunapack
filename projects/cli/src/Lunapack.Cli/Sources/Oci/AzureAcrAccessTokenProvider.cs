@@ -82,8 +82,7 @@ internal sealed class AzureAcrAccessTokenProvider : IOciAccessTokenProvider
                 new TokenRequestContext([GetAzureContainerRegistryScope(registryEndpoint.Host)]),
                 identityTimeout.Token
             );
-            var tenantId =
-                ReadTenantId(aadToken.Token)
+            var tenantId = ReadTenantId(aadToken.Token)
                 ?? Environment.GetEnvironmentVariable("AZURE_TENANT_ID")?.Trim();
             if (string.IsNullOrWhiteSpace(tenantId))
             {
@@ -129,13 +128,10 @@ internal sealed class AzureAcrAccessTokenProvider : IOciAccessTokenProvider
 
     private IAcrTokenExchangeClient GetExchangeClient(Uri registryEndpoint) =>
         _clients
-            .GetOrAdd(
-                registryEndpoint.Host,
-                host => new Lazy<IAcrTokenExchangeClient>(
-                    () => _clientFactory.Create(registryEndpoint),
-                    LazyThreadSafetyMode.ExecutionAndPublication
-                )
-            )
+            .GetOrAdd(registryEndpoint.Host, host => new Lazy<IAcrTokenExchangeClient>(
+                () => _clientFactory.Create(registryEndpoint),
+                LazyThreadSafetyMode.ExecutionAndPublication
+            ))
             .Value;
 
     private void WarnUnavailable(string registryHost)

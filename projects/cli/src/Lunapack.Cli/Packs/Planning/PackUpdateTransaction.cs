@@ -155,8 +155,7 @@ internal sealed class PackUpdateTransaction(IFileSystem fileSystem, CliConsole c
 
     private void WriteTarget(PlannedPackUpdateAction action, Rollback rollback)
     {
-        var contents =
-            action.ResultingContents
+        var contents = action.ResultingContents
             ?? throw new InvalidOperationException(
                 $"Update action for '{action.TargetPathRelativeToProject}' has no resulting content."
             );
@@ -232,34 +231,27 @@ internal sealed class PackUpdateTransaction(IFileSystem fileSystem, CliConsole c
                 var (createdFile, projectRelativePath) in _createdFiles.AsEnumerable().Reverse()
             )
             {
-                TryRestoreEntry(
-                    projectRelativePath,
-                    failures,
-                    stopOnFirstFailure,
-                    () =>
+                TryRestoreEntry(projectRelativePath, failures, stopOnFirstFailure, () =>
+                {
+                    ProjectMutationPathSecurity.EnsureNoAliases(
+                        fileSystem,
+                        ProjectDirectory,
+                        createdFile
+                    );
+                    var attributes = GetAttributesIfPresent(createdFile);
+                    if (attributes is null)
                     {
-                        ProjectMutationPathSecurity.EnsureNoAliases(
-                            fileSystem,
-                            ProjectDirectory,
-                            createdFile
-                        );
-                        var attributes = GetAttributesIfPresent(createdFile);
-                        if (attributes is null)
-                        {
-                            return;
-                        }
-
-                        if (attributes.Value.HasFlag(FileAttributes.Directory))
-                        {
-                            throw new IOException(
-                                "Rollback expected a file but found a directory."
-                            );
-                        }
-
-                        fileSystem.File.Delete(createdFile);
-                        console.Verbose($"Removed file created during rollback '{createdFile}'.");
+                        return;
                     }
-                );
+
+                    if (attributes.Value.HasFlag(FileAttributes.Directory))
+                    {
+                        throw new IOException("Rollback expected a file but found a directory.");
+                    }
+
+                    fileSystem.File.Delete(createdFile);
+                    console.Verbose($"Removed file created during rollback '{createdFile}'.");
+                });
             }
         }
 
@@ -270,21 +262,16 @@ internal sealed class PackUpdateTransaction(IFileSystem fileSystem, CliConsole c
         {
             foreach (var (path, (projectRelativePath, contents)) in _snapshots)
             {
-                TryRestoreEntry(
-                    projectRelativePath,
-                    failures,
-                    stopOnFirstFailure,
-                    () =>
-                    {
-                        ProjectMutationPathSecurity.ReplaceFile(
-                            fileSystem,
-                            ProjectDirectory,
-                            path,
-                            contents
-                        );
-                        console.Verbose($"Restored managed file '{path}' from rollback snapshot.");
-                    }
-                );
+                TryRestoreEntry(projectRelativePath, failures, stopOnFirstFailure, () =>
+                {
+                    ProjectMutationPathSecurity.ReplaceFile(
+                        fileSystem,
+                        ProjectDirectory,
+                        path,
+                        contents
+                    );
+                    console.Verbose($"Restored managed file '{path}' from rollback snapshot.");
+                });
             }
         }
 
@@ -299,43 +286,36 @@ internal sealed class PackUpdateTransaction(IFileSystem fileSystem, CliConsole c
                     .Reverse()
             )
             {
-                TryRestoreEntry(
-                    projectRelativePath,
-                    failures,
-                    stopOnFirstFailure,
-                    () =>
+                TryRestoreEntry(projectRelativePath, failures, stopOnFirstFailure, () =>
+                {
+                    ProjectMutationPathSecurity.EnsureNoAliases(
+                        fileSystem,
+                        ProjectDirectory,
+                        createdDirectory
+                    );
+                    var attributes = GetAttributesIfPresent(createdDirectory);
+                    if (attributes is null)
                     {
-                        ProjectMutationPathSecurity.EnsureNoAliases(
-                            fileSystem,
-                            ProjectDirectory,
-                            createdDirectory
-                        );
-                        var attributes = GetAttributesIfPresent(createdDirectory);
-                        if (attributes is null)
-                        {
-                            return;
-                        }
+                        return;
+                    }
 
-                        if (!attributes.Value.HasFlag(FileAttributes.Directory))
-                        {
-                            throw new IOException(
-                                "Rollback expected a directory but found a file."
-                            );
-                        }
+                    if (!attributes.Value.HasFlag(FileAttributes.Directory))
+                    {
+                        throw new IOException("Rollback expected a directory but found a file.");
+                    }
 
-                        if (fileSystem.Directory.EnumerateFileSystemEntries(createdDirectory).Any())
-                        {
-                            throw new IOException(
-                                "Directory remains non-empty after transaction rollback."
-                            );
-                        }
-
-                        fileSystem.Directory.Delete(createdDirectory);
-                        console.Verbose(
-                            $"Removed directory created during rollback '{createdDirectory}'."
+                    if (fileSystem.Directory.EnumerateFileSystemEntries(createdDirectory).Any())
+                    {
+                        throw new IOException(
+                            "Directory remains non-empty after transaction rollback."
                         );
                     }
-                );
+
+                    fileSystem.Directory.Delete(createdDirectory);
+                    console.Verbose(
+                        $"Removed directory created during rollback '{createdDirectory}'."
+                    );
+                });
             }
         }
 

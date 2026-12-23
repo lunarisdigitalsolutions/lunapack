@@ -20,8 +20,8 @@ internal sealed class LinkLifecycleService(
     ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
-    private readonly ProjectPolicyEvaluator _policyEvaluator =
-        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
+    private readonly ProjectPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
+        ?? new ProjectPolicyEvaluator();
 
     public async Task<int> InstallAsync(
         string projectDirectory,
@@ -526,8 +526,7 @@ internal sealed class LinkLifecycleService(
             return ManifestOperationResult<bool>.Success(true);
         }
 
-        var effectiveRef =
-            definition.Ref
+        var effectiveRef = definition.Ref
             ?? (source is ProjectConfiguration.GitSource gitSource ? gitSource.Ref : null);
         var evaluation = _policyEvaluator.EvaluateSource(
             configuration,

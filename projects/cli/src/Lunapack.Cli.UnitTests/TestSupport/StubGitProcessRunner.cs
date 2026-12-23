@@ -5,8 +5,7 @@ namespace Lunapack.Cli.UnitTests;
 
 internal sealed class StubGitProcessRunner(string? lsRemoteOutput = null) : IGitProcessRunner
 {
-    private readonly string _lsRemoteOutput =
-        lsRemoteOutput
+    private readonly string _lsRemoteOutput = lsRemoteOutput
         ?? string.Join(
             '\n',
             "1111111111111111111111111111111111111111\trefs/heads/main",

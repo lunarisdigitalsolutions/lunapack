@@ -50,13 +50,11 @@ internal sealed class PackCatalog : IDisposable
         _console = console;
         _operationSnapshotSecurity = operationSnapshotSecurity ?? new OperationSnapshotSecurity();
         var effectiveUserSettingsStore = userSettingsStore ?? new UserSettingsStore(fileSystem);
-        _sourceIgnoreService =
-            configuredSourceIgnoreService
+        _sourceIgnoreService = configuredSourceIgnoreService
             ?? new ConfiguredSourceIgnoreService(fileSystem, userSettingsStore);
 
         var effectiveProcessRunner = processRunner ?? new GitProcessRunner();
-        var effectiveTransportPolicy =
-            transportPolicy
+        var effectiveTransportPolicy = transportPolicy
             ?? new GitTransportPolicy(
                 new CliPreferenceService(
                     fileSystem,
@@ -75,8 +73,7 @@ internal sealed class PackCatalog : IDisposable
         );
         _localPackDiscovery = new LocalPackDiscovery(fileSystem, console);
         _ownsOciPackSource = ociPackSource is null;
-        _ociPackSource =
-            ociPackSource
+        _ociPackSource = ociPackSource
             ?? new OciPackSource(
                 fileSystem,
                 console,
