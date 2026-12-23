@@ -617,7 +617,7 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
   )
   assert.match(
     dotnetBuildAction,
-    /dorny\/test-reporter@[0-9a-f]{40} # v3\.0\.0/
+    /dorny\/test-reporter@[0-9a-f]{40} # v3\.3\.1/
   )
   assert.match(dotnetBuildAction, /reporter: dotnet-trx/)
   assert.match(
