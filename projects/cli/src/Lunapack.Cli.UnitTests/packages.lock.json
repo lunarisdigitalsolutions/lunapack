@@ -47,9 +47,9 @@
       },
       "YamlDotNet": {
         "type": "Direct",
-        "requested": "[18.1.1, )",
-        "resolved": "18.1.1",
-        "contentHash": "K/mJp2XLo+4WXQqCIQmY1wBg5rUOq/sNcVUqF5jukMswYKVVzOPMVMDTBfTCOvyLIk9CXSVemJBaIMu2aDHQIg=="
+        "requested": "[18.1.2, )",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
       },
       "Azure.Core": {
         "type": "Transitive",
@@ -241,11 +241,11 @@
           "Azure.Identity": "[1.21.0, )",
           "Microsoft.Extensions.FileSystemGlobbing": "[11.0.1, )",
           "NuGet.Versioning": "[8.0.1, )",
-          "Scriban": "[7.6.1, )",
+          "Scriban": "[7.7.0, )",
           "Spectre.Console": "[0.57.2, )",
           "System.CommandLine": "[3.0.1, )",
           "System.IO.Abstractions": "[23.1.1, )",
-          "YamlDotNet": "[18.1.1, )"
+          "YamlDotNet": "[18.1.2, )"
         }
       },
       "Azure.Containers.ContainerRegistry": {
@@ -280,9 +280,9 @@
       },
       "Scriban": {
         "type": "CentralTransitive",
-        "requested": "[7.6.1, )",
-        "resolved": "7.6.1",
-        "contentHash": "EHEiHXenLu4qbPE+pplWzPKX937juMGW5BPVCHF8pyllWvQP0H57BAtWxiyMTk4G+aKH8iHLKgcoYSHemP6DJg=="
+        "requested": "[7.7.0, )",
+        "resolved": "7.7.0",
+        "contentHash": "xmTqRfXPH2VXY5Go2oQSbfyvy38+c9eIgyyKNZTlYgbx1+4YGLPJ0Q4xNOD0BwQwxRtyafgFT7J214kY5ZpTtg=="
       },
       "Spectre.Console": {
         "type": "CentralTransitive",
