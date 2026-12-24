@@ -1260,14 +1260,15 @@ function Invoke-LunaProcess {
         [switch]$CountRegistryRequests
     )
 
-    # A command stopped by the time budget is no finding: its sample is dropped.
-    # One stopped by the command timeout is recorded as timed out.
+    # A command stopped by the time budget is no failure: its sample is dropped
+    # and the operation notes the stop. One stopped by the command timeout is
+    # recorded as timed out.
     $remainingSeconds = Get-RemainingSeconds
     $budgetEndsFirst = $remainingSeconds -lt $CommandTimeoutSeconds
     $timeoutSeconds = [math]::Min([double]$CommandTimeoutSeconds, $remainingSeconds)
     if ($timeoutSeconds -le 0) {
         return [pscustomobject]@{
-            ExitCode = $null; TimedOut = $false; OutOfBudget = $true
+            ExitCode = $null; TimedOut = $false; OutOfBudget = $true; BudgetStopSeconds = $null
             Output = ''; Error = ''; Seconds = 0.0; PeakMemory = $null; Counters = $null
         }
     }
@@ -1390,6 +1391,8 @@ function Invoke-LunaProcess {
         ExitCode    = $exitCode
         TimedOut    = $timedOut -and -not $budgetEndsFirst
         OutOfBudget = $timedOut -and $budgetEndsFirst
+        # Set when the budget ended while the command was running.
+        BudgetStopSeconds = if ($timedOut -and $budgetEndsFirst) { $stopwatch.Elapsed.TotalSeconds } else { $null }
         Output      = $output
         Error       = $errorOutput
         Seconds     = $stopwatch.Elapsed.TotalSeconds
@@ -1427,6 +1430,7 @@ function Invoke-LunaSetup {
             "Setup command 'luna $($Arguments -join ' ')' $(Get-CommandOutcome $result): $($result.Error)$($result.Output)"
         )
         $exception.Data['OutOfBudget'] = $result.OutOfBudget
+        $exception.Data['BudgetStopSeconds'] = $result.BudgetStopSeconds
         $exception.Data['TimedOut'] = $result.TimedOut
         $exception.Data['ExitCode'] = $result.ExitCode
         throw $exception
@@ -1509,6 +1513,30 @@ function Set-OperationFailure {
     }
 }
 
+# A command that hangs when little of the budget is left ends by the budget, not
+# by the command timeout, and is no failure. The note keeps it visible.
+function Set-BudgetStop {
+    param(
+        [Parameter(Mandatory)]
+        $Operation,
+        [Parameter(Mandatory)]
+        [ValidateSet('setup', 'cold', 'warm')]
+        [string]$State,
+        # Null when the budget had ended before the command could start.
+        [Nullable[double]]$Seconds
+    )
+
+    if ($null -eq $Seconds) {
+        return
+    }
+    $Operation.BudgetStop = [ordered]@{ state = $State; seconds = [double]$Seconds }
+    Write-Information ([string]::Format(
+            $invariantCulture,
+            '[{0}] {1} command stopped by the time budget after {2:F0}s.',
+            $Operation.Definition.Id, $State, $Seconds
+        )) -InformationAction Continue
+}
+
 # Takes one sample. A cold sample starts from a new profile, caches and workspace.
 function Invoke-Sample {
     param(
@@ -1539,6 +1567,7 @@ function Invoke-Sample {
         }
         catch {
             if ($_.Exception.Data['OutOfBudget'] -eq $true) {
+                Set-BudgetStop -Operation $Operation -State setup -Seconds $_.Exception.Data['BudgetStopSeconds']
                 return
             }
             Set-OperationFailure -Operation $Operation -State setup -Message $_.Exception.Message `
@@ -1555,6 +1584,7 @@ function Invoke-Sample {
             return
         }
         if ($result.OutOfBudget) {
+            Set-BudgetStop -Operation $Operation -State $State -Seconds $result.BudgetStopSeconds
             return
         }
         if ($result.TimedOut -or $result.ExitCode -ne 0) {
@@ -1586,6 +1616,7 @@ function New-Operation {
             warm = [System.Collections.Generic.List[object]]::new()
         }
         Failure     = $null
+        BudgetStop  = $null
         Stopwatch   = [System.Diagnostics.Stopwatch]::new()
     }
 }
@@ -1620,6 +1651,7 @@ function ConvertTo-Measurement {
         arguments      = [string[]]$definition.Arguments
         status         = $status
         harnessSeconds = $Operation.Stopwatch.Elapsed.TotalSeconds
+        budgetStop     = $Operation.BudgetStop
         cold           = ConvertTo-SampleGroup -Results $Operation.Samples.cold.ToArray()
         warm           = ConvertTo-SampleGroup -Results $Operation.Samples.warm.ToArray()
     }
@@ -2107,14 +2139,15 @@ if ($removeWorkspace) {
 
 Write-Information ([string]::Format(
         $invariantCulture,
-        '{0} operations in {1:F1}s: {2} completed, {3} with fewer warm samples, {4} failed, {5} timed out, {6} skipped.',
+        '{0} operations in {1:F1}s: {2} completed, {3} with fewer warm samples, {4} failed, {5} timed out, {6} skipped; {7} stopped by the time budget while running.',
         $measured.Count,
         $totalTime.Elapsed.TotalSeconds,
         @($measured | Where-Object { $_.status -eq 'completed' }).Count,
         @($measured | Where-Object { $_.status -eq 'partial' }).Count,
         @($measured | Where-Object { $_.status -eq 'failed' }).Count,
         @($measured | Where-Object { $_.status -eq 'timed-out' }).Count,
-        @($measured | Where-Object { $_.status -eq 'skipped' }).Count
+        @($measured | Where-Object { $_.status -eq 'skipped' }).Count,
+        @($measured | Where-Object { $null -ne $_.budgetStop }).Count
     )) -InformationAction Continue
 
 if ($null -ne $failure) {

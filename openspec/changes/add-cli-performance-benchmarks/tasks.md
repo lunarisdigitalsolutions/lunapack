@@ -18,6 +18,7 @@
 - [x] 2.6 Take every cold sample before the warm samples, bound each command
       by a timeout and the time budget, and rewrite the result while running.
 - [x] 2.7 Record exit code, output and counters of failed commands.
+- [x] 2.8 Note which command the time budget stopped and after how long.
 
 ## 3. Comparison
 

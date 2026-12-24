@@ -104,6 +104,7 @@ function measurement({
     arguments: [operation],
     status: 'completed',
     harnessSeconds: 20,
+    budgetStop: null,
     cold: sampleGroup(cold, counters),
     warm: sampleGroup(warm, counters)
   }
@@ -1503,6 +1504,78 @@ test('harness survives result writes that fail and reports the last one', () => 
     assert.match(log, /1 operations in [0-9.]+s: 1 completed/)
     assert.equal(result.status, 1, log)
     assert.match(log, /Unable to write the benchmark result to /)
+  })
+})
+
+test('harness notes the command that the time budget stopped', () => {
+  withTemporaryDirectory((directory) => {
+    // Hangs on everything but --version. With a command timeout above the
+    // budget, the budget ends the first setup command.
+    const windows = process.platform === 'win32'
+    const fake = join(directory, windows ? 'luna.cmd' : 'luna')
+    writeFileSync(
+      fake,
+      windows
+        ? '@echo off\r\nif "%~1"=="--version" (echo luna 0.0.0-hang& exit /b 0)\r\nping -n 600 127.0.0.1 >nul\r\n'
+        : '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "luna 0.0.0-hang"; exit 0; fi\nsleep 600\n'
+    )
+    if (!windows) chmodSync(fake, 0o755)
+    const resultPath = join(directory, 'result.json')
+
+    const result = runHarness(
+      '-LunaPath',
+      fake,
+      '-Workspace',
+      join(directory, 'w'),
+      '-Tiers',
+      '10',
+      '-Scenarios',
+      'composite',
+      '-Samples',
+      '1',
+      '-TimeBudgetSeconds',
+      '15',
+      '-CommandTimeoutSeconds',
+      '120',
+      '-ResultPath',
+      resultPath
+    )
+
+    assert.equal(result.status, 0, result.stderr + result.stdout)
+    assert.match(
+      result.stdout,
+      /\[composite\/discover\] setup command stopped by the time budget after [0-9]+s\./
+    )
+    assert.match(result.stdout, /4 skipped; 1 stopped by the time budget/)
+    const results = JSON.parse(readFileSync(resultPath, 'utf8'))
+    assert.deepEqual(validateResults(results), [])
+    // Not a failure and not timed out, but not silent either.
+    assert.deepEqual(results.failures, [])
+    assert.deepEqual(
+      results.measurements.map((item) => item.status),
+      ['skipped', 'skipped', 'skipped', 'skipped']
+    )
+    const [stopped, ...others] = results.measurements
+    assert.equal(stopped.id, 'composite/discover')
+    assert.equal(stopped.budgetStop.state, 'setup')
+    assert.ok(
+      stopped.budgetStop.seconds > 0 && stopped.budgetStop.seconds <= 15,
+      `${stopped.budgetStop.seconds}`
+    )
+    // The operations after it never started a command.
+    assert.deepEqual(
+      others.map((item) => item.budgetStop),
+      [null, null, null]
+    )
+
+    const summary = renderSummary(results, {
+      failures: analyzeFailures(results)
+    })
+    assert.match(
+      summary,
+      /Stopped by the time budget while running: `composite\/discover` \(setup command, after [0-9]+ s\)\. Such a command is not counted as failed or timed out; the command timeout is 120 s\./
+    )
+    assert.match(summary, /- \*\*No operation was measured\.\*\*/)
   })
 })
 

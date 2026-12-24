@@ -131,7 +131,8 @@ The harness writes one JSON document that follows
   each generated repository.
 - `metrics`: for each metric whether it is available, how it was measured, and
   for peak memory its scope.
-- `measurements`: one entry per operation with a `status`, a `cold` and a
+- `measurements`: one entry per operation with a `status`, a `budgetStop` note
+  that is `null` for all but a command the time budget stopped, a `cold` and a
   `warm` group. Each group holds `wallSeconds` and `peakMemoryBytes` with `n`,
   `min`, `median`, `max`, `mean`, `mad`, `cv` and the raw `values`, plus
   `counters`.
@@ -149,7 +150,12 @@ The harness writes one JSON document that follows
 
 A command that the time budget stops is not a failure: its sample is dropped
 and the operation stays `partial` or `skipped`. Only the command timeout makes
-an operation `timed-out`, so keep it well below the time budget.
+an operation `timed-out`, so keep it well below the time budget. A command that
+hangs when less than the command timeout is left of the budget therefore ends
+by the budget. To keep that visible, the operation records in `budgetStop`
+which command the budget stopped (`setup`, `cold` or `warm`) and after how
+many seconds, and the summary lists it as stopped by the time budget while
+running. At most one operation of a run has this note.
 
 For a failed operation the log gets one line: what happened and the line of
 output that names the error. The output itself is only in the result file. It

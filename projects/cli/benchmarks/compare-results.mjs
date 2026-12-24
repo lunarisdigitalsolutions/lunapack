@@ -679,6 +679,24 @@ export function renderSummary(
       ''
     )
   }
+  // A command that hangs when little of the budget is left ends this way and
+  // not as timed out. Listing it with its running time keeps that visible.
+  const stopped = result.measurements.filter(
+    (measurement) => measurement.budgetStop
+  )
+  if (stopped.length > 0) {
+    lines.push(
+      'Stopped by the time budget while running: ' +
+        stopped
+          .map(
+            (measurement) =>
+              `${code(measurement.id)} (${measurement.budgetStop.state} command, after ${measurement.budgetStop.seconds.toFixed(0)} s)`
+          )
+          .join(', ') +
+        `. Such a command is not counted as failed or timed out; the command timeout is ${configuration.commandTimeoutSeconds} s.`,
+      ''
+    )
+  }
   for (const [name, metric] of Object.entries(metrics)) {
     if (!metric.available) {
       lines.push(

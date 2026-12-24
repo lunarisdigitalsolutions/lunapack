@@ -81,6 +81,12 @@ SHALL rewrite the result file while it runs.
   with fewer warm samples than requested are recorded as partial, and no
   failure is recorded for the command the budget stopped
 
+#### Scenario: Note the command that the time budget stopped
+
+- **WHEN** the time budget ends while a command is running
+- **THEN** the operation records which command was stopped and after how many
+  seconds, and the summary lists the operation as stopped by the time budget
+
 #### Scenario: Skip operations after the time budget
 
 - **WHEN** a time budget ends before an operation has a cold sample
