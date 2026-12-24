@@ -8,7 +8,7 @@ graphs and managed targets are compatible.
 List roots in the order Luna should process them:
 
 ```powershell
-luna install license-mit@1.0.0 dotnet-editorconfig@1.0.0 `
+luna install repository-license-mit@1.0.0 dotnet-editorconfig@1.0.0 `
   --dry-run `
   --scripts skip
 ```
@@ -41,7 +41,7 @@ otherwise apply to each requested root.
 Remove `--dry-run` after reviewing every root and dependency:
 
 ```powershell
-luna install license-mit@1.0.0 dotnet-editorconfig@1.0.0 `
+luna install repository-license-mit@1.0.0 dotnet-editorconfig@1.0.0 `
   --scripts skip
 luna audit
 ```

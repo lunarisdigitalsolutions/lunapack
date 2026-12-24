@@ -10,6 +10,9 @@ Run these authoring commands against a synthetic pack created with
 Only merge strategies may share one target. Add the selector with
 `--strategy merge:<method>` and test it against representative consumer content.
 
+[Share files between packs](../explanation/shared-files.md) says which method
+to use for which file, and what to do when no merge method fits.
+
 Sharing applies across different pack IDs. Two selectors from the same pack
 cannot resolve to one target, even when both use merge strategies. Directory or
 glob expansion and consumer remapping can create this collision, so verify the

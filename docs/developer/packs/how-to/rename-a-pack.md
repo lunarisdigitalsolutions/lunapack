@@ -19,10 +19,10 @@ updates their project files.
 2. In `pack.yml`, change `id`, keep `version`, and add `replaces`:
 
    ```yml
-   id: gitignore-baseline
+   id: repository-gitignore
    version: 1.0.0
    replaces:
-     - gitignore-general
+     - gitignore-baseline
    ```
 
 3. Repeat this for every version you keep in the catalog. Versions of the
@@ -37,7 +37,7 @@ updates their project files.
 From a project that uses the catalog as a source, run:
 
 ```powershell
-luna validate gitignore-general
+luna validate gitignore-baseline
 ```
 
 Luna reports the redirect and validates the new pack. Validation fails when:
@@ -53,7 +53,7 @@ verify the earlier version, for example in a shallow clone.
 ## Publish the rename to an OCI registry
 
 ```powershell
-luna publish ./gitignore-baseline --target registry
+luna publish ./repository-gitignore --target registry
 ```
 
 Luna publishes the new pack, then adds a redirect to the repository of the
@@ -71,11 +71,11 @@ because the version you renamed already records it.
 If you rename the pack again, list both earlier IDs in the newest pack:
 
 ```yml
-id: gitignore-standard
+id: repository-ignore-rules
 version: 1.0.0
 replaces:
+  - repository-gitignore
   - gitignore-baseline
-  - gitignore-general
 ```
 
 See [Update packs](../../update-packs.md#update-renamed-packs) for what

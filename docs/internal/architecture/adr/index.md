@@ -69,7 +69,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0063](0063-organize-cli-tests-by-feature-and-scenario.md)                  | Organize CLI tests by feature and broader tests by scenario.                            |
 | [ADR-0064](0064-ground-pack-examples-in-testable-catalogs.md)                   | Separate maintained consumer examples from synthetic pack-authoring workflows.          |
 | [ADR-0065](0065-organize-packs-by-release-and-payload-purpose.md)               | Superseded by ADR-0066.                                                                 |
-| [ADR-0066](0066-organize-maintained-packs-by-family-and-role.md)                | Organize maintained packs by stable family, then role or concern.                       |
+| [ADR-0066](0066-organize-maintained-packs-by-family-and-role.md)                | Superseded by ADR-0121.                                                                 |
 | [ADR-0067](0067-own-and-package-the-cli-changelog.md)                           | Superseded by ADR-0068.                                                                 |
 | [ADR-0068](0068-publish-nuget-previews-from-main.md)                            | Unify stable and preview CLI releases in one artifact-backed pipeline.                  |
 | [ADR-0069](0069-revalidate-git-source-cache-entries.md)                         | Superseded by ADR-0104.                                                                 |
@@ -124,6 +124,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0118](0118-avoid-waiting-for-generated-cache-leases.md)                    | Allocate generated cache paths without waiting for a held lease.                        |
 | [ADR-0119](0119-redirect-renamed-packs-from-the-new-release.md)                 | Redirect renamed packs through `replaces` and separate OCI redirect artifacts.          |
 | [ADR-0120](0120-pin-the-exact-dotnet-sdk-for-locked-restores.md)                | Target .NET 11, pin the exact SDK and check lock alignment before locked restore.       |
+| [ADR-0121](0121-flatten-maintained-packs-and-name-them-by-family.md)            | Keep maintained packs flat and name them `{family}-{capability}[-{variant}]`.           |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

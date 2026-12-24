@@ -3,17 +3,17 @@ packs:
   - id: dotnet-gitignore
   - id: dotnet-sdk-10
   - id: dotnet-editorconfig
-  - id: csharpier
+  - id: dotnet-csharpier
   - id: dotnet-project
     version: 1.0.0
-  - id: madr-template
+  - id: docs-madr-template
     version: 1.0.0
   - destination: docs/internal/development/coding-guidelines
-    id: clean-code-guidelines
+    id: docs-clean-code-guidelines
   - destination: docs/internal/development/coding-guidelines
-    id: csharp-guidelines
-  - id: license-mit
-  - id: gitignore-baseline
+    id: dotnet-csharp-guidelines
+  - id: repository-license-mit
+  - id: repository-gitignore
   - id: github-commitlint-workflow
   - id: github-pull-request-gate-workflow
   - id: dotnet-repository

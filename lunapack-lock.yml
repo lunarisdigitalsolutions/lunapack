@@ -15,7 +15,7 @@ packs:
           method: section
           type: merge
         targetPath: .gitignore
-    packPath: ecosystems/dotnet/components/dotnet-gitignore/1.0.0
+    packPath: dotnet-gitignore/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -32,7 +32,7 @@ packs:
           method: json
           type: merge
         targetPath: global.json
-    packPath: ecosystems/dotnet/components/dotnet-sdk-10/1.0.0
+    packPath: dotnet-sdk-10/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -41,7 +41,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs: []
-    id: editorconfig-baseline
+    id: repository-editorconfig
     managedFiles:
       - content: IyBCRUdJTiBMdW5hUGFjayBnZW5lcmFsIEVkaXRvckNvbmZpZwpbKl0KY2hhcnNldCA9IHV0Zi04CmVuZF9vZl9saW5lID0gbGYKaW5zZXJ0X2ZpbmFsX25ld2xpbmUgPSB0cnVlCmluZGVudF9zdHlsZSA9IHNwYWNlCmluZGVudF9zaXplID0gMgp0cmltX3RyYWlsaW5nX3doaXRlc3BhY2UgPSB0cnVlCgpbKi57bWQsbWR4fV0KbWF4X2xpbmVfbGVuZ3RoID0gb2ZmCnRyaW1fdHJhaWxpbmdfd2hpdGVzcGFjZSA9IGZhbHNlCgpbKi57anNvbix4bWwseW1sLHlhbWx9XQppbmRlbnRfc2l6ZSA9IDIKIyBFTkQgTHVuYVBhY2sgZ2VuZXJhbCBFZGl0b3JDb25maWcK
         declaredTargetPath: .editorconfig
@@ -50,7 +50,7 @@ packs:
           method: section
           type: merge
         targetPath: .editorconfig
-    packPath: repository/baselines/editorconfig-baseline/1.0.0
+    packPath: repository-editorconfig/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -68,7 +68,7 @@ packs:
           method: section
           type: merge
         targetPath: .editorconfig
-    packPath: ecosystems/dotnet/components/dotnet-csharp-editorconfig/1.0.0
+    packPath: dotnet-csharp-editorconfig/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -77,13 +77,13 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs:
-      - id: editorconfig-baseline
+      - id: repository-editorconfig
         version: 1.0.0
       - id: dotnet-csharp-editorconfig
         version: 1.0.0
     id: dotnet-editorconfig
     managedFiles: []
-    packPath: ecosystems/dotnet/profiles/dotnet-editorconfig/1.0.0
+    packPath: dotnet-editorconfig/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -92,7 +92,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs: []
-    id: csharpier
+    id: dotnet-csharpier
     managedFiles:
       - declaredTargetPath: dotnet-tools.json
         sha256: 1C2DC30A012C734013C2E5030ED75EAEC2510403C3A30B727C50558B12A65712
@@ -100,7 +100,7 @@ packs:
           method: json
           type: merge
         targetPath: dotnet-tools.json
-    packPath: tooling/configuration/csharpier/1.0.0
+    packPath: dotnet-csharpier/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -117,7 +117,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: Directory.Build.props
-    packPath: ecosystems/dotnet/components/dotnet-build-config/1.0.0
+    packPath: dotnet-build-config/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -134,7 +134,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: Directory.Packages.props
-    packPath: ecosystems/dotnet/components/dotnet-central-package-management/1.0.0
+    packPath: dotnet-central-package-management/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -149,7 +149,7 @@ packs:
         version: 1.0.0
     id: dotnet-project
     managedFiles: []
-    packPath: ecosystems/dotnet/profiles/dotnet-project/1.0.0
+    packPath: dotnet-project/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -158,7 +158,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs: []
-    id: madr-template
+    id: docs-madr-template
     managedFiles:
       - declaredTargetPath: docs/adr/template.md
         sha256: 719EC1865DCFE2E769B206C5B2DA8E508DA1A9CA351ACC0D09AB641934AD4EB1
@@ -166,7 +166,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: docs/internal/architecture/adr/template.md
-    packPath: repository/documentation/madr-template/1.0.0
+    packPath: docs-madr-template/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -176,7 +176,7 @@ packs:
     destination: docs/internal/development/coding-guidelines
     externalSources: {}
     packs: []
-    id: clean-code-guidelines
+    id: docs-clean-code-guidelines
     managedFiles:
       - declaredTargetPath: clean-code.md
         sha256: FCFB2189F090A79189BFC66BDD6E24B456BF6619290FA8165159C568DB1BE6C3
@@ -184,7 +184,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: docs/internal/development/coding-guidelines/clean-code.md
-    packPath: repository/guidance/clean-code-guidelines/1.0.0
+    packPath: docs-clean-code-guidelines/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -194,7 +194,7 @@ packs:
     destination: docs/internal/development/coding-guidelines
     externalSources: {}
     packs: []
-    id: csharp-guidelines
+    id: dotnet-csharp-guidelines
     managedFiles:
       - declaredTargetPath: csharp.md
         sha256: 1BA39421B5C119373BB6F7B57C9768CD53F84699E8397E5187B99EB0F31FB9FE
@@ -202,7 +202,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: docs/internal/development/coding-guidelines/csharp.md
-    packPath: repository/guidance/csharp-guidelines/1.0.0
+    packPath: dotnet-csharp-guidelines/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -211,7 +211,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs: []
-    id: license-mit
+    id: repository-license-mit
     managedFiles:
       - declaredTargetPath: LICENSE.md
         sha256: F602B91C46DDF2C380F178700AC57C66637B633EFE11129CC6206E94ADE58C12
@@ -219,7 +219,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: LICENSE.md
-    packPath: repository/legal/license-mit/1.0.0
+    packPath: repository-license-mit/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -228,7 +228,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs: []
-    id: gitignore-baseline
+    id: repository-gitignore
     managedFiles:
       - content: IyBCRUdJTiBMdW5hcGFjayBnZW5lcmFsIGlnbm9yZXMKIyBPcGVyYXRpbmctc3lzdGVtIGZpbGVzCi5EU19TdG9yZQpUaHVtYnMuZGIKCiMgRWRpdG9yLWxvY2FsIGZpbGVzCi52c2NvZGUvKgohLnZzY29kZS9zZXR0aW5ncy5qc29uCiEudnNjb2RlL3Rhc2tzLmpzb24KIS52c2NvZGUvbGF1bmNoLmpzb24KIS52c2NvZGUvZXh0ZW5zaW9ucy5qc29uCiEudnNjb2RlLyouY29kZS1zbmlwcGV0cwohKi5jb2RlLXdvcmtzcGFjZQoqLnZzaXgKIyBFTkQgTHVuYXBhY2sgZ2VuZXJhbCBpZ25vcmVz
         declaredTargetPath: .gitignore
@@ -237,7 +237,7 @@ packs:
           method: section
           type: merge
         targetPath: .gitignore
-    packPath: repository/baselines/gitignore-baseline/1.0.0
+    packPath: repository-gitignore/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -246,7 +246,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs: []
-    id: commitlint
+    id: repository-commitlint
     managedFiles:
       - declaredTargetPath: .commitlintrc.cjs
         sha256: 570D5388F1C6024332B1187B3224899827A25325266447DEC4D3FDE3C757577A
@@ -260,7 +260,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: docs/developer/conventional-commits.md
-    packPath: tooling/configuration/commitlint/1.0.0
+    packPath: repository-commitlint/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -269,7 +269,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs:
-      - id: commitlint
+      - id: repository-commitlint
         version: 1.0.0
     id: github-commitlint-workflow
     managedFiles:
@@ -285,7 +285,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: docs/developer/github-actions/pull-request-validation.md
-    packPath: platforms/github/actions/github-commitlint-workflow/1.0.0
+    packPath: github-commitlint-workflow/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -314,7 +314,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: docs/developer/github-actions/pull-request-check-gate.md
-    packPath: platforms/github/actions/github-pull-request-gate-workflow/1.0.0
+    packPath: github-pull-request-gate-workflow/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -323,7 +323,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs: []
-    id: vscode-dotnet-workspace
+    id: dotnet-vscode-workspace
     managedFiles:
       - declaredTargetPath: .vscode/settings.json
         sha256: 6D64710A45F011DC409DC2858A24BFFB425FAAAE6C36B38F3849C48800EA4D3B
@@ -337,7 +337,7 @@ packs:
           method: json
           type: merge
         targetPath: .vscode/extensions.json
-    packPath: ecosystems/dotnet/integrations/vscode-dotnet-workspace/1.0.0
+    packPath: dotnet-vscode-workspace/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -346,7 +346,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs:
-      - id: gitignore-baseline
+      - id: repository-gitignore
         version: 1.0.0
       - id: dotnet-gitignore
         version: 1.0.0
@@ -354,15 +354,15 @@ packs:
         version: 1.0.0
       - id: dotnet-editorconfig
         version: 1.0.0
-      - id: csharpier
+      - id: dotnet-csharpier
         version: 1.0.0
       - id: dotnet-project
         version: 1.0.0
-      - id: vscode-dotnet-workspace
+      - id: dotnet-vscode-workspace
         version: 1.0.0
     id: dotnet-repository
     managedFiles: []
-    packPath: ecosystems/dotnet/foundations/dotnet-repository/1.0.0
+    packPath: dotnet-repository/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -377,7 +377,7 @@ packs:
         version: 1.0.0
     id: github-pull-request-quality
     managedFiles: []
-    packPath: platforms/github/actions/github-pull-request-quality/1.0.0
+    packPath: github-pull-request-quality/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -394,7 +394,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/husky/core/husky/1.0.0
+    packPath: husky/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -411,7 +411,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/lint-staged/core/lint-staged/1.0.0
+    packPath: lint-staged/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -432,7 +432,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: .husky/pre-commit
-    packPath: tooling/husky/integrations/husky-lint-staged/1.0.0
+    packPath: husky-lint-staged/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -441,7 +441,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs: []
-    id: markdownlint-config
+    id: docs-markdownlint-config
     managedFiles:
       - declaredTargetPath: .markdownlint.json
         sha256: 9AD22E43564E4C076EB491A1ECD38B015398C07568F2B3BE2305D4F8B37673E5
@@ -449,7 +449,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: .markdownlint.json
-    packPath: tooling/configuration/markdownlint-config/1.0.0
+    packPath: docs-markdownlint-config/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -460,7 +460,7 @@ packs:
     packs:
       - id: lint-staged
         version: 1.0.0
-      - id: markdownlint-config
+      - id: docs-markdownlint-config
         version: 1.0.0
     id: lint-staged-markdownlint
     managedFiles:
@@ -470,7 +470,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/lint-staged/integrations/lint-staged-markdownlint/1.0.0
+    packPath: lint-staged-markdownlint/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -479,7 +479,7 @@ packs:
     sourceName: repository-packs
     externalSources: {}
     packs: []
-    id: prettier-config
+    id: repository-prettier-config
     managedFiles:
       - declaredTargetPath: package.json
         sha256: 3CF65FA51C6EE4330773316CEDAE509D970A16B07B4290869C4FF656D2F9EFD4
@@ -493,7 +493,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: prettier.config.cjs
-    packPath: tooling/configuration/prettier-config/1.0.0
+    packPath: repository-prettier-config/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -504,7 +504,7 @@ packs:
     packs:
       - id: lint-staged-markdownlint
         version: 1.0.0
-      - id: prettier-config
+      - id: repository-prettier-config
         version: 1.0.0
     id: lint-staged-markdown
     managedFiles:
@@ -514,7 +514,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/lint-staged/integrations/lint-staged-markdown/1.0.0
+    packPath: lint-staged-markdown/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -525,7 +525,7 @@ packs:
     packs:
       - id: lint-staged
         version: 1.0.0
-      - id: prettier-config
+      - id: repository-prettier-config
         version: 1.0.0
     id: lint-staged-json
     managedFiles:
@@ -535,7 +535,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/lint-staged/integrations/lint-staged-json/1.0.0
+    packPath: lint-staged-json/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -546,7 +546,7 @@ packs:
     packs:
       - id: lint-staged
         version: 1.0.0
-      - id: prettier-config
+      - id: repository-prettier-config
         version: 1.0.0
     id: lint-staged-html
     managedFiles:
@@ -556,7 +556,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/lint-staged/integrations/lint-staged-html/1.0.0
+    packPath: lint-staged-html/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -567,7 +567,7 @@ packs:
     packs:
       - id: lint-staged
         version: 1.0.0
-      - id: prettier-config
+      - id: repository-prettier-config
         version: 1.0.0
     id: lint-staged-yaml
     managedFiles:
@@ -577,7 +577,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/lint-staged/integrations/lint-staged-yaml/1.0.0
+    packPath: lint-staged-yaml/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -588,7 +588,7 @@ packs:
     packs:
       - id: lint-staged
         version: 1.0.0
-      - id: prettier-config
+      - id: repository-prettier-config
         version: 1.0.0
     id: lint-staged-css
     managedFiles:
@@ -598,7 +598,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/lint-staged/integrations/lint-staged-css/1.0.0
+    packPath: lint-staged-css/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -609,7 +609,7 @@ packs:
     packs:
       - id: lint-staged
         version: 1.0.0
-      - id: prettier-config
+      - id: repository-prettier-config
         version: 1.0.0
     id: lint-staged-scss
     managedFiles:
@@ -619,7 +619,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/lint-staged/integrations/lint-staged-scss/1.0.0
+    packPath: lint-staged-scss/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -642,7 +642,7 @@ packs:
         version: 1.0.0
     id: lint-staged-quality
     managedFiles: []
-    packPath: tooling/lint-staged/profiles/lint-staged-quality/1.0.0
+    packPath: lint-staged-quality/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -661,7 +661,7 @@ packs:
           method: json
           type: merge
         targetPath: package.json
-    packPath: tooling/lint-staged/integrations/lint-staged-csharp/1.0.0
+    packPath: lint-staged-csharp/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -676,7 +676,7 @@ packs:
         version: 1.0.0
     id: lint-staged-dotnet-quality
     managedFiles: []
-    packPath: tooling/lint-staged/profiles/lint-staged-dotnet-quality/1.0.0
+    packPath: lint-staged-dotnet-quality/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -691,7 +691,7 @@ packs:
         version: 1.0.0
     id: husky-lint-staged-dotnet-quality
     managedFiles: []
-    packPath: tooling/husky/profiles/husky-lint-staged-dotnet-quality/1.0.0
+    packPath: husky-lint-staged-dotnet-quality/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
   - sourceIdentity:
@@ -708,7 +708,7 @@ packs:
           method: overwrite
           type: copy
         targetPath: .github/workflows/copilot-setup-steps.yml
-    packPath: platforms/github/actions/github-copilot-setup-workflow/1.0.0
+    packPath: github-copilot-setup-workflow/1.0.0
     sourcePath: projects/packs
     version: 1.0.0
 schemaVersion: 1

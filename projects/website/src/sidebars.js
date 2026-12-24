@@ -86,6 +86,7 @@ const sidebars = {
           items: [
             'packs/explanation/scope-taxonomy-and-naming',
             'packs/explanation/composition-and-lifecycle',
+            'packs/explanation/shared-files',
             'packs/explanation/ownership-and-safety'
           ]
         }

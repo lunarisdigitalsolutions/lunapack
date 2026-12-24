@@ -8,7 +8,7 @@ values to any pack with a matching parameter name.
 Use repeatable `--parameter` or `-p` options:
 
 ```powershell
-luna install license-mit@1.0.0 `
+luna install repository-license-mit@1.0.0 `
   --parameter companyName="Lunaris Digital Solutions"
 ```
 
@@ -54,8 +54,8 @@ all variable matching with `--no-variables`, or exclude selected names with a
 repeatable `--skip-variable` option:
 
 ```powershell
-luna install license-mit@1.0.0 --no-variables
-luna install license-mit@1.0.0 --skip-variable companyName
+luna install repository-license-mit@1.0.0 --no-variables
+luna install repository-license-mit@1.0.0 --skip-variable companyName
 ```
 
 Remove a value when the project no longer needs it:

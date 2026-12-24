@@ -28,7 +28,7 @@ Pin the version while reviewing identity, attribution, parameters, and
 dependencies:
 
 ```powershell
-luna inspect clean-code-guidelines@1.0.0
+luna inspect docs-clean-code-guidelines@1.0.0
 ```
 
 Confirm the author, license, managed targets, required parameters, and referenced
@@ -45,7 +45,7 @@ validate a draft release; use `--allow-draft` to make drafts visible in
 Run installation as a dry run with scripts disabled:
 
 ```powershell
-luna install clean-code-guidelines@1.0.0 `
+luna install docs-clean-code-guidelines@1.0.0 `
   --dry-run `
   --scripts skip
 ```

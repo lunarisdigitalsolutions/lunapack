@@ -16,14 +16,14 @@ evidence fit together:
 ```yml
 schemaVersion: 1
 packs:
-  - id: clean-code-guidelines
+  - id: docs-clean-code-guidelines
     version: 1.0.0
     sourceName: local-packs
     sourceIdentity:
       type: local
       path: projects/packs
     sourcePath: projects/packs
-    packPath: clean-code-guidelines
+    packPath: docs-clean-code-guidelines/1.0.0
     packs: []
     managedFiles:
       - declaredTargetPath: clean-code.md

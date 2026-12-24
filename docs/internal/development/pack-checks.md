@@ -1,0 +1,86 @@
+# Maintained pack checks
+
+Two checks protect the maintained packs under `projects/packs`, in addition to
+`luna validate`. Both are Node.js scripts under `scripts/packs` without
+dependencies, so the same files also run in other pack repositories.
+
+## Generated catalog
+
+`CATALOG.md` at the repository root is generated from the pack manifests:
+
+```powershell
+node scripts/packs/generate-catalog.mjs          # write CATALOG.md
+node scripts/packs/generate-catalog.mjs --check  # fail when it is out of date
+node --test scripts/packs/tests/catalog.test.mjs
+```
+
+`scripts/packs/catalog.config.json` sets the title, the introduction, the
+catalog folder, and the output file. A repository whose packs depend on another
+catalog names that catalog in `externalCatalog`; the generator then marks those
+dependencies.
+
+## Composite fixture tests
+
+`scripts/packs/tests/composites.test.mjs` installs every composite that is
+directly installable and not a draft. It uses the Luna CLI that the `LUNA_CLI`
+environment variable points to:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/composites.test.mjs
+```
+
+Without `LUNA_CLI` the tests are skipped locally. In CI a missing `LUNA_CLI`
+fails the run.
+
+Each composite is installed twice:
+
+- **Empty repository:** only `lunapack.yml` exists.
+- **Existing repository:** every merge target of the composite and every
+  [shared file](#shared-files) it writes already exists, with the content from
+  `scripts/packs/tests/fixtures/existing`.
+
+Each test checks that:
+
+- the existing content is still present after the install,
+- a second install changes no file,
+- the uninstall removes the files that the packs added and restores files that
+  only received marker sections,
+- no pack remains in `lunapack.yml`.
+
+Scripts and instructions are skipped. Required parameters without a default get
+a generated value, or the value from `parameters` in
+`scripts/packs/tests/composites.config.json`.
+
+A composite that is not directly installable is tested through the composites
+that include it. One test fails when a hidden pack cannot be reached from any
+directly installable pack. A composite whose graph needs an external Git source
+is skipped, because the tests run offline.
+
+### Shared files
+
+`sharedFiles` in `composites.config.json` lists the files that several packs
+write to. The existing-repository test creates each of them before the install,
+when the composite writes to it. See
+[Share files between packs](../../developer/packs/explanation/shared-files.md)
+for the pattern that packs follow.
+
+### Known failures
+
+When a test finds a defect in a pack, do not weaken the test. Add the composite
+and the scenario (`empty` or `existing`) to `knownFailures` in
+`composites.config.json`, with two values:
+
+- `reason`: one sentence that names the defect.
+- `match`: text that the failure message contains, such as the target path.
+
+The test then runs as a `todo` test: it is reported, but it does not fail the
+run. A second test checks that the scenario still fails with the `match` text.
+That test fails when the pack is fixed or fails for another reason, so remove
+or correct the entry then.
+
+## Continuous integration
+
+The `PR: Packs` and `Packs: Validate` workflows run both checks. The catalog
+check is a separate job. The fixture tests run in the `Validate packs` job,
+after pack validation, with the CLI built from the same commit.
