@@ -23,16 +23,6 @@
         "match": "Directory.Build.props"
       }
     },
-    "github-open-source-baseline": {
-      "empty": {
-        "reason": "github-community-health renders CODE_OF_CONDUCT.md with {{ contact }}, but declares the parameter projectEmail",
-        "match": "contact"
-      },
-      "existing": {
-        "reason": "github-community-health renders CODE_OF_CONDUCT.md with {{ contact }}, but declares the parameter projectEmail",
-        "match": "contact"
-      }
-    },
     "husky-lint-staged": {
       "existing": {
         "reason": "husky-lint-staged copies .husky/pre-commit, so the install stops when a hook already exists",
