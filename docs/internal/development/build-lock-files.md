@@ -158,8 +158,15 @@ with this procedure.
 
 ### Limits
 
-- A pull request that changes only `global.json` or only the lock files fails
-  the check. That is intended.
+- A pull request that changes `sdk.version` without the SDK-implied lock
+  entries, or those entries without `sdk.version`, fails the check. That is
+  intended. Lock changes for other packages do not affect it.
+- This repository's `global.json` deliberately differs from the `dotnet-sdk-10`
+  pack that manages it. The pack merges its own `sdk.version` and
+  `"rollForward": "latestPatch"` for consuming projects. If applying or
+  updating packs rewrites those values here, the check and
+  `dotnet-sdk-alignment.test.mjs` fail. Restore the pinned `sdk.version` and
+  `"rollForward": "disable"` before you commit.
 - The check covers the SDK-implied Native AOT packages in the CLI lock file.
   Locked restore remains the complete validation and still runs everywhere.
 - Restore in locked mode without `--runtime`. A runtime-specific locked restore
