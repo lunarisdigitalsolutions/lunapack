@@ -95,7 +95,8 @@ replaces:
 This release redirects `gitignore-general@1.0.0` to `gitignore-baseline@1.0.0`.
 Other versions of the earlier ID are not affected, and later versions of the new
 pack do not repeat the list. An entry cannot be the pack's own ID. Redirects
-apply only within one configured source. See
+apply only within one configured source. A `draft` release does not redirect
+consumers. See
 [Rename a pack](../how-to/rename-a-pack.md).
 
 ## Parameters

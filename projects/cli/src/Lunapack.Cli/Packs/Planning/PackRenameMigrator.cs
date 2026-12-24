@@ -17,10 +17,15 @@ internal sealed class PackRenameMigrator(PackCatalog packCatalog, CliConsole con
     /// Whether a failed OCI redirect check is an error. Commands that select releases need this so a
     /// registry problem cannot silently keep an earlier ID.
     /// </param>
+    /// <param name="warnUnavailable">
+    /// Whether to warn about unavailable sources. A command checks sources again while planning, so
+    /// only one of its checks should warn.
+    /// </param>
     public async Task<ManifestOperationResult<ProjectState>> MigrateAsync(
         string projectDirectory,
         ProjectState state,
-        bool requireRegistryChecks
+        bool requireRegistryChecks,
+        bool warnUnavailable = true
     )
     {
         var targets = new List<PackRedirectTarget>();
@@ -66,7 +71,10 @@ internal sealed class PackRenameMigrator(PackCatalog packCatalog, CliConsole con
                 return ManifestOperationResult<ProjectState>.Failure(error, redirects.ErrorKind);
             }
 
-            console.Warning(error);
+            if (warnUnavailable)
+            {
+                console.Warning(error);
+            }
         }
 
         return targets.Count == 0
@@ -113,6 +121,26 @@ internal sealed class PackRenameMigrator(PackCatalog packCatalog, CliConsole con
             {
                 Trust = configuration.Trust with { Packs = trustedPacks },
             };
+    }
+
+    /// <summary>
+    /// Finds a rename that a new release would bring in for a pack that stays installed under its
+    /// earlier ID. Applying it would remove one pack and install another.
+    /// </summary>
+    public static string? FindUncoveredInstall(ProjectState state, IEnumerable<PackRename> renames)
+    {
+        foreach (var rename in renames)
+        {
+            var installed = state.LockFile.Packs.Find(pack =>
+                string.Equals(pack.Id, rename.OldId, StringComparison.Ordinal)
+            );
+            if (installed is not null)
+            {
+                return $"Pack '{rename.OldId}' was renamed to '{rename.NewId}', but the installed version '{installed.Version}' cannot move to version '{rename.Version}'. A rename applies to the same version only, and the latest version of a pack must be renamed too.";
+            }
+        }
+
+        return null;
     }
 
     public static string? FindLinkCollision(ProjectState state, IEnumerable<PackRename> renames)

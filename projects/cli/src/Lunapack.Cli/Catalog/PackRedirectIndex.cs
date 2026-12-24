@@ -14,11 +14,20 @@ internal sealed class PackRedirectIndex
     private readonly IReadOnlyList<CatalogPack> _catalog;
     private readonly Dictionary<ReleaseKey, List<CatalogPack>> _claims = [];
 
-    public PackRedirectIndex(IReadOnlyList<CatalogPack> catalog)
+    /// <param name="includeDrafts">
+    /// Whether draft packs redirect earlier IDs. A draft is not released, so its rename has no effect
+    /// on consumers. An OCI redirect is always published deliberately.
+    /// </param>
+    public PackRedirectIndex(IReadOnlyList<CatalogPack> catalog, bool includeDrafts = false)
     {
         _catalog = catalog;
         foreach (var pack in catalog)
         {
+            if (pack.Manifest.Draft && !includeDrafts && pack.OciSource is null)
+            {
+                continue;
+            }
+
             foreach (var replacedId in pack.EffectiveReplaces)
             {
                 var key = new ReleaseKey(pack.SourceIdentity, replacedId, CreateVersionKey(pack));
@@ -38,9 +47,12 @@ internal sealed class PackRedirectIndex
         }
     }
 
-    public static IReadOnlyList<CatalogPack> ExcludeReplaced(IReadOnlyList<CatalogPack> catalog)
+    public static IReadOnlyList<CatalogPack> ExcludeReplaced(
+        IReadOnlyList<CatalogPack> catalog,
+        bool includeDrafts = false
+    )
     {
-        var index = new PackRedirectIndex(catalog);
+        var index = new PackRedirectIndex(catalog, includeDrafts);
         if (index._claims.Count == 0)
         {
             return catalog;
@@ -216,12 +228,41 @@ internal sealed class PackRedirectIndex
                 && candidate.SourceIdentity == source
                 && !IsReplaced(candidate)
                 && VersionComparer.VersionRelease.Compare(candidate.Version, version) > 0
-            );
+            )
+            && !IsLatestReleaseRenamed(source, request.Id);
         return ManifestOperationResult<PackRedirectTarget?>.Success(
             hasNewerCurrentRelease
                 ? null
                 : new PackRedirectTarget(pack, CreateRename(request.Id, pack))
         );
+    }
+
+    /// <summary>
+    /// Explains why an installed release that was not renamed cannot be updated, because the latest
+    /// version of its ID was. Returns null when the installed release can stay on its ID.
+    /// </summary>
+    public string? DescribeUncoveredInstall(
+        ConfiguredSourceIdentity? source,
+        string packId,
+        string version
+    ) => IsLatestReleaseRenamed(source, packId) ? DescribeUncoveredVersion(packId, version) : null;
+
+    private bool IsLatestReleaseRenamed(ConfiguredSourceIdentity? source, string packId)
+    {
+        var latestRenamed = _claims
+            .Where(claim =>
+                string.Equals(claim.Key.Id, packId, StringComparison.Ordinal)
+                && (source is null || claim.Key.Source == source)
+            )
+            .Select(claim => claim.Value[0].Version)
+            .Max(VersionComparer.VersionRelease);
+        return latestRenamed is not null
+            && !_catalog.Any(pack =>
+                string.Equals(pack.Manifest.Id, packId, StringComparison.Ordinal)
+                && (source is null || pack.SourceIdentity == source)
+                && !IsReplaced(pack)
+                && VersionComparer.VersionRelease.Compare(pack.Version, latestRenamed) > 0
+            );
     }
 
     /// <summary>Explains a rename that exists for the ID, but not for the requested version.</summary>

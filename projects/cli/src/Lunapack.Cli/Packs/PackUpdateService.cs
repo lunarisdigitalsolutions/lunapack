@@ -308,13 +308,19 @@ internal sealed class PackUpdateService(
         CancellationToken cancellationToken
     )
     {
+        if (
+            packReference.Version is null
+            && DescribeUncoveredRename(state, catalog, packReference.Id) is { } uncovered
+        )
+        {
+            return UpdateResult.Failure(uncovered);
+        }
+
         var selectedUpdate = SelectNamedUpdate(state, catalog, packReference);
         if (selectedUpdate.Value is not { } update)
         {
             return UpdateResult.Failure(
-                DescribeUncoveredRename(state, catalog, packReference.Id)
-                    ?? selectedUpdate.Error
-                    ?? $"Pack '{packReference.Id}' is unavailable."
+                selectedUpdate.Error ?? $"Pack '{packReference.Id}' is unavailable."
             );
         }
 
@@ -344,14 +350,7 @@ internal sealed class PackUpdateService(
         }
 
         var nextRequestedRoots = ReplaceRoot(state, update.NextRequestedRoot);
-        var outcome = new UpdateOutcome(
-            update.RequestedRoot.Id,
-            update.CurrentPack.Version,
-            update.SelectedPack.Manifest.Version,
-            IsCurrent: false,
-            update.SourceSelection,
-            renamedFrom
-        );
+        var outcome = CreateNamedOutcome(update, isRenameOnly, renamedFrom);
         if (update.IsCurrent && !isRenameOnly)
         {
             var previewResult = await PreviewCurrentExternalUpdateAsync(
@@ -388,6 +387,23 @@ internal sealed class PackUpdateService(
             cancellationToken
         );
     }
+
+    private static UpdateOutcome CreateNamedOutcome(
+        NamedPackUpdate update,
+        bool isRenameOnly,
+        string? renamedFrom
+    ) =>
+        new(
+            update.RequestedRoot.Id,
+            update.CurrentPack.Version,
+            update.SelectedPack.Manifest.Version,
+            // The operation may only apply renames of other packs.
+            IsCurrent: isRenameOnly
+                && renamedFrom is null
+                && update.CurrentPack.ExternalSources.Count == 0,
+            update.SourceSelection,
+            renamedFrom
+        );
 
     private static List<ProjectConfiguration.RequestedPack> ReplaceRoot(
         ProjectState state,
@@ -440,7 +456,11 @@ internal sealed class PackUpdateService(
     ) =>
         state.LockFile.Packs.Find(pack => string.Equals(pack.Id, packId, StringComparison.Ordinal))
             is { } current
-            ? new PackRedirectIndex(catalog).DescribeUncoveredVersion(current.Id, current.Version)
+            ? new PackRedirectIndex(catalog).DescribeUncoveredInstall(
+                current.SourceIdentity,
+                current.Id,
+                current.Version
+            )
             : null;
 
     private UpdateResult? GetTerminalNamedUpdateResult(

@@ -6,6 +6,8 @@
 
 For each ID in `replaces`, `luna publish` SHALL verify before uploading that the
 same version of that ID is published and that no other pack replaces it. It SHALL
+also check write access to each earlier repository before it publishes the new
+release. Draft packs SHALL NOT replace published packs. It SHALL
 publish and verify the new release before the redirects. It SHALL NOT change the
 earlier release.
 
@@ -13,6 +15,11 @@ earlier release.
 
 - **WHEN** `new@2.0.0` replaces `old` and only `old:1.0.0` is published
 - **THEN** publication fails and uploads nothing
+
+#### Scenario: Reject missing write access
+
+- **WHEN** the credentials cannot write to the repository of an earlier ID
+- **THEN** publication fails before the new release is published
 
 #### Scenario: Report a partial publication
 

@@ -42,6 +42,13 @@ travels with the pack through local, Git, and OCI sources.
 Later versions do not repeat it. An unversioned request for `old` follows the
 rename only if the highest known version of `old` is redirected. Chains are
 limited to 16 steps. Cycles and several packs claiming one release are errors.
+Draft releases do not redirect consumers.
+
+An update keeps each root on its locked source while that source offers the
+request, so an unrelated pack with the new ID cannot take over. If the latest
+version of an installed ID is renamed but the installed version is not, the update
+fails. A lock that already records a rename stays usable after the renamed version
+leaves the catalog. `luna audit` stays offline and does not look for renames.
 
 Commands that save project state also save the renames they find, in the existing
 project transaction. The renamed pack counts as the same pack: a rename at the
@@ -65,7 +72,7 @@ target is a pack ID in the same configured source, never a URL. Only a missing
 tag means that there is no redirect. Any other error stops resolution instead of
 selecting the earlier release.
 
-Publication checks every replaced release first, then publishes `new:V`, then the
+Publication checks every replaced release and write access first, then publishes `new:V`, then the
 redirects. A repeated run accepts an existing `new:V` only if its pack content
 digest matches, and adds the missing redirects.
 

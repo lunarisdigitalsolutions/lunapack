@@ -92,12 +92,18 @@ internal sealed class PackLifecycleService(
 
     private async Task<ManifestOperationResult<ProjectState>> LoadMigratedStateAsync(
         string projectDirectory,
-        bool requireRegistryChecks = false
+        bool requireRegistryChecks = false,
+        bool warnUnavailable = false
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
         return loadedState.Value is { } state
-            ? await _renameMigrator.MigrateAsync(projectDirectory, state, requireRegistryChecks)
+            ? await _renameMigrator.MigrateAsync(
+                projectDirectory,
+                state,
+                requireRegistryChecks,
+                warnUnavailable
+            )
             : loadedState;
     }
 
@@ -259,6 +265,12 @@ internal sealed class PackLifecycleService(
         PackReference packReference
     )
     {
+        var savedState = await projectStateStore.LoadAsync(projectDirectory);
+        if (savedState.Value is { } saved && IsRequestedRoot(saved, packReference))
+        {
+            return ManifestOperationResult<bool>.Success(true);
+        }
+
         var loadedState = await LoadMigratedStateAsync(projectDirectory);
         if (loadedState.Value is not { } state)
         {
@@ -280,7 +292,7 @@ internal sealed class PackLifecycleService(
         string packId
     )
     {
-        var loadedState = await LoadMigratedStateAsync(projectDirectory);
+        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<string>.Failure(
@@ -288,7 +300,6 @@ internal sealed class PackLifecycleService(
             );
         }
 
-        packId = PackRenameMigrator.Translate(new PackReference(packId, null), state.Renames).Id;
         var installedPack = state.LockFile.Packs.Find(pack =>
             string.Equals(pack.Id, packId, StringComparison.Ordinal)
         );
@@ -1196,9 +1207,11 @@ internal sealed class PackLifecycleService(
         IReadOnlyList<PackRename> renames
     )
     {
-        if (PackRenameMigrator.FindLinkCollision(state, renames) is { } collision)
+        var conflict = PackRenameMigrator.FindUncoveredInstall(state, renames)
+            ?? PackRenameMigrator.FindLinkCollision(state, renames);
+        if (conflict is not null)
         {
-            return ManifestOperationResult<ProjectState>.Failure(collision);
+            return ManifestOperationResult<ProjectState>.Failure(conflict);
         }
 
         var renamed = PackRenameMigrator.AddRenames(state, renames);
@@ -1217,7 +1230,7 @@ internal sealed class PackLifecycleService(
         PackInstallationRequest installationRequest
     )
     {
-        var loadedState = await LoadMigratedStateAsync(projectDirectory);
+        var loadedState = await LoadMigratedStateAsync(projectDirectory, warnUnavailable: true);
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(

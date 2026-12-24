@@ -68,12 +68,15 @@ keep their normal protection. A rename without a version change runs no lifecycl
 hooks; a rename with a later version runs update hooks only.
 
 `luna install` also applies renames of packs that are already installed. You can
-use the earlier ID in commands, and Luna shows which pack replaced it. Read-only
-commands and dry runs report the rename without changing files.
+use the earlier ID in commands, and Luna shows which pack replaced it.
+`luna outdated`, `luna inspect`, `luna validate`, and dry runs report the rename
+without changing files. `luna audit` does not contact sources, so it shows the
+installed ID.
 
 The update stops without changes when:
 
-- the installed version has no matching version under the new ID
+- the latest version of the earlier ID was renamed, but the installed version has
+  no matching version under the new ID
 - both IDs are installed with different versions, destinations, or remaps
 - a Luna Link already uses the new ID
 

@@ -653,7 +653,8 @@ internal sealed class PackCatalog : IDisposable
         string packId,
         string? requestedVersion,
         ResourceLimits? resourceLimits = null,
-        CatalogManifestBudget? workBudget = null
+        CatalogManifestBudget? workBudget = null,
+        ConfiguredSourceIdentity? lockedSource = null
     ) =>
         ResolveFromConfiguredSourcesAsync(
             projectDirectory,
@@ -662,7 +663,8 @@ internal sealed class PackCatalog : IDisposable
             requestedVersion,
             ResolutionEligibility.DirectlyInstallable,
             resourceLimits ?? ResourceLimits.Default,
-            workBudget
+            workBudget,
+            lockedSource
         );
 
     private async Task<ManifestOperationResult<DiscoveredPack>> ResolveFromConfiguredSourcesAsync(
@@ -672,7 +674,8 @@ internal sealed class PackCatalog : IDisposable
         string? requestedVersion,
         ResolutionEligibility eligibility,
         ResourceLimits resourceLimits,
-        CatalogManifestBudget? workBudget
+        CatalogManifestBudget? workBudget,
+        ConfiguredSourceIdentity? lockedSource = null
     )
     {
         var resolved = await DiscoverRedirectedCandidatesAsync(
@@ -682,7 +685,8 @@ internal sealed class PackCatalog : IDisposable
             requestedVersion,
             eligibility,
             resourceLimits,
-            workBudget
+            workBudget,
+            lockedSource
         );
         if (resolved.Value is not { } redirected)
         {
@@ -696,14 +700,7 @@ internal sealed class PackCatalog : IDisposable
         var rename = redirected.Rename;
         packId = rename?.NewId ?? packId;
 
-        var selectionCandidates = eligibility switch
-        {
-            ResolutionEligibility.AllCatalogReleases => candidates.Packs,
-            ResolutionEligibility.DirectlyInstallable => CatalogPackFilter.DirectInstallable(
-                candidates.Packs
-            ),
-            _ => throw new ArgumentOutOfRangeException(nameof(eligibility)),
-        };
+        var selectionCandidates = FilterEligible(candidates.Packs, eligibility);
         var selected = SelectFromCatalog(selectionCandidates, packId, requestedVersion);
         if (selected.Value is not { } selectedPack)
         {
@@ -749,9 +746,58 @@ internal sealed class PackCatalog : IDisposable
             )
             {
                 Rename = rename,
-                SourceSelection = GetSourceSelection(selectionCandidates, selectedPack),
+                SourceSelection = GetSourceSelection(
+                    FilterEligible(redirected.AllPacks, eligibility),
+                    selectedPack
+                ),
             }
         );
+    }
+
+    private static IReadOnlyList<CatalogPack> FilterEligible(
+        IReadOnlyList<CatalogPack> packs,
+        ResolutionEligibility eligibility
+    ) =>
+        eligibility switch
+        {
+            ResolutionEligibility.AllCatalogReleases => packs,
+            ResolutionEligibility.DirectlyInstallable => CatalogPackFilter.DirectInstallable(packs),
+            _ => throw new ArgumentOutOfRangeException(nameof(eligibility)),
+        };
+
+    /// <summary>
+    /// Keeps an installed pack on its locked source, so the same ID in another source cannot take it
+    /// over. Other sources stay available when the locked source does not offer the request.
+    /// </summary>
+    private static IReadOnlyList<CatalogPack> KeepLockedSource(
+        IReadOnlyList<CatalogPack> packs,
+        ConfiguredSourceIdentity? lockedSource,
+        string packId,
+        string? requestedVersion
+    )
+    {
+        if (lockedSource is null)
+        {
+            return packs;
+        }
+
+        var lockedSourcePacks = packs.Where(pack => pack.SourceIdentity == lockedSource).ToList();
+        var requested = NuGetVersion.TryParse(requestedVersion, out var version) ? version : null;
+        return lockedSourcePacks.Exists(pack =>
+            (
+                string.Equals(pack.Manifest.Id, packId, StringComparison.Ordinal)
+                || pack.EffectiveReplaces.Contains(packId, StringComparer.Ordinal)
+            )
+            && (
+                requested is null
+                || (
+                    pack.Manifest.DirectInstallable
+                    && VersionComparer.VersionRelease.Compare(pack.Version, requested) == 0
+                )
+            )
+        )
+            ? lockedSourcePacks
+            : packs;
     }
 
     private static string? DescribeUnavailablePack(
@@ -785,7 +831,8 @@ internal sealed class PackCatalog : IDisposable
         string? requestedVersion,
         ResolutionEligibility eligibility,
         ResourceLimits resourceLimits,
-        CatalogManifestBudget? workBudget
+        CatalogManifestBudget? workBudget,
+        ConfiguredSourceIdentity? lockedSource = null
     )
     {
         var visited = new HashSet<string>(StringComparer.Ordinal) { packId };
@@ -802,7 +849,7 @@ internal sealed class PackCatalog : IDisposable
                 workBudget,
                 rename?.SourceIdentity
             );
-            if (discovered.Value is not { } candidates)
+            if (discovered.Value is not { } allCandidates)
             {
                 return ManifestOperationResult<RedirectedCandidates>.Failure(
                     discovered.Error ?? "Unable to browse pack sources.",
@@ -810,6 +857,15 @@ internal sealed class PackCatalog : IDisposable
                 );
             }
 
+            var candidates = allCandidates with
+            {
+                Packs = KeepLockedSource(
+                    allCandidates.Packs,
+                    lockedSource,
+                    currentId,
+                    requestedVersion
+                ),
+            };
             var redirect = new PackRedirectIndex(candidates.Packs).FindForRequest(
                 currentId,
                 requestedVersion,
@@ -824,7 +880,7 @@ internal sealed class PackCatalog : IDisposable
             if (redirect.Value is not { } target)
             {
                 return ManifestOperationResult<RedirectedCandidates>.Success(
-                    new RedirectedCandidates(candidates, rename)
+                    new RedirectedCandidates(candidates, allCandidates.Packs, rename)
                 );
             }
 
@@ -1644,7 +1700,11 @@ internal sealed class PackCatalog : IDisposable
 
     private sealed record CatalogSearchMatch(CatalogPack Pack, int? Relevance);
 
-    private sealed record RedirectedCandidates(ResolutionCandidates Candidates, PackRename? Rename);
+    private sealed record RedirectedCandidates(
+        ResolutionCandidates Candidates,
+        IReadOnlyList<CatalogPack> AllPacks,
+        PackRename? Rename
+    );
 
     private sealed record ResolutionCandidates(
         IReadOnlyList<CatalogPack> Packs,

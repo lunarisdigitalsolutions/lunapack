@@ -38,13 +38,16 @@ consumer cache.
 When `pack.yml` declares `replaces`, Luna also redirects each earlier ID:
 
 1. It checks that every earlier ID has the same published version and that no
-   other pack already replaces it. If a check fails, nothing is uploaded.
+   other pack already replaces it. It then checks write access by uploading the
+   redirect content without a tag. If a check fails, no release or redirect is
+   published.
 2. It publishes and verifies the new pack.
 3. It adds a redirect to the repository of each earlier ID. The earlier release
    is not changed or deleted.
 
 The credentials need push access to all of these repositories. Luna warns about
-versions of an earlier ID that are not renamed yet.
+versions of an earlier ID that are not renamed yet. Draft packs cannot replace
+published packs.
 
 If a redirect fails after the pack was published, the command returns nonzero
 and lists what is missing. Run it again with unchanged content to add the missing

@@ -387,6 +387,7 @@ internal sealed class PackUpdateSelectionService(
             pack => pack.Id,
             StringComparer.Ordinal
         );
+        var redirects = new PackRedirectIndex(catalog);
         var updates = new List<AvailablePackUpdate>();
         var requestedRoots = state.Configuration.Packs.OrderBy(
             pack => pack.Id,
@@ -408,6 +409,20 @@ internal sealed class PackUpdateSelectionService(
                 );
             }
 
+            if (
+                redirects.DescribeUncoveredInstall(
+                    currentPack.SourceIdentity,
+                    currentPack.Id,
+                    currentPack.Version
+                ) is
+                { } uncovered
+            )
+            {
+                return ManifestOperationResult<IReadOnlyList<AvailablePackUpdate>>.Failure(
+                    uncovered
+                );
+            }
+
             var latestPack = LockedSourceUpdateSelector.SelectOrdinary(currentPack, catalog);
             if (
                 latestPack is not null
@@ -415,19 +430,6 @@ internal sealed class PackUpdateSelectionService(
             )
             {
                 updates.Add(new AvailablePackUpdate(requestedRoot, currentPack, latestPack));
-            }
-            else if (
-                latestPack is null
-                && new PackRedirectIndex(catalog).DescribeUncoveredVersion(
-                    currentPack.Id,
-                    currentPack.Version
-                )
-                    is { } uncovered
-            )
-            {
-                return ManifestOperationResult<IReadOnlyList<AvailablePackUpdate>>.Failure(
-                    uncovered
-                );
             }
         }
 

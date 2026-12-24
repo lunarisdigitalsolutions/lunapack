@@ -8,7 +8,8 @@ A release `new@V` that lists `old` in `replaces` SHALL redirect only `old@V`
 within the same source identity. An unversioned request for `old` SHALL select
 the latest eligible release of `new` only when the highest known version of `old`
 is redirected. LunaPack SHALL follow at most 16 redirects and SHALL reject cycles
-and several packs that replace the same release.
+and several packs that replace the same release. Draft releases SHALL NOT redirect
+consumers.
 
 #### Scenario: Request an exact replaced version
 

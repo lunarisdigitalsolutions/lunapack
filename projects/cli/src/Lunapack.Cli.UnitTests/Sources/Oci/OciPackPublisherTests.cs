@@ -1458,6 +1458,8 @@ public sealed partial class OciPackPublisherTests
 
         public Func<string, string, OciRegistryFailure?>? FindPushFailure { get; set; }
 
+        public Func<string, OciRegistryFailure?>? FindBlobPushFailure { get; set; }
+
         public int RequestCalls { get; private set; }
 
         public int PushedBlobCount { get; private set; }
@@ -1648,7 +1650,8 @@ public sealed partial class OciPackPublisherTests
         )
         {
             RequestCalls++;
-            if (GetPushFailure(credential) is { } failure)
+            var failure = GetPushFailure(credential) ?? FindBlobPushFailure?.Invoke(repository);
+            if (failure is not null)
             {
                 return OciRegistryResult<OciRegistryUnit>.Failed(failure);
             }

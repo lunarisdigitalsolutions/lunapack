@@ -20,7 +20,7 @@ internal sealed class PackRenameValidator(PackReleaseHistory releaseHistory)
     {
         var issues = new List<string>();
         var warnings = new List<string>();
-        var index = new PackRedirectIndex(sourceCatalog);
+        var index = new PackRedirectIndex(sourceCatalog, includeDrafts: true);
         foreach (var replacedId in pack.Manifest.Replaces ?? [])
         {
             if (pack.OciSource is not null)

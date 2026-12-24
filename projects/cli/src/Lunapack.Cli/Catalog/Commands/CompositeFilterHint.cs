@@ -14,7 +14,7 @@ internal static class CompositeFilterHint
     ) =>
         [
             .. CatalogPackFilter
-                .ForBrowsing(catalog, onlyComposites: false)
+                .ForBrowsing(catalog, onlyComposites: false, allowDraft)
                 .Where(pack =>
                     pack.Manifest.Packs.Count == 0 && (allowDraft || !pack.Manifest.Draft)
                 ),

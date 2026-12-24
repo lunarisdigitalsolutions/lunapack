@@ -210,7 +210,7 @@ internal sealed class SearchPacksCommandHandler(
     ) =>
         [
             .. CatalogPackFilter
-                .ForBrowsing(catalogPacks, onlyComposites)
+                .ForBrowsing(catalogPacks, onlyComposites, allowDraft)
                 .Where(pack => allowDraft || !pack.Manifest.Draft),
         ];
 

@@ -52,7 +52,7 @@ internal sealed class PackValidationService(
             return Failure(browsed.Error, browsed.ErrorKind);
         }
 
-        var redirect = new PackRedirectIndex(catalog).FindForRequest(
+        var redirect = new PackRedirectIndex(catalog, includeDrafts: true).FindForRequest(
             packId,
             version,
             source: null,

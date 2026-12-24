@@ -106,6 +106,42 @@ internal sealed class OciPackRedirectStore(
             : Failure<Lookup>(FormatError(source, repositoryName, redirectTag, replacement.Error));
     }
 
+    /// <summary>
+    /// Checks write access to the repository of an earlier ID by uploading the redirect content
+    /// without its tag. The content has no effect until <see cref="PublishAsync"/> adds the tag.
+    /// </summary>
+    public async Task<ManifestOperationResult<bool>> PrepareAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        Location location,
+        string packId,
+        string replacedBy,
+        string version,
+        CancellationToken cancellationToken
+    )
+    {
+        var repository = OciRepositoryTagMapper.CreateRepository(source, packId);
+        if (repository.Value is not { } repositoryName)
+        {
+            return Failure<bool>(repository.Error!);
+        }
+
+        var pushFailure = await PushAsync(
+            projectDirectory,
+            source,
+            location,
+            repositoryName,
+            tag: null,
+            OciPackRedirectArtifact.Create(packId, replacedBy, version),
+            cancellationToken
+        );
+        return pushFailure is null
+            ? ManifestOperationResult<bool>.Success(true)
+            : Failure<bool>(
+                $"OCI source '{source.Name}' repository '{repositoryName}': Unable to add a pack redirect. {pushFailure.Message}"
+            );
+    }
+
     /// <summary>Publishes one redirect and reads it back.</summary>
     public async Task<ManifestOperationResult<bool>> PublishAsync(
         string projectDirectory,
@@ -171,23 +207,26 @@ internal sealed class OciPackRedirectStore(
             );
     }
 
+    /// <param name="tag">The redirect tag, or null to upload only the content.</param>
     private async Task<OciRegistryFailure?> PushAsync(
         string projectDirectory,
         ProjectConfiguration.OciSource source,
         Location location,
         string repository,
-        string tag,
+        string? tag,
         OciPackRedirectArtifact.PreparedRedirect redirect,
         CancellationToken cancellationToken
     )
     {
-        return await PushContentAsync(redirect.ConfigContent, (stream, credential) =>
+        var contentFailure = await PushContentAsync(redirect.ConfigContent, (stream, credential) =>
             PushBlob(redirect.ConfigDescriptor, stream, credential)
         )
             ?? await PushContentAsync(redirect.LayerContent, (stream, credential) =>
                 PushBlob(redirect.LayerDescriptor, stream, credential)
-            )
-            ?? await PushContentAsync(redirect.ManifestContent, (stream, credential) =>
+            );
+        return contentFailure is not null || tag is null
+            ? contentFailure
+            : await PushContentAsync(redirect.ManifestContent, (stream, credential) =>
                 registryClient.PushManifestAsync(
                     location.Registry,
                     repository,

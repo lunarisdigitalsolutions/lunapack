@@ -34,6 +34,13 @@ internal sealed class OciPackRedirectPublisher(
             return ManifestOperationResult<IReadOnlyList<string>>.Success([]);
         }
 
+        if (pack.Draft)
+        {
+            return Failure(
+                $"Draft pack '{pack.Id}@{pack.Version}' cannot replace published packs. Remove 'draft' or 'replaces'."
+            );
+        }
+
         var redirectTag = OciPackRedirectArtifact.CreateTag(versionTag);
         if (!redirectTag.IsSuccess)
         {
@@ -83,7 +90,43 @@ internal sealed class OciPackRedirectPublisher(
             }
         }
 
-        return ManifestOperationResult<IReadOnlyList<string>>.Success(missing);
+        return await PrepareRedirectsAsync(
+            projectDirectory,
+            source,
+            location,
+            pack,
+            missing,
+            cancellationToken
+        );
+    }
+
+    private async Task<ManifestOperationResult<IReadOnlyList<string>>> PrepareRedirectsAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        OciPackRedirectStore.Location location,
+        PackManifest pack,
+        IReadOnlyList<string> replacedIds,
+        CancellationToken cancellationToken
+    )
+    {
+        foreach (var replacedId in replacedIds)
+        {
+            var prepared = await _store.PrepareAsync(
+                projectDirectory,
+                source,
+                location,
+                replacedId,
+                pack.Id,
+                pack.Version,
+                cancellationToken
+            );
+            if (!prepared.IsSuccess)
+            {
+                return Failure(prepared.Error!);
+            }
+        }
+
+        return ManifestOperationResult<IReadOnlyList<string>>.Success(replacedIds);
     }
 
     /// <summary>Publishes the planned redirects after the new pack is available.</summary>

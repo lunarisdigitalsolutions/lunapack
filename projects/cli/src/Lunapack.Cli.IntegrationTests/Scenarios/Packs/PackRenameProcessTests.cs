@@ -48,6 +48,19 @@ public sealed class PackRenameProcessTests
         await Assert.That(repeated.StandardOutput).Contains("No updates are available.");
         await Assert.That(ReadState(workspace.Path)).IsEqualTo(migrated);
         await Assert.That(audit.ExitCode).IsEqualTo(0);
+
+        // The lock already records the rename, so the composite works without the renamed version.
+        Directory.Delete(Path.Combine(repository.Path, "new"), recursive: true);
+        WritePack(repository.Path, "new", "2.0.0", target: "old.txt");
+        await CommitAllAsync(repository.Path, "Replace new 1.0.0");
+        await RunAsync(workspace.Path, "uninstall", "new");
+        WritePack(repository.Path, "extra", "1.0.0");
+        await CommitAllAsync(repository.Path, "Add extra");
+        await RunAsync(workspace.Path, "install", "extra");
+        WritePack(repository.Path, "extra", "2.0.0");
+        await CommitAllAsync(repository.Path, "Update extra");
+        await RunAsync(workspace.Path, "update");
+        await Assert.That(ReadState(workspace.Path)).DoesNotContain("id: old");
     }
 
     [Test]

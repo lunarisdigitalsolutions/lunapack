@@ -25,6 +25,22 @@ rename without changing state.
 - **WHEN** an update that includes a rename fails
 - **THEN** project files, configuration, lock, and user trust keep the earlier ID
 
+#### Scenario: Keep the locked source
+
+- **WHEN** another configured source contains an unrelated pack with the new ID
+- **THEN** `luna update` keeps the pack from the locked source
+
+#### Scenario: Reject an incomplete rename
+
+- **WHEN** `old@1.0.0` is installed and only `new@1.1.0` replaces `old`
+- **THEN** `luna update` fails and changes nothing
+
+#### Scenario: Keep a locked rename
+
+- **WHEN** a locked composite references `old@1.0.0`, the project uses
+  `new@1.0.0`, and that version leaves the catalog
+- **THEN** LunaPack keeps using the locked release
+
 ### Requirement: Reject conflicting renames
 
 LunaPack SHALL merge entries for both IDs when version, destination, and remaps

@@ -325,16 +325,26 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                 return traversed;
             }
 
-            var dependency = await ResolveDependencyPackAsync(
+            var dependency = await FindLockedReplacementAsync(
                 projectDirectory,
                 configuration,
-                reference.Id,
-                reference.Version,
+                pack,
+                reference,
                 lockFile,
                 resourceLimits,
                 resolutionCache,
                 catalogBudget
-            );
+            )
+                ?? await ResolveDependencyPackAsync(
+                    projectDirectory,
+                    configuration,
+                    reference.Id,
+                    reference.Version,
+                    lockFile,
+                    resourceLimits,
+                    resolutionCache,
+                    catalogBudget
+                );
             if (dependency.Value is not { } dependencyPack)
             {
                 return ManifestOperationResult<bool>.Failure(
@@ -453,10 +463,76 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                     rootRequest.Id,
                     rootRequest.Version,
                     resourceLimits,
-                    catalogBudget
+                    catalogBudget,
+                    lockFile
+                        ?.Packs.Find(pack =>
+                            string.Equals(pack.Id, rootRequest.Id, StringComparison.Ordinal)
+                        )
+                        ?.SourceIdentity
                 );
         resolutionCache.Add(key, resolution);
         return resolution;
+    }
+
+    /// <summary>
+    /// Finds the installed pack behind a reference that still uses an earlier ID. The lock already
+    /// records that rename, so it stays usable when the renamed version leaves the catalog.
+    /// </summary>
+    private async Task<ManifestOperationResult<DiscoveredPack>?> FindLockedReplacementAsync(
+        string projectDirectory,
+        ProjectConfiguration configuration,
+        DiscoveredPack parent,
+        PackManifest.PackReference reference,
+        ProjectLockFile? lockFile,
+        ResourceLimits resourceLimits,
+        IDictionary<PackRequest, ManifestOperationResult<DiscoveredPack>> resolutionCache,
+        CatalogManifestBudget catalogBudget
+    )
+    {
+        var key = new PackRequest(reference.Id, reference.Version, PackResolutionRole.Dependency);
+        if (
+            resolutionCache.ContainsKey(key)
+            || FindLockedPack(lockFile, reference.Id, reference.Version) is not null
+            || FindLockedPack(lockFile, parent.Manifest.Id, parent.Manifest.Version)
+                is not { } lockedParent
+        )
+        {
+            return null;
+        }
+
+        var declaredIds = parent.Manifest.Packs.Select(pack => pack.Id).ToList();
+        var renamedReferences = lockedParent.Packs.Where(locked =>
+            string.Equals(locked.Version, reference.Version, StringComparison.Ordinal)
+            && !declaredIds.Contains(locked.Id, StringComparer.Ordinal)
+        );
+        foreach (var renamed in renamedReferences)
+        {
+            if (
+                FindLockedPack(lockFile, renamed.Id, renamed.Version)
+                is not { SourceIdentity: not null } lockedPack
+            )
+            {
+                continue;
+            }
+
+            var resolution = await PackCatalog.ResolveLockedAsync(
+                projectDirectory,
+                configuration,
+                lockedPack,
+                resourceLimits,
+                catalogBudget
+            );
+            if (
+                resolution.Value?.Manifest.Replaces?.Contains(reference.Id, StringComparer.Ordinal)
+                is true
+            )
+            {
+                resolutionCache.Add(key, resolution);
+                return resolution;
+            }
+        }
+
+        return null;
     }
 
     private async Task<ManifestOperationResult<DiscoveredPack>> ResolveDependencyPackAsync(

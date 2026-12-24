@@ -77,6 +77,23 @@ public sealed partial class OciPackPublisherTests
     }
 
     [Test]
+    public async Task Publish_WhenOldRepositoryIsReadOnly_DoesNotPublishNewPack()
+    {
+        var registry = new FakeOciRegistryClient();
+        await PublishAsync(registry, "old", "1.0.0");
+        registry.FindBlobPushFailure = repository =>
+            repository is OldRepository
+                ? new(OciRegistryFailureKind.AuthorizationDenied, "permission denied")
+                : null;
+
+        var result = await TryPublishAsync(registry, "new", "1.0.0", "old");
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("Unable to add a pack redirect");
+        await Assert.That(registry.FindManifest(NewRepository, "1.0.0")).IsNull();
+    }
+
+    [Test]
     public async Task Publish_WhenExistingReleaseHasOtherContent_Fails()
     {
         var registry = new FakeOciRegistryClient();
