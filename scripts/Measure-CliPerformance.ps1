@@ -14,6 +14,10 @@ The script only observes the CLI from the outside. Git processes are counted
 with GIT_TRACE2_EVENT and OCI requests with the access log of the local Zot
 fixture. A metric that cannot be captured that way is reported as unavailable.
 
+Every operation gets its cold sample before any warm sample is taken, so the
+counters, which need one sample, are complete even when a time budget cuts the
+warm samples short. The result file is rewritten while the run progresses.
+
 Results are report-only. No timing or counter is asserted, and a measured
 command that fails is recorded in the result without changing the exit code.
 Only a failure of the harness itself, such as a fixture that cannot be created,
@@ -55,11 +59,16 @@ param(
     [Parameter(ParameterSetName = 'Measure')]
     [string]$ResultPath,
 
-    # Operations that have not started after this many seconds are recorded as
-    # skipped, so a slow runner still produces a result. Zero means no limit.
+    # After this many seconds no command starts and a running one is stopped, so
+    # a slow runner still produces a result. Zero means no limit.
     [Parameter(ParameterSetName = 'Measure')]
     [ValidateRange(0, 86400)]
     [int]$TimeBudgetSeconds = 0,
+
+    # A command that runs longer than this is stopped and recorded as timed out.
+    [Parameter(ParameterSetName = 'Measure')]
+    [ValidateRange(1, 86400)]
+    [int]$CommandTimeoutSeconds = 600,
 
     [Parameter(ParameterSetName = 'Measure')]
     [switch]$KeepWorkspace,
@@ -88,6 +97,7 @@ $schemaVersion = 1
 $invariantCulture = [System.Globalization.CultureInfo]::InvariantCulture
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 $markerRepository = 'lunapack-benchmark-marker'
+$loopbackHost = 'benchmark.invalid'
 $gitProviderCommands = @('clone', 'fetch', 'ls-remote', 'push')
 $isWindowsHost = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
     [System.Runtime.InteropServices.OSPlatform]::Windows
@@ -376,8 +386,7 @@ function Write-FileSet {
         [Parameter(Mandatory)]
         [string]$Root,
         [Parameter(Mandatory)]
-        [System.Collections.IDictionary]$Files,
-        [hashtable]$Replacements = @{}
+        [System.Collections.IDictionary]$Files
     )
 
     foreach ($name in $Files.Keys) {
@@ -386,11 +395,7 @@ function Write-FileSet {
         if (-not [System.IO.Directory]::Exists($directory)) {
             $null = [System.IO.Directory]::CreateDirectory($directory)
         }
-        $content = [string]$Files[$name]
-        foreach ($token in $Replacements.Keys) {
-            $content = $content.Replace([string]$token, [string]$Replacements[$token])
-        }
-        [System.IO.File]::WriteAllText($path, $content, $utf8)
+        [System.IO.File]::WriteAllText($path, [string]$Files[$name], $utf8)
     }
 }
 
@@ -515,7 +520,7 @@ function Get-ExternalPackFiles {
                 'sources:'
                 '  upstream:'
                 '    type: git'
-                "    url: '{{REPOSITORY}}'"
+                "    url: 'ssh://$loopbackHost/git-external-$Tier'"
                 '    ref: refs/heads/main'
                 'managedFiles:'
                 '  - source: upstream'
@@ -592,8 +597,10 @@ function New-FixtureRepository {
         $null = Invoke-FixtureGit -Repository $Path -Arguments @(
             'init', '--quiet', '--initial-branch=main', '--object-format=sha1'
         )
-        # Luna fetches external sources as a partial clone.
+        # Luna fetches external sources as a partial clone and asks for single
+        # objects afterwards, as hosted Git servers allow.
         $null = Invoke-FixtureGit -Repository $Path -Arguments @('config', 'uploadpack.allowFilter', 'true')
+        $null = Invoke-FixtureGit -Repository $Path -Arguments @('config', 'uploadpack.allowAnySHA1InWant', 'true')
         $null = Invoke-FixtureGit -Repository $Path -Arguments @('add', '--all')
         $null = Invoke-FixtureGit -Repository $Path -Arguments @(
             '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--no-verify', '-m', 'Benchmark fixture'
@@ -639,10 +646,12 @@ function New-BenchmarkFixtures {
         Write-FileSet -Root $paths.LocalCatalog[$tier] -Files $targets
         $components["local-catalog-$tier"] = Get-FileSetDigest -Files $targets
 
+        # One digest per tier, so a run with other tiers still compares the shared ones.
         $catalogFiles = Get-TargetPackFiles -Tier $tier -Prefix 'packs/'
         foreach ($name in $catalogFiles.Keys) {
             $gitCatalog[$name] = $catalogFiles[$name]
         }
+        $components["git-catalog-$tier"] = Get-FileSetDigest -Files $catalogFiles
 
         $repositoryFiles = Get-ExternalRepositoryFiles -Tier $tier
         $repositoryPath = Join-Path $Root "git-external-$tier"
@@ -651,14 +660,10 @@ function New-BenchmarkFixtures {
 
         $externalPack = Get-ExternalPackFiles -Tier $tier
         $paths.ExternalCatalog[$tier] = Join-Path $Root "catalog-external-$tier"
-        Write-FileSet `
-            -Root $paths.ExternalCatalog[$tier] `
-            -Files $externalPack `
-            -Replacements @{ '{{REPOSITORY}}' = $repositoryPath.Replace('\', '/') }
+        Write-FileSet -Root $paths.ExternalCatalog[$tier] -Files $externalPack
         $components["external-catalog-$tier"] = Get-FileSetDigest -Files $externalPack
     }
     $commits['git-catalog'] = New-FixtureRepository -Path $paths.GitCatalog -Files $gitCatalog
-    $components['git-catalog'] = Get-FileSetDigest -Files $gitCatalog
 
     $ociFiles = [ordered]@{}
     foreach ($version in Get-OciVersions -Count $TagCount) {
@@ -708,6 +713,44 @@ function Write-IsolatedGitConfiguration {
         "`tdefaultBranch = main"
         '[advice]'
         "`tdetachedHead = false"
+    ) -join "`n"
+    [System.IO.File]::WriteAllText($Path, $content + "`n", $utf8)
+}
+
+# Luna lets Git fetch missing objects on its own only over HTTPS or SSH, which is
+# how the per-file fetches of issue #142 happened. This stand-in for ssh starts
+# git upload-pack on a fixture repository directly, so the external sources
+# behave like a remote without a server, a key or a network.
+function Write-LoopbackSshScript {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+        [Parameter(Mandatory)]
+        [string]$FixtureRoot
+    )
+
+    $root = $FixtureRoot.Replace('\', '/')
+    foreach ($value in $root, $Path) {
+        if ($value.IndexOfAny([char[]]@('"', '$', '`', "'")) -ge 0) {
+            throw "The benchmark workspace path must not contain quotes, '`$' or backticks: $value"
+        }
+    }
+    # Git calls: <script> <host> "git-upload-pack '/<repository>'"
+    $content = @(
+        '#!/bin/sh'
+        'for command; do :; done'
+        'repository=${command#"git-upload-pack ''/"}'
+        'repository=${repository%"''"}'
+        'case "$repository" in'
+        '    *[!a-z0-9-]*) repository= ;;'
+        '    git-external-[0-9]*) ;;'
+        '    *) repository= ;;'
+        'esac'
+        'if [ -z "$repository" ]; then'
+        '    echo "benchmark ssh stand-in: unexpected command: $command" >&2'
+        '    exit 64'
+        'fi'
+        "exec git upload-pack `"$root/`$repository`""
     ) -join "`n"
     [System.IO.File]::WriteAllText($Path, $content + "`n", $utf8)
 }
@@ -854,6 +897,7 @@ $workspacePath = [System.IO.Path]::GetFullPath($Workspace)
 $removeWorkspace = -not $PSBoundParameters.ContainsKey('Workspace') -and -not $KeepWorkspace
 $fixtureRoot = Join-Path $workspacePath 'fixtures'
 $gitConfigurationPath = Join-Path $workspacePath 'gitconfig'
+$loopbackSshPath = Join-Path $workspacePath 'loopback-ssh.sh'
 $Tiers = [int[]]@($Tiers | Sort-Object -Unique)
 
 $processEnvironment = @{
@@ -895,8 +939,8 @@ $lunaExecutable = (Get-Command $LunaPath -CommandType Application -ErrorAction S
         Select-Object -First 1).Source
 $startRegistryScript = Join-Path $PSScriptRoot 'Start-LocalOciRegistry.ps1'
 $stopRegistryScript = Join-Path $PSScriptRoot 'Stop-LocalOciRegistry.ps1'
-$measurements = [System.Collections.Generic.List[object]]::new()
-$failures = [System.Collections.Generic.List[object]]::new()
+$operations = [System.Collections.Generic.List[object]]::new()
+$totalTime = [System.Diagnostics.Stopwatch]::StartNew()
 $environmentCounter = 0
 $markerCounter = 0
 $registry = $null
@@ -1009,6 +1053,9 @@ function New-BenchEnvironment {
         TMP                   = Join-Path $root 'tmp'
         GIT_CONFIG_GLOBAL     = $gitConfigurationPath
         GIT_CONFIG_NOSYSTEM   = '1'
+        # Git runs the stand-in through its own shell, on Windows too.
+        GIT_SSH_COMMAND       = "sh '$($loopbackSshPath.Replace('\', '/'))'"
+        GIT_SSH_VARIANT       = 'simple'
         NO_COLOR              = '1'
     }
     foreach ($name in 'LUNAPACK_USER_PROFILE', 'HOME', 'LOCALAPPDATA', 'APPDATA', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'TMPDIR') {
@@ -1053,11 +1100,11 @@ function Remove-Directory {
     }
 }
 
-function Get-RegistryLogLength {
-    if ($null -eq $script:registry) {
-        return 0L
+function Get-RemainingSeconds {
+    if ($TimeBudgetSeconds -le 0) {
+        return [double]::PositiveInfinity
     }
-    return [System.IO.FileInfo]::new($script:registry.LogPath).Length
+    return $TimeBudgetSeconds - $totalTime.Elapsed.TotalSeconds
 }
 
 function Read-RegistryLog {
@@ -1082,9 +1129,11 @@ function Read-RegistryLog {
     }
 }
 
-# Zot logs a request after answering it. A marker request sent once the measured
-# command has exited bounds the log section that belongs to that command.
-function Get-RegistryRequestsSince {
+# Zot logs a request after answering it, so the log can trail the client by a
+# moment. A marker request that has become visible in the log bounds everything
+# Zot logged before it. Returns the log text from the offset up to the end of
+# the marker line, and the offset behind that line.
+function Wait-RegistryMarker {
     param(
         [Parameter(Mandatory)]
         [long]$Offset
@@ -1092,8 +1141,19 @@ function Get-RegistryRequestsSince {
 
     $script:markerCounter++
     $marker = "/v2/$markerRepository/manifests/s$($script:markerCounter)"
-    $response = $script:registryClient.GetAsync([uri]::new([uri]$script:registry.RegistryUrl, $marker)).GetAwaiter().GetResult()
-    $response.Dispose()
+    $markerUri = [uri]::new([uri]$script:registry.RegistryUrl, $marker)
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            $script:registryClient.GetAsync($markerUri).GetAwaiter().GetResult().Dispose()
+            break
+        }
+        catch {
+            if ($attempt -ge 3) {
+                throw "The marker request to the OCI registry failed: $($_.Exception.GetBaseException().Message)"
+            }
+            [System.Threading.Thread]::Sleep(200)
+        }
+    }
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     while ($true) {
         $text = Read-RegistryLog -Offset $Offset
@@ -1101,16 +1161,14 @@ function Get-RegistryRequestsSince {
         if ($markerIndex -ge 0) {
             $lineEnd = $text.IndexOf("`n", $markerIndex)
             if ($lineEnd -ge 0) {
-                return [pscustomobject]@{
-                    Lines     = [string[]]@($text.Substring(0, $lineEnd).Split("`n"))
-                    NextOffset = $Offset + $utf8.GetByteCount($text.Substring(0, $lineEnd + 1))
-                }
+                $text = $text.Substring(0, $lineEnd + 1)
+                return [pscustomobject]@{ Text = $text; End = $Offset + $utf8.GetByteCount($text) }
             }
         }
         if ([DateTime]::UtcNow -gt $deadline) {
             throw 'The OCI registry log did not record the marker request within 10 seconds.'
         }
-        [System.Threading.Thread]::Sleep(10)
+        [System.Threading.Thread]::Sleep(5)
     }
 }
 
@@ -1120,8 +1178,22 @@ function Invoke-LunaProcess {
         $Environment,
         [Parameter(Mandatory)]
         [string[]]$Arguments,
-        [switch]$Measure
+        [switch]$Measure,
+        # Splits the registry log around the command. Only OCI operations need it.
+        [switch]$CountRegistryRequests
     )
+
+    # A command stopped by the time budget is no finding: its sample is dropped.
+    # One stopped by the command timeout is recorded as timed out.
+    $remainingSeconds = Get-RemainingSeconds
+    $budgetEndsFirst = $remainingSeconds -lt $CommandTimeoutSeconds
+    $timeoutSeconds = [math]::Min([double]$CommandTimeoutSeconds, $remainingSeconds)
+    if ($timeoutSeconds -le 0) {
+        return [pscustomobject]@{
+            ExitCode = $null; TimedOut = $false; OutOfBudget = $true
+            Output = ''; Error = ''; Seconds = 0.0; PeakMemory = $null; Counters = $null
+        }
+    }
 
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $startInfo.WorkingDirectory = $Environment.Workspace
@@ -1136,13 +1208,16 @@ function Invoke-LunaProcess {
 
     $traceDirectory = $null
     $timeReport = $null
-    $logOffset = 0L
+    $logOffset = $null
     if ($Measure) {
         $Environment.TraceNumber++
         $traceDirectory = Join-Path $Environment.TraceRoot $Environment.TraceNumber.ToString($invariantCulture)
         $null = [System.IO.Directory]::CreateDirectory($traceDirectory)
         $startInfo.Environment['GIT_TRACE2_EVENT'] = $traceDirectory
-        $logOffset = Get-RegistryLogLength
+        if ($CountRegistryRequests -and $null -ne $script:registry) {
+            # Requests of earlier setup commands end up in front of this marker.
+            $logOffset = (Wait-RegistryMarker -Offset ([System.IO.FileInfo]::new($script:registry.LogPath).Length)).End
+        }
     }
     if ($Measure -and $null -ne $timeCommand) {
         $timeReport = Join-Path $Environment.Root 'time-report.txt'
@@ -1162,6 +1237,10 @@ function Invoke-LunaProcess {
     $process = [System.Diagnostics.Process]::new()
     $process.StartInfo = $startInfo
     $peakMemory = $null
+    $exitCode = $null
+    $timedOut = $false
+    $output = ''
+    $errorOutput = ''
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         if (-not $process.Start()) {
@@ -1172,15 +1251,24 @@ function Invoke-LunaProcess {
         $standardOutput = $process.StandardOutput.ReadToEndAsync()
         $standardError = $process.StandardError.ReadToEndAsync()
         $process.StandardInput.Close()
-        $process.WaitForExit()
+        $timedOut = -not $process.WaitForExit([int][math]::Ceiling($timeoutSeconds * 1000))
+        if ($timedOut) {
+            $process.Kill($true)
+            $process.WaitForExit()
+        }
         $stopwatch.Stop()
-        $output = $standardOutput.GetAwaiter().GetResult()
-        $errorOutput = $standardError.GetAwaiter().GetResult()
-        $exitCode = $process.ExitCode
-        if ($Measure -and $isWindowsHost) {
-            $peak = [Lunapack.CliBenchmark.ProcessMemory]::GetPeakWorkingSet($handle.DangerousGetHandle())
-            if ($peak -ge 0) {
-                $peakMemory = $peak
+        # A stopped command can leave a descendant behind that keeps a pipe open.
+        if ([System.Threading.Tasks.Task]::WaitAll(@($standardOutput, $standardError), 5000)) {
+            $output = $standardOutput.Result
+            $errorOutput = $standardError.Result
+        }
+        if (-not $timedOut) {
+            $exitCode = $process.ExitCode
+            if ($Measure -and $isWindowsHost) {
+                $peak = [Lunapack.CliBenchmark.ProcessMemory]::GetPeakWorkingSet($handle.DangerousGetHandle())
+                if ($peak -ge 0) {
+                    $peakMemory = $peak
+                }
             }
         }
     }
@@ -1195,18 +1283,22 @@ function Invoke-LunaProcess {
     $counters = $null
     if ($Measure) {
         if ($null -ne $timeReport) {
-            $peakMemory = Get-TimeReportedPeakMemory -ReportPath $timeReport
+            if (-not $timedOut) {
+                $peakMemory = Get-TimeReportedPeakMemory -ReportPath $timeReport
+            }
             Remove-Item -LiteralPath $timeReport -Force -ErrorAction SilentlyContinue
         }
+        # The trace files and the registry log exist for a failed command too.
         $counters = @{}
         $gitCounters = Get-GitTraceCounters -Directory $traceDirectory
         foreach ($name in $gitCounters.Keys) {
             $counters[$name] = $gitCounters[$name]
         }
         Remove-Directory -Path $traceDirectory
-        if ($null -ne $script:registry) {
-            $requests = Get-RegistryRequestsSince -Offset $logOffset
-            $ociCounters = Get-OciRequestCounters -Lines $requests.Lines
+        if ($null -ne $logOffset) {
+            # The second marker gives a line that Zot was still writing time to land.
+            $null = Wait-RegistryMarker -Offset $logOffset
+            $ociCounters = Get-OciRequestCounters -Lines (Wait-RegistryMarker -Offset $logOffset).Text.Split("`n")
             foreach ($name in $ociCounters.Keys) {
                 $counters[$name] = $ociCounters[$name]
             }
@@ -1214,13 +1306,30 @@ function Invoke-LunaProcess {
     }
 
     return [pscustomobject]@{
-        ExitCode   = $exitCode
-        Output     = $output
-        Error      = $errorOutput
-        Seconds    = $stopwatch.Elapsed.TotalSeconds
-        PeakMemory = $peakMemory
-        Counters   = $counters
+        ExitCode    = $exitCode
+        TimedOut    = $timedOut -and -not $budgetEndsFirst
+        OutOfBudget = $timedOut -and $budgetEndsFirst
+        Output      = $output
+        Error       = $errorOutput
+        Seconds     = $stopwatch.Elapsed.TotalSeconds
+        PeakMemory  = $peakMemory
+        Counters    = $counters
     }
+}
+
+function Get-CommandOutcome {
+    param(
+        [Parameter(Mandatory)]
+        $Result
+    )
+
+    if ($Result.OutOfBudget) {
+        return 'was stopped because the time budget is used up'
+    }
+    if ($Result.TimedOut) {
+        return "was stopped after the command timeout of $CommandTimeoutSeconds seconds"
+    }
+    return "exited with code $($Result.ExitCode)"
 }
 
 function Invoke-LunaSetup {
@@ -1232,8 +1341,14 @@ function Invoke-LunaSetup {
     )
 
     $result = Invoke-LunaProcess -Environment $Environment -Arguments $Arguments
-    if ($result.ExitCode -ne 0) {
-        throw "Setup command 'luna $($Arguments -join ' ')' failed with exit code $($result.ExitCode): $($result.Error)$($result.Output)"
+    if ($result.TimedOut -or $result.OutOfBudget -or $result.ExitCode -ne 0) {
+        $exception = [System.InvalidOperationException]::new(
+            "Setup command 'luna $($Arguments -join ' ')' $(Get-CommandOutcome $result): $($result.Error)$($result.Output)"
+        )
+        $exception.Data['OutOfBudget'] = $result.OutOfBudget
+        $exception.Data['TimedOut'] = $result.TimedOut
+        $exception.Data['ExitCode'] = $result.ExitCode
+        throw $exception
     }
     return $result
 }
@@ -1276,104 +1391,155 @@ function ConvertTo-SampleGroup {
     }
 }
 
-function Invoke-Measurement {
+function Set-OperationFailure {
     param(
         [Parameter(Mandatory)]
-        $Definition
+        $Operation,
+        [Parameter(Mandatory)]
+        [ValidateSet('harness', 'setup', 'cold', 'warm')]
+        [string]$State,
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]$Message,
+        [bool]$TimedOut,
+        $ExitCode,
+        $Counters
     )
 
-    Write-Information "[$($Definition.Id)] luna $($Definition.Arguments -join ' ')" -InformationAction Continue
-    $cold = [System.Collections.Generic.List[object]]::new()
-    $warm = [System.Collections.Generic.List[object]]::new()
-    $status = 'completed'
-    $environment = $null
-    $started = [System.Diagnostics.Stopwatch]::StartNew()
-    try {
-        for ($sample = 1; $sample -le $ColdSamples; $sample++) {
-            if ($null -ne $environment) {
-                Remove-Directory -Path $environment.Root
-            }
-            $environment = New-BenchEnvironment
-            Initialize-BenchWorkspace -Environment $environment -Definition $Definition
-            foreach ($arguments in $Definition.Prerequisites) {
-                $null = Invoke-LunaSetup -Environment $environment -Arguments $arguments
-            }
-            $result = Invoke-LunaProcess -Environment $environment -Arguments $Definition.Arguments -Measure
-            if ($result.ExitCode -ne 0) {
-                throw "cold sample $sample exited with code $($result.ExitCode): $($result.Error)$($result.Output)"
-            }
-            $cold.Add($result)
-        }
-        for ($sample = 1; $sample -le $Samples; $sample++) {
-            if ($Definition.ResetWorkspace) {
-                Initialize-BenchWorkspace -Environment $environment -Definition $Definition
-            }
-            $result = Invoke-LunaProcess -Environment $environment -Arguments $Definition.Arguments -Measure
-            if ($result.ExitCode -ne 0) {
-                throw "warm sample $sample exited with code $($result.ExitCode): $($result.Error)$($result.Output)"
-            }
-            $warm.Add($result)
-        }
+    $text = $Message.Trim()
+    if ($text.Length -gt 2000) {
+        # The end of the output names the error.
+        $text = $text.Substring($text.Length - 2000)
     }
-    catch {
-        $status = 'failed'
-        $message = $_.Exception.Message.Trim()
-        if ($message.Length -gt 2000) {
-            $message = $message.Substring(0, 2000)
-        }
-        $failures.Add([ordered]@{ measurement = $Definition.Id; message = $message })
-        Write-Warning "[$($Definition.Id)] $message"
+    $Operation.Status = if ($TimedOut) { 'timed-out' } else { 'failed' }
+    $Operation.Failure = [ordered]@{
+        measurement = $Operation.Definition.Id
+        state       = $State
+        exitCode    = $ExitCode
+        timedOut    = $TimedOut
+        message     = $text
+        counters    = if ($null -ne $Counters) { ConvertTo-SortedCounters -Counters $Counters } else { $null }
     }
-    finally {
-        if ($null -ne $environment -and -not $KeepWorkspace) {
-            Remove-Directory -Path $environment.Root
-        }
-    }
-
-    $measurement = [ordered]@{
-        id              = $Definition.Id
-        scenario        = $Definition.Scenario
-        provider        = $Definition.Provider
-        operation       = $Definition.Operation
-        tier            = $Definition.Tier
-        arguments       = [string[]]$Definition.Arguments
-        status          = $status
-        harnessSeconds  = $started.Elapsed.TotalSeconds
-        cold            = ConvertTo-SampleGroup -Results $cold.ToArray()
-        warm            = ConvertTo-SampleGroup -Results $warm.ToArray()
-    }
-    $measurements.Add($measurement)
-    foreach ($state in 'cold', 'warm') {
-        $group = $measurement[$state]
-        if ($null -ne $group) {
-            Write-Information ([string]::Format(
-                    $invariantCulture,
-                    '  {0}: n={1} median={2:F3}s mad={3:F3}s',
-                    $state, $group.wallSeconds.n, $group.wallSeconds.median, $group.wallSeconds.mad
-                )) -InformationAction Continue
-        }
+    Write-Warning "[$($Operation.Definition.Id)] $State $($Operation.Status): $text"
+    if ($null -ne $Operation.Environment -and -not $KeepWorkspace) {
+        Remove-Directory -Path $Operation.Environment.Root
     }
 }
 
-function Add-SkippedMeasurement {
+# Takes one sample. A cold sample starts from a new profile, caches and workspace.
+function Invoke-Sample {
+    param(
+        [Parameter(Mandatory)]
+        $Operation,
+        [Parameter(Mandatory)]
+        [ValidateSet('cold', 'warm')]
+        [string]$State
+    )
+
+    $definition = $Operation.Definition
+    $Operation.Stopwatch.Start()
+    try {
+        try {
+            if ($State -eq 'cold') {
+                if ($null -ne $Operation.Environment) {
+                    Remove-Directory -Path $Operation.Environment.Root
+                }
+                $Operation.Environment = New-BenchEnvironment
+                Initialize-BenchWorkspace -Environment $Operation.Environment -Definition $definition
+                foreach ($arguments in $definition.Prerequisites) {
+                    $null = Invoke-LunaSetup -Environment $Operation.Environment -Arguments $arguments
+                }
+            }
+            elseif ($definition.ResetWorkspace) {
+                Initialize-BenchWorkspace -Environment $Operation.Environment -Definition $definition
+            }
+        }
+        catch {
+            if ($_.Exception.Data['OutOfBudget'] -eq $true) {
+                return
+            }
+            Set-OperationFailure -Operation $Operation -State setup -Message $_.Exception.Message `
+                -TimedOut ($_.Exception.Data['TimedOut'] -eq $true) -ExitCode $_.Exception.Data['ExitCode']
+            return
+        }
+        try {
+            $result = Invoke-LunaProcess -Environment $Operation.Environment -Arguments $definition.Arguments `
+                -Measure -CountRegistryRequests:($definition.Provider -eq 'oci')
+        }
+        catch {
+            # The harness could not take this sample; the other operations still can.
+            Set-OperationFailure -Operation $Operation -State harness -Message $_.Exception.Message
+            return
+        }
+        if ($result.OutOfBudget) {
+            return
+        }
+        if ($result.TimedOut -or $result.ExitCode -ne 0) {
+            Set-OperationFailure -Operation $Operation -State $State `
+                -Message "$State sample $(Get-CommandOutcome $result): $($result.Error)$($result.Output)" `
+                -TimedOut $result.TimedOut -ExitCode $result.ExitCode -Counters $result.Counters
+            return
+        }
+        $Operation.Samples[$State].Add($result)
+    }
+    finally {
+        $Operation.Stopwatch.Stop()
+    }
+}
+
+function New-Operation {
     param(
         [Parameter(Mandatory)]
         $Definition
     )
 
-    Write-Information "[$($Definition.Id)] skipped: the time budget of ${TimeBudgetSeconds}s is used up" -InformationAction Continue
-    $measurements.Add([ordered]@{
-            id             = $Definition.Id
-            scenario       = $Definition.Scenario
-            provider       = $Definition.Provider
-            operation      = $Definition.Operation
-            tier           = $Definition.Tier
-            arguments      = [string[]]$Definition.Arguments
-            status         = 'skipped'
-            harnessSeconds = 0.0
-            cold           = $null
-            warm           = $null
-        })
+    return [pscustomobject]@{
+        Definition  = $Definition
+        # pending, measuring, failed or timed-out
+        Status      = 'pending'
+        Environment = $null
+        Samples     = @{
+            cold = [System.Collections.Generic.List[object]]::new()
+            warm = [System.Collections.Generic.List[object]]::new()
+        }
+        Failure     = $null
+        Stopwatch   = [System.Diagnostics.Stopwatch]::new()
+    }
+}
+
+function ConvertTo-Measurement {
+    param(
+        [Parameter(Mandatory)]
+        $Operation
+    )
+
+    $definition = $Operation.Definition
+    # Without a cold sample nothing was measured; with fewer samples than asked
+    # for, the time budget ended first.
+    $status = $Operation.Status
+    if ($status -eq 'pending' -or ($status -eq 'measuring' -and $Operation.Samples.cold.Count -eq 0)) {
+        $status = 'skipped'
+    }
+    elseif ($status -eq 'measuring') {
+        $status = if ($Operation.Samples.cold.Count -ge $ColdSamples -and $Operation.Samples.warm.Count -ge $Samples) {
+            'completed'
+        }
+        else {
+            'partial'
+        }
+    }
+    return [ordered]@{
+        id             = $definition.Id
+        scenario       = $definition.Scenario
+        provider       = $definition.Provider
+        operation      = $definition.Operation
+        tier           = $definition.Tier
+        arguments      = [string[]]$definition.Arguments
+        status         = $status
+        harnessSeconds = $Operation.Stopwatch.Elapsed.TotalSeconds
+        cold           = ConvertTo-SampleGroup -Results $Operation.Samples.cold.ToArray()
+        warm           = ConvertTo-SampleGroup -Results $Operation.Samples.warm.ToArray()
+    }
 }
 
 function New-Definition {
@@ -1589,23 +1755,110 @@ function Get-EnvironmentDescription {
 }
 
 $failure = $null
-$totalTime = [System.Diagnostics.Stopwatch]::StartNew()
 $fixtureIdentity = $null
-$environmentDescription = $null
+$lunaVersion = $null
 $ociMetric = [ordered]@{ available = $false; method = $null; reason = 'the oci-tags scenario was not selected' }
+$environmentDescription = $null
+$noFixtures = [ordered]@{ digest = Get-TextDigest -Text ''; components = [ordered]@{}; gitCommits = [ordered]@{} }
+$lastResultWrite = [System.Diagnostics.Stopwatch]::new()
+
+# Rewritten while the run progresses, so a run that is stopped from outside
+# leaves the measurements it had. Operations not reached yet read as skipped.
+function Write-BenchmarkResult {
+    param(
+        [switch]$Finished,
+        # Skips the write when the last one is less than ten seconds old.
+        [switch]$Throttle
+    )
+
+    if (-not $ResultPath) {
+        return
+    }
+    if ($Throttle -and $lastResultWrite.IsRunning -and $lastResultWrite.Elapsed.TotalSeconds -lt 10) {
+        return
+    }
+    if ($null -eq $script:environmentDescription) {
+        $script:environmentDescription = Get-EnvironmentDescription -LunaVersion $(if ($lunaVersion) { $lunaVersion } else { 'unknown' })
+    }
+    $failureRecords = @($operations | Where-Object { $null -ne $_.Failure } | ForEach-Object { $_.Failure })
+    if ($null -ne $failure) {
+        $failureRecords += @([ordered]@{
+                measurement = $null
+                state       = 'harness'
+                exitCode    = $null
+                timedOut    = $false
+                message     = $failure.Exception.Message
+                counters    = $null
+            })
+    }
+    $result = [ordered]@{
+        schemaVersion = $schemaVersion
+        kind          = 'lunapack-cli-benchmark'
+        generatedAt   = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', $invariantCulture)
+        finished      = [bool]$Finished
+        environment   = $script:environmentDescription
+        configuration = [ordered]@{
+            tiers                 = [int[]]$Tiers
+            warmSamples           = $Samples
+            coldSamples           = $ColdSamples
+            ociTags               = $OciTags
+            scenarios             = [string[]]$Scenarios
+            timeBudgetSeconds     = $TimeBudgetSeconds
+            commandTimeoutSeconds = $CommandTimeoutSeconds
+        }
+        fixtures      = if ($null -ne $fixtureIdentity) { $fixtureIdentity } else { $noFixtures }
+        metrics       = [ordered]@{
+            wallTime     = [ordered]@{
+                available = $true
+                unit      = 'seconds'
+                method    = if ($null -ne $timeCommand) {
+                    'Stopwatch around the process, started through /usr/bin/time'
+                }
+                else {
+                    'Stopwatch around the process'
+                }
+                reason    = $null
+            }
+            peakMemory   = $memoryMetric
+            gitProcesses = [ordered]@{
+                available = $true
+                method    = 'GIT_TRACE2_EVENT directory; one event file per Git process'
+                reason    = $null
+            }
+            ociRequests  = $ociMetric
+        }
+        totalSeconds  = $totalTime.Elapsed.TotalSeconds
+        measurements  = @($operations | ForEach-Object { ConvertTo-Measurement -Operation $_ })
+        failures      = $failureRecords
+    }
+    $resultFile = [System.IO.Path]::GetFullPath($ResultPath)
+    $null = [System.IO.Directory]::CreateDirectory((Split-Path -Parent $resultFile))
+    # Replaced in one step, so a reader never sees half a document.
+    $temporaryFile = "$resultFile.tmp"
+    [System.IO.File]::WriteAllText(
+        $temporaryFile,
+        (ConvertTo-Json -InputObject $result -Depth 12) + "`n",
+        $utf8
+    )
+    [System.IO.File]::Move($temporaryFile, $resultFile, $true)
+    $lastResultWrite.Restart()
+}
+
+function Write-Phase {
+    param([string]$Message)
+    Write-Information ([string]::Format($invariantCulture, '{0} after {1:F0}s.', $Message, $totalTime.Elapsed.TotalSeconds)) -InformationAction Continue
+}
+
 try {
     if (Test-Path -LiteralPath $fixtureRoot) {
         throw "Benchmark workspace already holds fixtures: $workspacePath. Use a new directory."
     }
     $null = [System.IO.Directory]::CreateDirectory($workspacePath)
     Write-IsolatedGitConfiguration -Path $gitConfigurationPath
+    Write-LoopbackSshScript -Path $loopbackSshPath -FixtureRoot $fixtureRoot
     foreach ($name in $processEnvironment.Keys) {
         [System.Environment]::SetEnvironmentVariable($name, $processEnvironment[$name])
     }
-
-    Write-Information 'Generating fixtures.' -InformationAction Continue
-    $fixtures = New-BenchmarkFixtures -Root $fixtureRoot -FixtureTiers $Tiers -TagCount $OciTags
-    $fixtureIdentity = $fixtures.Identity
 
     $versionEnvironment = New-BenchEnvironment
     try {
@@ -1614,7 +1867,13 @@ try {
     finally {
         Remove-Directory -Path $versionEnvironment.Root
     }
-    $environmentDescription = Get-EnvironmentDescription -LunaVersion (Get-FirstLine $version.Output)
+    $lunaVersion = Get-FirstLine $version.Output
+    # From here on a result file exists, whatever stops the run.
+    Write-BenchmarkResult
+
+    Write-Information 'Generating fixtures.' -InformationAction Continue
+    $fixtures = New-BenchmarkFixtures -Root $fixtureRoot -FixtureTiers $Tiers -TagCount $OciTags
+    $fixtureIdentity = $fixtures.Identity
 
     if ($Scenarios -contains 'oci-tags') {
         Write-Information "Starting the local OCI registry and publishing $OciTags tags." -InformationAction Continue
@@ -1635,23 +1894,74 @@ try {
             [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
         $registryClient = [System.Net.Http.HttpClient]::new($handler)
         $registryClient.Timeout = [TimeSpan]::FromSeconds(10)
+        # Minutes can pass between two markers; a kept connection would be stale.
+        $registryClient.DefaultRequestHeaders.ConnectionClose = $true
         Publish-OciFixture -Fixtures $fixtures
         $ociMetric = [ordered]@{
             available = $true
-            method    = 'HTTP API lines of the local Zot registry log, split per command by a marker request'
+            method    = 'HTTP API lines of the local Zot registry log, split per OCI command by marker requests'
             reason    = $null
         }
     }
 
-    # Smaller tiers run first, so a time budget cuts off the most expensive ones.
-    $definitions = Get-Definitions -Fixtures $fixtures |
-        Sort-Object -Stable -Property { if ($null -eq $_.Tier) { 0 } else { $_.Tier } }
-    foreach ($definition in $definitions) {
-        if ($TimeBudgetSeconds -gt 0 -and $totalTime.Elapsed.TotalSeconds -gt $TimeBudgetSeconds) {
-            Add-SkippedMeasurement -Definition $definition
-            continue
+    Write-Phase 'Fixtures ready'
+    # Smaller tiers run first, so a time budget cuts off the most expensive
+    # ones. Within a tier the operations that reach a provider come first:
+    # their counters are what the comparison is for.
+    foreach ($definition in (Get-Definitions -Fixtures $fixtures | Sort-Object -Stable -Property @(
+                { if ($null -eq $_.Tier) { 0 } else { $_.Tier } }
+                { if ($_.Provider -in 'git', 'oci') { 0 } else { 1 } }
+            ))) {
+        $operations.Add((New-Operation -Definition $definition))
+    }
+    Write-BenchmarkResult
+
+    # Counters need one sample and timings several. Every operation therefore
+    # gets its cold sample before the remaining time goes to warm samples.
+    foreach ($operation in $operations) {
+        if ((Get-RemainingSeconds) -le 0) {
+            break
         }
-        Invoke-Measurement -Definition $definition
+        Write-Information "[$($operation.Definition.Id)] cold: luna $($operation.Definition.Arguments -join ' ')" -InformationAction Continue
+        $operation.Status = 'measuring'
+        for ($sample = 1; $sample -le $ColdSamples -and $operation.Status -eq 'measuring'; $sample++) {
+            Invoke-Sample -Operation $operation -State cold
+        }
+        Write-BenchmarkResult -Throttle
+    }
+    Write-BenchmarkResult
+    Write-Phase 'Cold samples taken'
+
+    # Warm samples are taken one per operation in turn, most valuable first. A
+    # timing is only judged from three samples on, and the largest tier costs
+    # more than all others together. So the smaller tiers get their three
+    # samples first, then the largest tier, then everything gets the rest.
+    $largestTier = ($Tiers | Measure-Object -Maximum).Maximum
+    $isLargest = { param($operation) $Tiers.Count -gt 1 -and $operation.Definition.Tier -eq $largestTier }
+    $judgedSamples = [math]::Min(3, $Samples)
+    $rounds = @(
+        @{ Name = 'smaller tiers'; From = 1; To = $judgedSamples; Largest = $false }
+        @{ Name = 'largest tier'; From = 1; To = $judgedSamples; Largest = $true }
+        @{ Name = 'all tiers'; From = $judgedSamples + 1; To = $Samples; Largest = $null }
+    )
+    foreach ($round in $rounds) {
+        $selected = @($operations | Where-Object {
+                $null -eq $round.Largest -or (& $isLargest $_) -eq $round.Largest
+            })
+        for ($pass = $round.From; $pass -le $round.To -and $selected.Count -gt 0 -and (Get-RemainingSeconds) -gt 0; $pass++) {
+            Write-Information "Warm sample $pass of $Samples, $($round.Name)." -InformationAction Continue
+            foreach ($operation in $selected) {
+                if ($operation.Status -ne 'measuring') {
+                    continue
+                }
+                if ((Get-RemainingSeconds) -le 0) {
+                    break
+                }
+                Invoke-Sample -Operation $operation -State warm
+                Write-BenchmarkResult -Throttle
+            }
+        }
+        Write-Phase "Warm samples for $($round.Name) taken"
     }
 }
 catch {
@@ -1673,74 +1983,33 @@ finally {
 }
 $totalTime.Stop()
 
-$result = [ordered]@{
-    schemaVersion = $schemaVersion
-    kind          = 'lunapack-cli-benchmark'
-    generatedAt   = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', $invariantCulture)
-    environment   = $environmentDescription
-    configuration = [ordered]@{
-        tiers             = [int[]]$Tiers
-        warmSamples       = $Samples
-        coldSamples       = $ColdSamples
-        ociTags           = $OciTags
-        scenarios         = [string[]]$Scenarios
-        timeBudgetSeconds = $TimeBudgetSeconds
-    }
-    fixtures      = $fixtureIdentity
-    metrics       = [ordered]@{
-        wallTime     = [ordered]@{
-            available = $true
-            unit      = 'seconds'
-            method    = if ($null -ne $timeCommand) {
-                'Stopwatch around the process, started through /usr/bin/time'
-            }
-            else {
-                'Stopwatch around the process'
-            }
-            reason    = $null
-        }
-        peakMemory   = $memoryMetric
-        gitProcesses = [ordered]@{
-            available = $true
-            method    = 'GIT_TRACE2_EVENT directory; one event file per Git process'
-            reason    = $null
-        }
-        ociRequests  = $ociMetric
-    }
-    totalSeconds  = $totalTime.Elapsed.TotalSeconds
-    measurements  = $measurements.ToArray()
-    failures      = $failures.ToArray()
-}
-if ($null -ne $failure) {
-    $result.failures = @($result.failures) + @([ordered]@{
-            measurement = $null
-            message     = $failure.Exception.Message
-        })
+$measured = @($operations | ForEach-Object { ConvertTo-Measurement -Operation $_ })
+if ($ResultPath) {
+    Write-BenchmarkResult -Finished
+    Write-Information "Benchmark results written to $([System.IO.Path]::GetFullPath($ResultPath))." -InformationAction Continue
 }
 
-if ($ResultPath -and $null -ne $environmentDescription) {
-    $resultFile = [System.IO.Path]::GetFullPath($ResultPath)
-    $null = [System.IO.Directory]::CreateDirectory((Split-Path -Parent $resultFile))
-    [System.IO.File]::WriteAllText(
-        $resultFile,
-        (ConvertTo-Json -InputObject $result -Depth 12) + "`n",
-        $utf8
-    )
-    Write-Information "Benchmark results written to $resultFile." -InformationAction Continue
+if (-not $KeepWorkspace) {
+    foreach ($operation in $operations) {
+        if ($null -ne $operation.Environment) {
+            Remove-Directory -Path $operation.Environment.Root
+        }
+    }
 }
-
 if ($removeWorkspace) {
     Remove-Directory -Path $workspacePath
 }
 
 Write-Information ([string]::Format(
         $invariantCulture,
-        '{0} operations in {1:F1}s: {2} measured, {3} failed, {4} skipped.',
-        $measurements.Count,
+        '{0} operations in {1:F1}s: {2} completed, {3} with fewer warm samples, {4} failed, {5} timed out, {6} skipped.',
+        $measured.Count,
         $totalTime.Elapsed.TotalSeconds,
-        @($measurements | Where-Object { $_.status -eq 'completed' }).Count,
-        @($measurements | Where-Object { $_.status -eq 'failed' }).Count,
-        @($measurements | Where-Object { $_.status -eq 'skipped' }).Count
+        @($measured | Where-Object { $_.status -eq 'completed' }).Count,
+        @($measured | Where-Object { $_.status -eq 'partial' }).Count,
+        @($measured | Where-Object { $_.status -eq 'failed' }).Count,
+        @($measured | Where-Object { $_.status -eq 'timed-out' }).Count,
+        @($measured | Where-Object { $_.status -eq 'skipped' }).Count
     )) -InformationAction Continue
 
 if ($null -ne $failure) {

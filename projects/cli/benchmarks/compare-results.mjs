@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Reports on a result file written by scripts/Measure-CliPerformance.ps1: scaling
-// of counters across fixture tiers, counters against the committed baseline, and
-// timings against an earlier run. Everything here is report-only. Findings never
-// change the exit code; only unreadable or invalid input does.
+// Reports on a result file written by scripts/Measure-CliPerformance.ps1:
+// operations that fail, scaling of counters across fixture tiers, counters
+// against the committed baseline, and timings against an earlier run.
+// Everything here is report-only. Findings never change the exit code; only
+// unreadable or invalid input does.
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +13,12 @@ export const resultSchema = JSON.parse(
   readFileSync(new URL('./results.schema.json', import.meta.url), 'utf8')
 )
 
+const defaultExpectedFailures = fileURLToPath(
+  new URL('./expected-failures.json', import.meta.url)
+)
+
 const states = ['cold', 'warm']
+const failedStatuses = new Set(['failed', 'timed-out'])
 
 // Counters Luna decides itself, plus every Git fetch at any depth. Counts of
 // other Git child processes depend on the installed Git and stay out of the
@@ -71,20 +77,41 @@ export function validateResults(result) {
   return validate(result, resultSchema)
 }
 
-function completed(result) {
-  return result.measurements.filter(
-    (measurement) => measurement.status === 'completed'
+/** Operations with at least a cold sample, whatever happened afterwards. */
+function measured(result) {
+  return result.measurements.filter((measurement) => measurement.cold)
+}
+
+function failureOf(result, measurement) {
+  return result.failures.find(
+    (failure) => failure.measurement === measurement.id
   )
+}
+
+/**
+ * The counters of one state. A command that failed still left its trace files
+ * and registry log lines, so its counters stand in when no sample succeeded.
+ * They are a lower bound: the command stopped early.
+ */
+function stateCounters(result, measurement, state) {
+  if (measurement[state]) {
+    return { values: measurement[state].counters.values, failed: false }
+  }
+  const failure = failureOf(result, measurement)
+  return failure?.state === state && failure.counters
+    ? { values: failure.counters, failed: true }
+    : null
 }
 
 /**
  * Compares each counter of the same operation across fixture tiers. A counter
  * that rises with the number of targets means per-target work, such as one Git
- * fetch per file. The check reads no clock, so runner noise cannot hide it.
+ * fetch per file. The check reads no clock, so runner noise cannot hide it, and
+ * it includes the counters of commands that failed.
  */
 export function analyzeScaling(result) {
   const groups = new Map()
-  for (const measurement of completed(result)) {
+  for (const measurement of result.measurements) {
     if (measurement.tier === null) continue
     const key = `${measurement.scenario}/${measurement.operation}`
     groups.set(key, [...(groups.get(key) ?? []), measurement])
@@ -94,20 +121,27 @@ export function analyzeScaling(result) {
   let checked = 0
   let comparedGroups = 0
   for (const [operation, measurements] of groups) {
-    if (measurements.length < 2) continue
-    comparedGroups++
     measurements.sort((left, right) => left.tier - right.tier)
-    const tiers = measurements.map((measurement) => measurement.tier)
+    let compared = false
     for (const state of states) {
-      if (measurements.some((measurement) => !measurement[state])) continue
+      const entries = measurements
+        .map((measurement) => ({
+          tier: measurement.tier,
+          counters: stateCounters(result, measurement, state)
+        }))
+        .filter((entry) => entry.counters)
+      if (entries.length < 2) continue
+      compared = true
+      const tiers = entries.map((entry) => entry.tier)
+      const failedTiers = entries
+        .filter((entry) => entry.counters.failed)
+        .map((entry) => entry.tier)
       const names = new Set(
-        measurements.flatMap((measurement) =>
-          Object.keys(measurement[state].counters.values)
-        )
+        entries.flatMap((entry) => Object.keys(entry.counters.values))
       )
       for (const counter of [...names].sort()) {
-        const values = measurements.map(
-          (measurement) => measurement[state].counters.values[counter] ?? 0
+        const values = entries.map(
+          (entry) => entry.counters.values[counter] ?? 0
         )
         checked++
         if (values.every((value) => value === values[0])) continue
@@ -120,19 +154,21 @@ export function analyzeScaling(result) {
           counter,
           tiers,
           values,
+          failedTiers,
           trend: rising ? 'grows' : 'varies',
           perTarget:
             (values.at(-1) - values[0]) / (tiers.at(-1) - tiers[0] || 1)
         })
       }
     }
+    if (compared) comparedGroups++
   }
   return { groups: comparedGroups, checked, findings }
 }
 
-function baselineCounters(group) {
+function baselineCounters(values) {
   return Object.fromEntries(
-    Object.entries(group.counters.values)
+    Object.entries(values)
       .filter(([name]) => isBaselineCounter(name))
       .sort(([left], [right]) => (left < right ? -1 : 1))
   )
@@ -141,11 +177,12 @@ function baselineCounters(group) {
 /** The committed counter baseline for a result file. */
 export function createCounterBaseline(result) {
   const counters = {}
-  for (const measurement of completed(result)) {
+  for (const measurement of measured(result)) {
     const entry = {}
     for (const state of states) {
-      if (measurement[state])
-        entry[state] = baselineCounters(measurement[state])
+      if (measurement[state]) {
+        entry[state] = baselineCounters(measurement[state].counters.values)
+      }
     }
     counters[measurement.id] = entry
   }
@@ -164,23 +201,24 @@ export function createCounterBaseline(result) {
   }
 }
 
-/** Exact comparison of the baseline counters. Differences are reported, never gated. */
-export function compareCounters(result, baseline) {
+function requireBaseline(baseline) {
   if (
     baseline?.schemaVersion !== 1 ||
     baseline.kind !== 'lunapack-cli-benchmark-counter-baseline'
   ) {
     throw new Error('The counter baseline is not a version 1 baseline file.')
   }
+}
+
+/** Exact comparison of the baseline counters. Differences are reported, never gated. */
+export function compareCounters(result, baseline) {
+  requireBaseline(baseline)
 
   const differences = []
   const unstable = []
   const unbaselined = []
   let compared = 0
-  const measured = new Map(
-    completed(result).map((measurement) => [measurement.id, measurement])
-  )
-  for (const measurement of measured.values()) {
+  for (const measurement of measured(result)) {
     for (const state of states) {
       const group = measurement[state]
       if (!group) continue
@@ -199,7 +237,7 @@ export function compareCounters(result, baseline) {
     compared++
     for (const state of states) {
       if (!measurement[state] || !expected[state]) continue
-      const current = baselineCounters(measurement[state])
+      const current = baselineCounters(measurement[state].counters.values)
       const names = new Set([
         ...Object.keys(current),
         ...Object.keys(expected[state])
@@ -220,14 +258,22 @@ export function compareCounters(result, baseline) {
     }
   }
 
+  // A baseline operation without a cold sample failed, ran out of time, or is
+  // not part of this run's configuration. The three are different findings.
+  const byId = new Map(
+    result.measurements.map((measurement) => [measurement.id, measurement])
+  )
+  const missing = Object.keys(baseline.counters).filter(
+    (id) => !byId.get(id)?.cold
+  )
   const sharedFixtures = Object.keys(baseline.fixtures ?? {}).filter(
     (name) => name in result.fixtures.components
   )
   return {
     compared,
-    notMeasured: Object.keys(baseline.counters).filter(
-      (id) => !measured.has(id)
-    ),
+    failed: missing.filter((id) => failedStatuses.has(byId.get(id)?.status)),
+    skipped: missing.filter((id) => byId.get(id)?.status === 'skipped'),
+    notInRun: missing.filter((id) => !byId.has(id)),
     unbaselined,
     differences,
     unstable,
@@ -237,6 +283,102 @@ export function compareCounters(result, baseline) {
         (name) => baseline.fixtures[name] !== result.fixtures.components[name]
       )
     }
+  }
+}
+
+/** The line of a command's output that names the error. */
+export function failureLine(message) {
+  const lines = message
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const index = lines.findIndex((line) => /^(error|fatal)\b/i.test(line))
+  // Luna wraps long errors, so the lines after the first belong to it.
+  return (index >= 0 ? lines.slice(index) : lines.slice(-1))
+    .join(' ')
+    .slice(0, 300)
+}
+
+export function readExpectedFailures(document) {
+  if (
+    document?.schemaVersion !== 1 ||
+    document.kind !== 'lunapack-cli-benchmark-expected-failures' ||
+    !Array.isArray(document.failures)
+  ) {
+    throw new Error(
+      'The expected failures are not a version 1 expected-failures file.'
+    )
+  }
+  return document.failures
+}
+
+/**
+ * Separates operations that fail from those known to fail. A failure outside
+ * the list is the finding: an operation that worked before no longer does.
+ * An entry names the operation and, in `match`, text its output must contain.
+ * Where the failed command left counters, those above the baseline are named,
+ * so a command that fails because it does too much work says so.
+ */
+export function analyzeFailures(result, expectedFailures = [], baseline) {
+  if (baseline) requireBaseline(baseline)
+  const expectedById = new Map(
+    expectedFailures.map((entry) => [entry.measurement, entry])
+  )
+  const unexpected = []
+  const expected = []
+  const harness = []
+  for (const failure of result.failures) {
+    if (failure.measurement === null) {
+      harness.push(failure.message)
+      continue
+    }
+    const known = expectedById.get(failure.measurement)
+    // An entry covers one defect. The same operation failing in another way,
+    // or running into the command timeout, is a new failure.
+    const spaces = (text) => text.replace(/\s+/g, ' ')
+    if (
+      known &&
+      !failure.timedOut &&
+      spaces(failure.message).includes(spaces(known.match ?? ''))
+    ) {
+      expected.push({
+        measurement: failure.measurement,
+        reason: known.reason,
+        issue: known.issue ?? null
+      })
+      continue
+    }
+    const baselineEntry = baseline?.counters[failure.measurement]
+    const reference = baselineEntry?.[failure.state] ?? baselineEntry?.cold
+    unexpected.push({
+      measurement: failure.measurement,
+      state: failure.state,
+      exitCode: failure.exitCode,
+      timedOut: failure.timedOut,
+      message: failureLine(failure.message),
+      inBaseline: Boolean(baselineEntry),
+      counters: failure.counters,
+      aboveBaseline:
+        failure.counters && reference
+          ? Object.entries(baselineCounters(failure.counters))
+              .filter(([name, value]) => value > (reference[name] ?? 0))
+              .map(([counter, value]) => ({
+                counter,
+                baseline: reference[counter] ?? 0,
+                atFailure: value
+              }))
+          : []
+    })
+  }
+  const failing = new Set(result.failures.map((failure) => failure.measurement))
+  return {
+    unexpected,
+    expected,
+    // Listed so the entry gets removed once the defect is fixed.
+    noLongerFailing: measured(result)
+      .map((measurement) => measurement.id)
+      .filter((id) => expectedById.has(id) && !failing.has(id)),
+    harness
   }
 }
 
@@ -289,9 +431,9 @@ export function compareTimings(result, previous) {
   const rows = []
   if (comparable) {
     const earlierMeasurements = new Map(
-      completed(previous).map((measurement) => [measurement.id, measurement])
+      measured(previous).map((measurement) => [measurement.id, measurement])
     )
-    for (const measurement of completed(result)) {
+    for (const measurement of measured(result)) {
       const before = earlierMeasurements.get(measurement.id)
       if (!before) continue
       for (const state of states) {
@@ -324,6 +466,32 @@ export function compareTimings(result, previous) {
   }
 }
 
+const controlCharacters = /[\u0000-\u001f\u007f-\u009f]+/g
+
+/**
+ * Text from a result file for the job summary. Command output and an earlier
+ * result from the cache are not trusted: control characters are dropped and
+ * characters that Markdown or HTML would interpret are escaped.
+ */
+export function plain(value) {
+  return String(value ?? '')
+    .replace(controlCharacters, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/[\\`*_{}[\]()|~#@!]/g, '\\$&')
+    .trim()
+}
+
+/** A code span. Nothing is interpreted inside one except its own delimiter. */
+export function code(value) {
+  const text = String(value ?? '')
+    .replace(controlCharacters, ' ')
+    .replace(/[`|]/g, ' ')
+    .trim()
+  return `\`${text || ' '}\``
+}
+
 function seconds(value) {
   return value === null || value === undefined ? '' : value.toFixed(3)
 }
@@ -339,12 +507,15 @@ function mebibytes(statistics) {
 }
 
 function counterPair(measurement, name) {
-  const values = states.map(
-    (state) => measurement[state]?.counters.values[name] ?? 0
-  )
-  return values[0] === values[1]
+  const groups = states
+    .map((state) => measurement[state]?.counters.values)
+    .filter(Boolean)
+  // Empty when the operation has nothing to do with this counter at all.
+  if (!groups.some((values) => name in values)) return ''
+  const values = groups.map((group) => group[name] ?? 0)
+  return values.every((value) => value === values[0])
     ? `${values[0]}`
-    : `${values[0]} / ${values[1]}`
+    : values.join(' / ')
 }
 
 function table(header, alignment, rows) {
@@ -355,43 +526,158 @@ function table(header, alignment, rows) {
   ]
 }
 
+function failureOutcome(failure) {
+  if (failure.timedOut) return `${failure.state} command timed out`
+  return failure.exitCode === null
+    ? `${failure.state} failed`
+    : `${failure.state} exit code ${failure.exitCode}`
+}
+
+function growingBaselineCounters(scaling) {
+  return (scaling?.findings ?? []).filter(
+    (finding) => finding.trend === 'grows' && isBaselineCounter(finding.counter)
+  )
+}
+
+/** The findings that need a reader, before any table. */
+function renderFindings({ scaling, counters, failures }) {
+  const lines = []
+  for (const message of failures?.harness ?? []) {
+    lines.push(`- **The harness failed:** ${code(failureLine(message))}`)
+  }
+  if (failures?.unexpected.length > 0) {
+    lines.push(
+      `- **${failures.unexpected.length} operations fail that are not expected to.** See [New failures](#new-failures).`
+    )
+  }
+  const growing = growingBaselineCounters(scaling)
+  if (growing.length > 0) {
+    const operations = [...new Set(growing.map((finding) => finding.operation))]
+    lines.push(
+      `- **Requests or processes grow with the number of targets** in ${operations.map(code).join(', ')}. ` +
+        'See [Counter scaling across tiers](#counter-scaling-across-tiers).'
+    )
+  }
+  if (counters?.differences.length > 0) {
+    lines.push(
+      `- **${counters.differences.length} counters differ from the committed baseline.** ` +
+        'See [Counters against the committed baseline](#counters-against-the-committed-baseline).'
+    )
+  }
+  if (failures?.noLongerFailing.length > 0) {
+    lines.push(
+      `- ${failures.noLongerFailing.length} operations listed as expected failures now pass: ` +
+        `${failures.noLongerFailing.map(code).join(', ')}. Remove them from \`expected-failures.json\`.`
+    )
+  }
+  return [
+    '#### Findings',
+    '',
+    ...(lines.length > 0
+      ? lines
+      : [
+          'None. No unexpected failure, no baseline counter that grows with the number of targets' +
+            (counters ? ', and no difference from the counter baseline.' : '.')
+        ]),
+    ''
+  ]
+}
+
 /** Markdown for the job summary. */
-export function renderSummary(result, { scaling, counters, timings } = {}) {
+export function renderSummary(
+  result,
+  { scaling, counters, failures, timings } = {}
+) {
   const { environment, configuration, metrics } = result
   const lines = [
-    `### Luna CLI benchmarks (${environment.runtimeIdentifier}), report only`,
+    `### Luna CLI benchmarks (${plain(environment.runtimeIdentifier)}), report only`,
     '',
-    `Luna ${environment.lunaVersion}, Git ${environment.gitVersion}, Zot ${environment.zotVersion ?? 'not used'}, ` +
-      `${environment.processorCount} processors, ${environment.osDescription}` +
+    `Luna ${plain(environment.lunaVersion)}, Git ${plain(environment.gitVersion)}, Zot ${plain(environment.zotVersion ?? 'not used')}, ` +
+      `${environment.processorCount} processors, ${plain(environment.osDescription)}` +
       (environment.runner.image
-        ? `, image ${environment.runner.image} ${environment.runner.imageVersion ?? ''}`.trimEnd()
+        ? `, image ${plain(environment.runner.image)} ${plain(environment.runner.imageVersion)}`.trimEnd()
         : '') +
       '.',
     '',
-    `Tiers ${configuration.tiers.join(', ')}; ${configuration.coldSamples} cold and ${configuration.warmSamples} warm samples per operation; ` +
-      `${configuration.ociTags} OCI tags; fixtures \`${result.fixtures.digest.slice(0, 19)}\`; ` +
+    `Tiers ${configuration.tiers.join(', ')}; ${configuration.coldSamples} cold and up to ${configuration.warmSamples} warm samples per operation; ` +
+      `${configuration.ociTags} OCI tags; fixtures ${code(result.fixtures.digest.slice(0, 19))}; ` +
       `${result.totalSeconds.toFixed(0)} s in total.`,
     ''
   ]
-  const skipped = result.measurements.filter(
-    (measurement) => measurement.status === 'skipped'
-  ).length
-  if (skipped > 0) {
+  if (!result.finished) {
     lines.push(
-      `${skipped} operations were skipped because the time budget of ${configuration.timeBudgetSeconds} s was used up.`,
+      '**The harness did not finish.** This is the last result it wrote; operations it had not reached read as skipped.',
+      ''
+    )
+  }
+  const count = (status) =>
+    result.measurements.filter((measurement) => measurement.status === status)
+      .length
+  if (count('skipped') + count('partial') > 0) {
+    lines.push(
+      (configuration.timeBudgetSeconds > 0 && result.finished
+        ? `The time budget of ${configuration.timeBudgetSeconds} s ended before every sample was taken: `
+        : 'Not every sample was taken: ') +
+        `${count('skipped')} operations were not measured and ${count('partial')} have fewer than ${configuration.warmSamples} warm samples. ` +
+        'Counters need one sample, so they are complete for every operation that has a cold sample.',
       ''
     )
   }
   for (const [name, metric] of Object.entries(metrics)) {
     if (!metric.available) {
-      lines.push(`Metric \`${name}\` is unavailable: ${metric.reason}.`, '')
+      lines.push(
+        `Metric ${code(name)} is unavailable: ${plain(metric.reason)}.`,
+        ''
+      )
     }
   }
   if (metrics.peakMemory.available) {
-    lines.push(`Peak memory scope: ${metrics.peakMemory.scope}.`, '')
+    lines.push(`Peak memory scope: ${plain(metrics.peakMemory.scope)}.`, '')
+  }
+
+  lines.push(...renderFindings({ scaling, counters, failures }))
+
+  if (failures?.unexpected.length > 0) {
+    lines.push(
+      '#### New failures',
+      '',
+      'These operations are not listed in `expected-failures.json`. Counters are those of the failed command up to the point where it stopped.',
+      '',
+      ...table(
+        [
+          'Operation',
+          'Outcome',
+          'In baseline',
+          'Git fetches',
+          'Git processes',
+          'OCI requests',
+          'Above baseline',
+          'Error'
+        ],
+        ['---', '---', '---', '---:', '---:', '---:', '---', '---'],
+        failures.unexpected.map((failure) => [
+          code(failure.measurement),
+          failureOutcome(failure),
+          failure.inBaseline ? 'yes' : 'no',
+          `${failure.counters?.['git.command.fetch'] ?? ''}`,
+          `${failure.counters?.['git.processes.total'] ?? ''}`,
+          `${failure.counters?.['oci.requests.total'] ?? ''}`,
+          failure.aboveBaseline
+            .map(
+              (entry) =>
+                `${code(entry.counter)} ${entry.baseline} to ${entry.atFailure}`
+            )
+            .join(', '),
+          code(failure.message)
+        ])
+      ),
+      ''
+    )
   }
 
   lines.push(
+    '#### Measurements',
+    '',
     ...table(
       [
         'Operation',
@@ -418,21 +704,24 @@ export function renderSummary(result, { scaling, counters, timings } = {}) {
         '---:'
       ],
       result.measurements.map((measurement) =>
-        measurement.status === 'completed'
+        measurement.cold
           ? [
-              `\`${measurement.id}\``,
-              seconds(measurement.cold?.wallSeconds.median),
+              code(measurement.id) +
+                (measurement.status === 'completed'
+                  ? ''
+                  : ` (${measurement.status})`),
+              seconds(measurement.cold.wallSeconds.median),
               seconds(measurement.warm?.wallSeconds.median),
               seconds(measurement.warm?.wallSeconds.mad),
               percent(measurement.warm?.wallSeconds.cv),
-              `${measurement.cold?.wallSeconds.n ?? 0} + ${measurement.warm?.wallSeconds.n ?? 0}`,
+              `${measurement.cold.wallSeconds.n} + ${measurement.warm?.wallSeconds.n ?? 0}`,
               mebibytes(measurement.warm?.peakMemoryBytes),
               counterPair(measurement, 'git.processes.total'),
               counterPair(measurement, 'git.command.fetch'),
               counterPair(measurement, 'oci.requests.total')
             ]
           : [
-              `\`${measurement.id}\``,
+              code(measurement.id),
               measurement.status,
               '',
               '',
@@ -446,15 +735,17 @@ export function renderSummary(result, { scaling, counters, timings } = {}) {
       )
     ),
     '',
-    'Counter cells show one number when cold and warm agree, otherwise cold / warm.',
+    'Samples are cold + warm. Counter cells show one number when cold and warm agree, otherwise cold / warm.',
     ''
   )
 
-  if (result.failures.length > 0) {
-    lines.push('#### Failed operations', '')
-    for (const failure of result.failures) {
-      const message = failure.message.split('\n')[0].slice(0, 300)
-      lines.push(`- \`${failure.measurement ?? 'harness'}\`: ${message}`)
+  if (failures?.expected.length > 0) {
+    lines.push('#### Expected failures', '')
+    for (const failure of failures.expected) {
+      lines.push(
+        `- ${code(failure.measurement)}: ${plain(failure.reason)}` +
+          (failure.issue ? ` (${plain(failure.issue)})` : '')
+      )
     }
     lines.push('')
   }
@@ -474,7 +765,8 @@ export function renderSummary(result, { scaling, counters, timings } = {}) {
     } else {
       lines.push(
         `${scaling.findings.length} of ${scaling.checked} counters change with the tier. ` +
-          'A counter that grows with the number of targets points to per-target work.',
+          'A counter that grows with the number of targets points to per-target work. ' +
+          'A tier marked with * failed; its counters stop where the command stopped.',
         '',
         ...table(
           [
@@ -488,10 +780,14 @@ export function renderSummary(result, { scaling, counters, timings } = {}) {
           ],
           ['---', '---', '---', '---', '---', '---', '---:'],
           scaling.findings.map((finding) => [
-            `\`${finding.operation}\``,
+            code(finding.operation),
             finding.state,
-            `\`${finding.counter}\``,
-            finding.tiers.join(', '),
+            code(finding.counter),
+            finding.tiers
+              .map((tier) =>
+                finding.failedTiers.includes(tier) ? `${tier}\\*` : `${tier}`
+              )
+              .join(', '),
             finding.values.join(', '),
             finding.trend,
             finding.perTarget.toFixed(3)
@@ -505,14 +801,16 @@ export function renderSummary(result, { scaling, counters, timings } = {}) {
   if (counters) {
     lines.push('#### Counters against the committed baseline', '')
     lines.push(
-      `${counters.compared} operations compared; ${counters.differences.length} counters differ; ` +
-        `${counters.notMeasured.length} baseline operations not measured in this run; ` +
-        `${counters.unbaselined.length} operations without a baseline.`,
+      `${counters.compared} operations compared; ${counters.differences.length} counters differ. ` +
+        `Of the other baseline operations, ${counters.failed.length} failed, ` +
+        `${counters.skipped.length} were skipped for lack of time, and ` +
+        `${counters.notInRun.length} are not part of this run's configuration. ` +
+        `${counters.unbaselined.length} measured operations have no baseline.`,
       ''
     )
     if (counters.fixtures.differing.length > 0) {
       lines.push(
-        `Fixture content differs from the baseline for: ${counters.fixtures.differing.join(', ')}.`,
+        `Fixture content differs from the baseline for: ${counters.fixtures.differing.map(code).join(', ')}.`,
         ''
       )
     }
@@ -522,9 +820,9 @@ export function renderSummary(result, { scaling, counters, timings } = {}) {
           ['Operation', 'State', 'Counter', 'Baseline', 'Current'],
           ['---', '---', '---', '---:', '---:'],
           counters.differences.map((difference) => [
-            `\`${difference.measurement}\``,
+            code(difference.measurement),
             difference.state,
-            `\`${difference.counter}\``,
+            code(difference.counter),
             `${difference.baseline}`,
             `${difference.current}`
           ])
@@ -534,7 +832,7 @@ export function renderSummary(result, { scaling, counters, timings } = {}) {
     }
     for (const entry of counters.unstable) {
       lines.push(
-        `- \`${entry.measurement}\` (${entry.state}) differs between samples: ${entry.counters.join(', ')}`
+        `- ${code(entry.measurement)} (${entry.state}) differs between samples: ${entry.counters.map(code).join(', ')}`
       )
     }
     if (counters.unstable.length > 0) lines.push('')
@@ -545,10 +843,10 @@ export function renderSummary(result, { scaling, counters, timings } = {}) {
     lines.push('No earlier result was available, so there is no baseline.', '')
   } else {
     lines.push(
-      `Earlier run: Luna ${timings.previous.lunaVersion}, commit ${timings.previous.commit ?? 'unknown'}, ${timings.previous.generatedAt}.`,
+      `Earlier run: Luna ${plain(timings.previous.lunaVersion)}, commit ${plain(timings.previous.commit ?? 'unknown')}, ${plain(timings.previous.generatedAt)}.`,
       ''
     )
-    for (const note of timings.notes) lines.push(`- ${note}`)
+    for (const note of timings.notes) lines.push(`- ${plain(note)}`)
     if (timings.notes.length > 0) lines.push('')
     const changed = timings.rows.filter((row) =>
       ['higher', 'lower'].includes(row.classification)
@@ -577,7 +875,7 @@ export function renderSummary(result, { scaling, counters, timings } = {}) {
           ],
           ['---', '---', '---', '---:', '---:', '---:', '---'],
           changed.map((row) => [
-            `\`${row.measurement}\``,
+            code(row.measurement),
             row.state,
             row.metric,
             row.metric === 'wallSeconds'
@@ -609,6 +907,7 @@ function parseArguments(argv) {
   const names = new Set([
     'results',
     'baseline-counters',
+    'expected-failures',
     'previous',
     'summary',
     'report',
@@ -628,7 +927,8 @@ function parseArguments(argv) {
   if (!options.results) {
     throw new Error(
       'Usage: compare-results.mjs --results <file> [--baseline-counters <file>] ' +
-        '[--previous <file>] [--summary <file>] [--report <file>] [--write-baseline <file>]'
+        '[--expected-failures <file>] [--previous <file>] [--summary <file>] ' +
+        '[--report <file>] [--write-baseline <file>]'
     )
   }
   return options
@@ -644,13 +944,21 @@ export function run(argv) {
     )
   }
 
-  const scaling = analyzeScaling(result)
-  const counters = options['baseline-counters']
-    ? compareCounters(
-        result,
-        readJson(options['baseline-counters'], 'counter baseline')
-      )
+  const baseline = options['baseline-counters']
+    ? readJson(options['baseline-counters'], 'counter baseline')
     : undefined
+  const scaling = analyzeScaling(result)
+  const counters = baseline ? compareCounters(result, baseline) : undefined
+  const failures = analyzeFailures(
+    result,
+    readExpectedFailures(
+      readJson(
+        options['expected-failures'] ?? defaultExpectedFailures,
+        'expected failures'
+      )
+    ),
+    baseline
+  )
 
   let timings
   let previousError
@@ -668,9 +976,9 @@ export function run(argv) {
     }
   }
 
-  let summary = renderSummary(result, { scaling, counters, timings })
+  let summary = renderSummary(result, { scaling, counters, failures, timings })
   if (previousError) {
-    summary += `\nThe earlier result could not be used: ${previousError}\n`
+    summary += `\nThe earlier result could not be used: ${code(previousError)}\n`
   }
   if (options.summary) {
     appendFileSync(options.summary, summary)
@@ -684,10 +992,11 @@ export function run(argv) {
       reportOnly: true,
       results: {
         generatedAt: result.generatedAt,
+        finished: result.finished,
         commit: result.environment.commit,
-        runtimeIdentifier: result.environment.runtimeIdentifier,
-        failures: result.failures.length
+        runtimeIdentifier: result.environment.runtimeIdentifier
       },
+      failures,
       scaling,
       counters: counters ?? null,
       timings: timings ?? null

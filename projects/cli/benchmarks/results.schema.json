@@ -8,6 +8,7 @@
     "schemaVersion",
     "kind",
     "generatedAt",
+    "finished",
     "environment",
     "configuration",
     "fixtures",
@@ -24,6 +25,7 @@
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
     },
+    "finished": { "type": "boolean" },
     "environment": { "$ref": "#/$defs/environment" },
     "configuration": { "$ref": "#/$defs/configuration" },
     "fixtures": { "$ref": "#/$defs/fixtures" },
@@ -47,11 +49,24 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["measurement", "message"],
+        "required": [
+          "measurement",
+          "state",
+          "exitCode",
+          "timedOut",
+          "message",
+          "counters"
+        ],
         "additionalProperties": false,
         "properties": {
           "measurement": { "type": ["string", "null"] },
-          "message": { "type": "string" }
+          "state": { "enum": ["harness", "setup", "cold", "warm"] },
+          "exitCode": { "type": ["integer", "null"] },
+          "timedOut": { "type": "boolean" },
+          "message": { "type": "string" },
+          "counters": {
+            "anyOf": [{ "$ref": "#/$defs/counterValues" }, { "type": "null" }]
+          }
         }
       }
     }
@@ -120,7 +135,8 @@
         "coldSamples",
         "ociTags",
         "scenarios",
-        "timeBudgetSeconds"
+        "timeBudgetSeconds",
+        "commandTimeoutSeconds"
       ],
       "additionalProperties": false,
       "properties": {
@@ -133,6 +149,7 @@
         "coldSamples": { "type": "integer", "minimum": 1 },
         "ociTags": { "type": "integer", "minimum": 1 },
         "timeBudgetSeconds": { "type": "integer", "minimum": 0 },
+        "commandTimeoutSeconds": { "type": "integer", "minimum": 1 },
         "scenarios": {
           "type": "array",
           "minItems": 1,
@@ -257,7 +274,9 @@
         "operation": { "type": "string", "minLength": 1 },
         "tier": { "type": ["integer", "null"], "minimum": 1 },
         "arguments": { "type": "array", "items": { "type": "string" } },
-        "status": { "enum": ["completed", "failed", "skipped"] },
+        "status": {
+          "enum": ["completed", "partial", "failed", "timed-out", "skipped"]
+        },
         "harnessSeconds": { "type": "number", "minimum": 0 },
         "cold": {
           "anyOf": [{ "$ref": "#/$defs/sampleGroup" }, { "type": "null" }]

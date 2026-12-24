@@ -21,9 +21,15 @@ inputs:
     required: false
     default: '5'
   time-budget-seconds:
-    description: Operations that have not started after this many seconds are skipped.
+    description: >-
+      After this many seconds the harness starts no command and stops a running
+      one. Keep it at least three minutes below the timeout of the calling step.
     required: false
     default: '480'
+  command-timeout-seconds:
+    description: A single command that runs longer is stopped and reported as timed out.
+    required: false
+    default: '120'
   save-baseline:
     description: Store this result as the timing baseline for later runs. Use only on the default branch.
     required: false
@@ -48,6 +54,7 @@ runs:
       shell: pwsh
       env:
         BENCHMARK_SCRIPT: ${{ github.workspace }}/scripts/Measure-CliPerformance.ps1
+        COMMAND_TIMEOUT_SECONDS: ${{ inputs.command-timeout-seconds }}
         PUBLISHED_DIRECTORY: ${{ inputs.published-directory }}
         RESULT_PATH: ${{ runner.temp }}/luna-benchmark-results/cli-benchmark-${{ inputs.runtime-identifier }}.json
         SAMPLES: ${{ inputs.samples }}
@@ -73,6 +80,7 @@ runs:
           -Tiers ([int[]]($env:TIERS -split ',')) `
           -Samples ([int]$env:SAMPLES) `
           -TimeBudgetSeconds ([int]$env:TIME_BUDGET_SECONDS) `
+          -CommandTimeoutSeconds ([int]$env:COMMAND_TIMEOUT_SECONDS) `
           -ResultPath $env:RESULT_PATH
 
     - name: Report benchmark results

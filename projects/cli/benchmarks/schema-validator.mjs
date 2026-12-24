@@ -1,6 +1,26 @@
 // Validates the JSON Schema keywords used by results.schema.json. The repository
 // has no schema library at its root, and the benchmark files need only these.
 
+/**
+ * Every keyword `validate` enforces. A schema that uses another one would be
+ * accepted without being checked, so the tests compare the schema against this.
+ */
+export const supportedKeywords = Object.freeze([
+  '$ref',
+  'additionalProperties',
+  'anyOf',
+  'const',
+  'enum',
+  'items',
+  'minItems',
+  'minLength',
+  'minimum',
+  'pattern',
+  'properties',
+  'required',
+  'type'
+])
+
 function typeOf(value) {
   if (value === null) return 'null'
   if (Array.isArray(value)) return 'array'
