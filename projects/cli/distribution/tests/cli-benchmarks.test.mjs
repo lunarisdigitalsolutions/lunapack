@@ -721,7 +721,7 @@ test('an expected failure without text to match covers nothing and is rejected',
   })
 })
 
-test('committed expected failures name the external source listing defect', () => {
+test('committed expected failures are consistent with the committed baseline', () => {
   const expected = readExpectedFailures(
     JSON.parse(
       readFileSync('projects/cli/benchmarks/expected-failures.json', 'utf8')
@@ -729,17 +729,42 @@ test('committed expected failures name the external source listing defect', () =
   )
   const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'))
 
-  assert.deepEqual(expected.map((entry) => entry.measurement).sort(), [
+  // The operations of the external source listing defect of issue #203 are
+  // measured again, so they have counters and are no longer expected to fail.
+  for (const measurement of [
     'git-external/t1000/audit',
     'git-external/t1000/install',
     'git-external/t1000/install-dry-run'
-  ])
-  for (const entry of expected) {
-    assert.ok(entry.reason.length > 0, entry.measurement)
-    assert.match(entry.match, /exceeds its 67108864 byte limit/)
-    // An operation cannot be both expected to fail and have expected counters.
-    assert.equal(baseline.counters[entry.measurement], undefined)
+  ]) {
+    assert.ok(baseline.counters[measurement], measurement)
   }
+  // The list may be empty. An entry is checked without an edit to this test.
+  for (const entry of expected) {
+    // An operation cannot be both expected to fail and have expected counters.
+    assert.equal(
+      baseline.counters[entry.measurement],
+      undefined,
+      entry.measurement
+    )
+  }
+})
+
+test('an expected-failures file is read entry by entry', () => {
+  const entry = {
+    measurement: 'git-external/t1000/install',
+    reason: 'Known defect.',
+    match: 'exceeds its 67108864 byte limit',
+    issue: null
+  }
+
+  assert.deepEqual(
+    readExpectedFailures({
+      schemaVersion: 1,
+      kind: 'lunapack-cli-benchmark-expected-failures',
+      failures: [entry]
+    }),
+    [entry]
+  )
   assert.throws(
     () => readExpectedFailures({ schemaVersion: 1, failures: [] }),
     /not a version 1 expected-failures file/

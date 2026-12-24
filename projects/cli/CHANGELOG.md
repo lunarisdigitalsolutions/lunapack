@@ -7,6 +7,16 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+### Fixed
+
+- `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
+  `luna publish` now work with a pack whose external Git source holds many
+  files under its source path, also with `--dry-run`. Before, they failed as
+  soon as the file listing of that path was longer than 65,536 characters, at
+  about 770 files, with "External source snapshot enumeration exceeds its
+  67108864 byte limit (at least 65536 bytes read)". Luna now reports that
+  limit only for a listing that really is longer than 64 MiB.
+
 ## Version 1.13.0 - 2026-12-24
 
 ### Fixed

@@ -113,6 +113,19 @@ function Get-RemainingSeconds {
     return $TimeBudgetSeconds - $totalTime.Elapsed.TotalSeconds
 }
 
+# Seconds to wait for the local registry to answer: half of what is left of the
+# time budget, within the 5 to 60 seconds the registry script accepts.
+function Get-RegistryReadinessTimeoutSeconds {
+    param(
+        [Parameter(Mandatory)]
+        [double]$RemainingSeconds
+    )
+
+    # Without a budget the remaining time is infinite. The limits are doubles
+    # so that PowerShell does not pick the Int32 overloads, which cannot take it.
+    return [int][math]::Max(5.0, [math]::Min(60.0, [math]::Floor($RemainingSeconds / 2)))
+}
+
 #region Statistics
 
 function Get-Median {
@@ -887,6 +900,14 @@ function Invoke-SelfTest {
     Assert-Equal $single.cv $null 'one sample has no coefficient of variation'
     Assert-Equal $single.mad 0.0 'one sample has no deviation'
     Assert-Equal (Get-SampleStatistics -Values ([double[]]@())) $null 'no samples'
+
+    # The self-test runs without a time budget, as a baseline refresh does.
+    Assert-Equal (Get-RemainingSeconds) ([double]::PositiveInfinity) 'no time budget leaves infinite time'
+    Assert-Equal (Get-RegistryReadinessTimeoutSeconds -RemainingSeconds (Get-RemainingSeconds)) 60 `
+        'registry readiness timeout without a time budget'
+    Assert-Equal (Get-RegistryReadinessTimeoutSeconds -RemainingSeconds 100) 50 'registry readiness timeout is half of the remaining budget'
+    Assert-Equal (Get-RegistryReadinessTimeoutSeconds -RemainingSeconds 4) 5 'registry readiness timeout has a lower limit'
+    Assert-Equal (Get-RegistryReadinessTimeoutSeconds -RemainingSeconds -3) 5 'registry readiness timeout with the budget used up'
 
     $traceDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "luna-benchmark-selftest-$([guid]::NewGuid().ToString('N'))"
     $null = [System.IO.Directory]::CreateDirectory($traceDirectory)
@@ -2046,7 +2067,7 @@ try {
         Write-Information "Starting the local OCI registry and publishing $OciTags tags." -InformationAction Continue
         # The script waits twice for the registry to answer. With little of the
         # budget left it gives up sooner, within the range the script accepts.
-        $readinessTimeout = [int][math]::Max(5, [math]::Min(60, [math]::Floor((Get-RemainingSeconds) / 2)))
+        $readinessTimeout = Get-RegistryReadinessTimeoutSeconds -RemainingSeconds (Get-RemainingSeconds)
         $registryState = & $startRegistryScript -FixtureDirectory (Join-Path $workspacePath 'oci-registry') `
             -ReadinessTimeoutSeconds $readinessTimeout
         $registryUri = [uri]$registryState.RegistryUrl

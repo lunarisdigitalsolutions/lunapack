@@ -507,6 +507,8 @@ internal sealed class ExternalSourceMaterializer(
             0,
             outputByteLimit,
             recordByteLimit,
+            GitTransportMode.SecureOnly,
+            null,
             cancellationToken
         );
         if (listed.Value is not { } output)

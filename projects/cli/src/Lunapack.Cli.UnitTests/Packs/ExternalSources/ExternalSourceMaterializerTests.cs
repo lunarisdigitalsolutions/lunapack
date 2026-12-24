@@ -70,6 +70,35 @@ public sealed class ExternalSourceMaterializerTests
     }
 
     [Test]
+    public async Task MaterializeAsync_WhenEnumeratingSnapshot_CapturesListingUpToSnapshotLimit()
+    {
+        const long snapshotListingByteLimit = 64L * 1024 * 1024;
+        var runner = new MaterializingGitProcessRunner(
+            createBasePath: true,
+            snapshotFileSizes: [1L]
+        );
+        using var workspace = new TestWorkspace(gitProcessRunner: runner);
+        var materializer = new ExternalSourceMaterializer(
+            workspace.FileSystem,
+            runner,
+            new GitRefResolver(runner),
+            TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
+            TestConsole.Create()
+        );
+
+        await using var materialization = (
+            await materializer.MaterializeAsync(
+                workspace.Path,
+                CreatePlan([new ExternalSourceRequirementUse("pack", "1.0.0", "upstream", null, 1)])
+            )
+        ).Value;
+
+        await Assert
+            .That(runner.EnumerationOutputByteLimits)
+            .IsEquivalentTo([snapshotListingByteLimit, snapshotListingByteLimit]);
+    }
+
+    [Test]
     public async Task MaterializeAsync_WhenBasePathMissing_ReturnsFailure()
     {
         var runner = new MaterializingGitProcessRunner(createBasePath: false);
@@ -411,6 +440,32 @@ public sealed class ExternalSourceMaterializerTests
         public string? BlobFetchRepositoryUrl { get; private set; }
 
         public bool SizeEnumerationBeforeBlobFetch { get; private set; }
+
+        public List<long> EnumerationOutputByteLimits { get; } = [];
+
+        public async Task<ManifestOperationResult<GitProcessOutput>> RunBoundedRecordsAsync(
+            IReadOnlyList<string> arguments,
+            TimeSpan timeout,
+            long recordLimit,
+            string outputName,
+            byte recordSeparator,
+            long outputByteLimit,
+            long? recordByteLimit,
+            GitTransportMode transportMode,
+            string? repositoryUrl,
+            CancellationToken cancellationToken
+        )
+        {
+            EnumerationOutputByteLimits.Add(outputByteLimit);
+            return GitBoundedOutput.ApplyRecordLimits(
+                await ExecuteAsync(arguments),
+                recordLimit,
+                outputName,
+                recordSeparator,
+                outputByteLimit,
+                recordByteLimit
+            );
+        }
 
         public Task<ManifestOperationResult<byte[]>> RunBinaryAsync(
             IReadOnlyList<string> arguments,
