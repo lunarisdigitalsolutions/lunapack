@@ -116,7 +116,9 @@ content. The loader runs every script in a fragment folder:
 ```sh
 # BEGIN Lunapack pre-commit fragments
 for script in .husky/pre-commit.d/*.sh; do
-  [ -f "$script" ] && sh "$script"
+  if [ -f "$script" ]; then
+    sh "$script" || exit $?
+  fi
 done
 # END Lunapack pre-commit fragments
 ```
@@ -132,8 +134,10 @@ managedFiles:
 
 ### `Directory.Build.props` and `Directory.Packages.props`: fragments that MSBuild imports
 
-Luna has no merge method for XML. The core pack owns the entry file, and the
-entry file imports every fragment:
+Luna has no merge method that understands XML. `merge:section` appends its
+section after the closing `</Project>` tag of a file that already exists, so it
+only fits a file that no other pack or person writes. The core pack owns the
+entry file, and the entry file imports every fragment:
 
 ```xml
 <!-- Directory.Build.props, owned by the core pack -->

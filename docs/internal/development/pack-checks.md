@@ -69,9 +69,15 @@ for the pattern that packs follow.
 
 When a test finds a defect in a pack, do not weaken the test. Add the composite
 and the scenario (`empty` or `existing`) to `knownFailures` in
-`composites.config.json`, with one sentence that names the defect. The test
-then runs as a `todo` test: it is reported, but it does not fail the run.
-Remove the entry when the pack is fixed.
+`composites.config.json`, with two values:
+
+- `reason`: one sentence that names the defect.
+- `match`: text that the failure message contains, such as the target path.
+
+The test then runs as a `todo` test: it is reported, but it does not fail the
+run. A second test checks that the scenario still fails with the `match` text.
+That test fails when the pack is fixed or fails for another reason, so remove
+or correct the entry then.
 
 ## Continuous integration
 
