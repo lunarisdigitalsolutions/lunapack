@@ -7,3 +7,10 @@ description: Apply shared .NET build, analyzer, and test quality policy.
 managedFiles:
   - source: targets/Directory.Build.props
     target: Directory.Build.props
+    strategy:
+      type: copy
+      method: skip-if-exists
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/existing-file.md

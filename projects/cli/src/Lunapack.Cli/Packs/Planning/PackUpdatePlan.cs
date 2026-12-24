@@ -13,5 +13,7 @@ internal sealed record PackUpdatePlan(
 {
     public IReadOnlyList<ManagedFileRemapping> Remappings { get; init; } = [];
 
+    public IReadOnlyList<string> SkippedExistingTargets { get; init; } = [];
+
     public IReadOnlyList<PackRename> Renames { get; init; } = [];
 }

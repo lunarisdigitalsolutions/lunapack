@@ -10,5 +10,5 @@ packs:
   - id: lint-staged
     version: 1.0.0
 managedFiles:
-  - source: targets/.husky/pre-commit
-    target: .husky/pre-commit
+  - source: targets/.husky/pre-commit.d/50-lint-staged.sh
+    target: .husky/pre-commit.d/50-lint-staged.sh

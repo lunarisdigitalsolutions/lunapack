@@ -370,6 +370,7 @@ public sealed class CliApplicationTests
     public async Task Install_WhenRequiredParameterUnresolved_PromptsAndInstalls()
     {
         var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Capabilities.Interactive = true;
         ansiConsole.Input.PushTextWithEnter("Prompted Corporation");
         using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
         var packDirectory = Path.Combine(workspace.Path, "source", "license-mit");
@@ -400,9 +401,71 @@ public sealed class CliApplicationTests
     }
 
     [Test]
+    public async Task Install_WhenNotInteractiveAndRequiredChoiceHasDefault_InstallsWithDefault()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Capabilities.Interactive = false;
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await CreateRequiredChoicePackAsync(workspace, "    default: azure\n");
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "pipeline"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "platform.txt")))
+            .IsEqualTo("azure");
+    }
+
+    [Test]
+    public async Task Install_WhenNotInteractiveAndRequiredChoiceHasNoValue_FailsWithParameterName()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Capabilities.Interactive = false;
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await CreateRequiredChoicePackAsync(workspace, string.Empty);
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "pipeline"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert
+            .That(ansiConsole.Output.ReplaceLineEndings(" "))
+            .Contains("Cannot prompt for required parameter 'platform'");
+        await Assert.That(ansiConsole.Output).Contains("--parameter platform=<value>");
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, "platform.txt"))).IsFalse();
+    }
+
+    private static async Task CreateRequiredChoicePackAsync(
+        TestWorkspace workspace,
+        string defaultLine
+    )
+    {
+        var packDirectory = Path.Combine(workspace.Path, "source", "pipeline");
+        Directory.CreateDirectory(packDirectory);
+        await File.WriteAllTextAsync(
+            Path.Combine(packDirectory, "pack.yml"),
+            "id: pipeline\nversion: 1.0.0\nlicense: MIT\nauthor: Example Author\nparameters:\n  platform:\n    type: enum\n    required: true\n    values: [github, azure]\n"
+                + defaultLine
+                + "managedFiles:\n  - source: platform.txt\n    target: platform.txt\n    template: true\n"
+        );
+        await File.WriteAllTextAsync(Path.Combine(packDirectory, "platform.txt"), "{{ platform }}");
+        await workspace.Application.RunAsync(["init"], workspace.Path);
+        await workspace.Application.RunAsync(
+            ["sources", "add", "local", "local", "source"],
+            workspace.Path
+        );
+    }
+
+    [Test]
     public async Task InstallDryRun_WhenOptionalParameterControlsReference_PromptsBeforePlanning()
     {
         var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Capabilities.Interactive = true;
         ansiConsole.Input.PushTextWithEnter("n");
         using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
         var sourceDirectory = Path.Combine(workspace.Path, "source");

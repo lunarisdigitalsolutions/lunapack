@@ -14,7 +14,7 @@ not acceptable.
 
 ## Enforcement
 
-Report conduct concerns privately to {{ contact }}. Maintainers may
+Report conduct concerns privately to {{ projectEmail }}. Maintainers may
 remove content or restrict participation when conduct violates this policy.
 
 This policy is adapted from Contributor Covenant 2.1.

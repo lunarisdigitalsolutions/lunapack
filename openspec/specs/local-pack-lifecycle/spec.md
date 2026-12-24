@@ -634,7 +634,16 @@ its content matches the lock-file digest recorded by every prior owner.
 For `copy`, `overwrite` SHALL replace a target; `fail-if-exists` SHALL fail if
 the target exists; `skip-if-exists` SHALL retain an existing target; and
 `backup-and-overwrite` SHALL rename the existing target with a unique numeric
-suffix before replacement. For `merge`, `lines` SHALL append source lines not
+suffix before replacement. When a `copy` target exists and LunaPack does not
+manage it, at installation or when an update adds the target, `skip-if-exists`
+SHALL leave the target unchanged, report it as skipped in the normal output
+and in a dry run, and record no managed-file entry for it, so no later update
+or uninstall overwrites or deletes it. With `--adopt-existing`, a
+`skip-if-exists` target whose content exactly matches the rendered content
+SHALL be adopted instead. Every other `copy` method SHALL keep rejecting an
+existing unmanaged target before changing project files or state. A target
+managed by another pack or a link SHALL be rejected for every `copy` method.
+For `merge`, `lines` SHALL append source lines not
 already present in the target; `section` SHALL use the source first and last
 lines as markers, append the source when markers are absent, or replace the
 marked destination section when present; and `json` SHALL merge a source JSON
@@ -647,6 +656,28 @@ are not structurally equal to an existing destination element.
 - **WHEN** an updated pack declares `copy/overwrite` for an existing target
 - **THEN** LunaPack replaces that target with the updated source content and
   records its resulting hash
+
+#### Scenario: Skip an existing unmanaged target at installation
+
+- **WHEN** a pack declares `copy/skip-if-exists` for a target that exists and
+  that LunaPack does not manage
+- **THEN** LunaPack installs the pack, leaves the target byte for byte
+  unchanged, reports the skipped target, and records no managed-file entry for
+  it
+
+#### Scenario: Keep a skipped target on uninstall
+
+- **WHEN** a user uninstalls a pack whose `copy/skip-if-exists` target was
+  skipped at installation
+- **THEN** LunaPack leaves that target in place
+
+#### Scenario: Reject an existing unmanaged target for other copy methods
+
+- **WHEN** a pack declares `copy` with `overwrite`, `fail-if-exists`, or
+  `backup-and-overwrite` for a target that exists and that LunaPack does not
+  manage
+- **THEN** LunaPack returns a non-success result without changing project
+  files or state
 
 #### Scenario: Merge new ignore lines
 
@@ -1023,6 +1054,13 @@ uses that default. A required multi-select enum SHALL require an explicit,
 variable, composite-binding, default, or prompted value source; an array source
 MAY be empty.
 
+When the terminal is not interactive, LunaPack SHALL NOT prompt for parameters.
+A required parameter with a declared default SHALL then resolve to that
+default. A required parameter without a default and without a
+higher-precedence value SHALL return a non-success result that names each such
+parameter and the `--parameter` option, before changing project files or
+state.
+
 `luna install` and `luna update` SHALL accept `--prompt-parameters`. When set,
 LunaPack SHALL prompt for every consumer-configurable graph parameter not
 already supplied explicitly, including optional parameters, and SHALL offer
@@ -1076,6 +1114,19 @@ remain eligible for prompting.
 - **WHEN** a required parameter declares a valid default and the consumer
   submits an empty prompt response
 - **THEN** LunaPack resolves the declared default for that installation
+
+#### Scenario: Use a required parameter default without a terminal
+
+- **WHEN** a required parameter declares a valid default, no higher-precedence
+  value exists, and the terminal is not interactive
+- **THEN** LunaPack resolves the declared default without prompting
+
+#### Scenario: Reject an unresolved required parameter without a terminal
+
+- **WHEN** a required parameter has no default and no higher-precedence value,
+  and the terminal is not interactive
+- **THEN** LunaPack returns a non-success result that names the parameter and
+  the `--parameter` option without changing project files or state
 
 #### Scenario: Prompt a conditionally required parameter
 

@@ -52,6 +52,13 @@ predicate requires an explicit parameter default and can be negated as
 the right. Boolean parameters cannot be compared to strings, and multi-select
 parameters cannot use scalar equality.
 
+String literals use double quotes. A single-quoted literal, as in
+`platform == 'github'`, is invalid. `luna validate` reports every managed-file,
+pack-reference, and hook condition that it cannot parse, and names the pack,
+the declaration, and the condition. A condition can name a parameter that
+another pack in the same graph declares, so validation of one pack does not
+report an undeclared parameter name.
+
 Operator precedence evaluates `&&` before `||`. Use parentheses when intent is
 not immediate:
 

@@ -88,7 +88,11 @@ internal static class PackDryRunFormatter
     public static IEnumerable<string> FormatFileChanges(PackUpdatePlan updatePlan) =>
         updatePlan
             .Remappings.Select(ManagedFileRemappingFormatter.Format)
-            .Concat(updatePlan.Actions.Select(FormatAction));
+            .Concat(updatePlan.Actions.Select(FormatAction))
+            .Concat(updatePlan.SkippedExistingTargets.Select(FormatSkippedExistingTarget));
+
+    private static string FormatSkippedExistingTarget(string target) =>
+        $"[yellow]=[/] Skip    {Markup.Escape(target)} [grey](already exists and is not managed by LunaPack; left unchanged)[/]";
 
     public static IReadOnlyList<string> FormatAppliedFileChanges(PackUpdatePlan updatePlan)
     {

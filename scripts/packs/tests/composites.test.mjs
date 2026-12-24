@@ -291,6 +291,24 @@ function defaultValue(name, declaration) {
   return 'Fixture'
 }
 
+// True when every managed file of the graph is a single file that Luna copies
+// with skip-if-exists and that the workspace already has.
+function keepsEveryFile(graph, targets, existing) {
+  const count = graph.reduce(
+    (sum, release) => sum + release.managedFiles.length,
+    0
+  )
+  const kept = [...targets].filter(
+    ([path, methods]) =>
+      existing.has(path) &&
+      methods.every(
+        (entry) => entry.type === 'copy' && entry.method === 'skip-if-exists'
+      )
+  )
+  const keptCount = kept.reduce((sum, [, methods]) => sum + methods.length, 0)
+  return count > 0 && keptCount === count
+}
+
 function exercise(composite, existingFiles) {
   const graph = resolveGraph(releases, composite)
   const targets = targetsOf(graph)
@@ -307,12 +325,21 @@ function exercise(composite, existingFiles) {
     ...parameterArguments(graph)
   )
   const installed = snapshot(workspace)
-  // An install that does nothing would pass every later check.
-  assert.notDeepEqual(
-    [...installed],
-    [...before],
-    'The install changed no file.'
-  )
+  // An install that does nothing would pass every later check. The exception
+  // is a graph whose files all exist already and are all kept by Luna.
+  if (keepsEveryFile(graph, targets, before)) {
+    assert.deepEqual(
+      [...installed],
+      [...before],
+      'The install changed a file that the packs keep when it exists.'
+    )
+  } else {
+    assert.notDeepEqual(
+      [...installed],
+      [...before],
+      'The install changed no file.'
+    )
+  }
   assert.match(
     readState(workspace, 'lunapack.yml'),
     new RegExp(`id: ${composite.id}$`, 'm'),

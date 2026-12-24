@@ -11,6 +11,12 @@ internal interface IManagedFileStrategy
 
     bool StoresSectionEvidence { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether a target that exists and that LunaPack does not manage
+    /// stays as it is, without becoming a managed file.
+    /// </summary>
+    bool KeepsUnmanagedTarget => false;
+
     ManagedFileRemovalKind? RemovalKind { get; }
 
     string Type { get; }

@@ -475,6 +475,15 @@ incompatible with the referenced parameter declaration.
 
 The `pack.yml` schema SHALL allow an optional string `condition` on each managed-file and lifecycle-hook declaration. LunaPack SHALL evaluate both with the shared parameter expression grammar. That grammar SHALL support `isDefault(identifier)` for parameters with an explicit default, including negation and composition with existing logical operators. Lifecycle-hook conditions SHALL additionally support `scriptsSkipped()` as a boolean expression and `previousScriptState()` as a string-valued expression comparable with `succeeded`, `failed`, `skipped`, `cancelled`, `ignored`, and `none`. Runtime-state functions SHALL be invalid in managed-file conditions, composite-reference conditions, and parameter requiredness expressions. Existing manifests that omit `condition` SHALL remain valid.
 
+Manifest validation SHALL parse every managed-file, composite-reference, and lifecycle-hook condition with that grammar and SHALL report a condition that cannot be parsed as a validation issue that names the pack, the declaration, and the condition. Validation of one manifest SHALL accept a parameter name that the manifest does not declare, because another pack in the graph can declare it.
+
+#### Scenario: Reject a condition that cannot be parsed
+
+- **WHEN** a managed-file, composite-reference, or lifecycle-hook condition
+  contains a single-quoted string literal or another syntax error
+- **THEN** manifest validation reports an issue that names the pack, the
+  declaration, and the condition
+
 #### Scenario: Validate a managed file without a condition
 
 - **WHEN** schema validation receives an existing managed-file declaration

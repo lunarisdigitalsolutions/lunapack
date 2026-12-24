@@ -11,6 +11,22 @@ Update this section before creating a release tag.
 
 - On Linux and macOS, `luna` installed with npm now starts Luna. Before, every
   command printed nothing and exited with code 0.
+- `luna install` and `luna update` no longer crash when a pack parameter needs a
+  prompt and the terminal is not interactive, for example in CI. A required
+  parameter with a default now uses the default. A required parameter without
+  a default fails with an error that names the parameter and the `--parameter`
+  option to pass.
+- `luna validate` now reports a `condition` that cannot be parsed on managed
+  files, pack references, and hooks, for example a single-quoted string
+  literal. Before, validation passed and `luna install` failed with "Condition
+  contains unexpected token". The error names the pack, the declaration, and
+  the condition.
+- `luna install` and `luna update` now keep an existing file that Luna does
+  not manage when the pack declares the target with `copy` and
+  `skip-if-exists`. Before, the command failed with "already exists and is
+  not managed by LunaPack". Luna reports the target as skipped and does not
+  record it in `lunapack-lock.yml`, so later updates and `luna uninstall` leave
+  the file unchanged.
 
 ## Version 1.12.0 - 2026-12-24
 

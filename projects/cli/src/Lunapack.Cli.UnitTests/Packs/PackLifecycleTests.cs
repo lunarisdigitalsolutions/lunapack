@@ -1610,6 +1610,282 @@ public sealed class PackLifecycleTests
         await Assert.That(await ReadStateAsync(workspace.Path)).IsEqualTo(initialState);
     }
 
+    private const string UserOwnedContent = "# user owned\r\n\tkeep me\n";
+
+    private const string SkipIfExistsManifest =
+        "id: dotnet-gitignore\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/dotnet.gitignore\n    target: .gitignore\n    strategy:\n      type: copy\n      method: skip-if-exists\n  - source: templates/dotnet.gitignore\n    target: created.txt\n";
+
+    [Test]
+    public async Task Install_WhenSkipIfExistsTargetIsUnmanaged_KeepsFileAndNeverOwnsIt()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreatePackSource(workspace.Path, SkipIfExistsManifest);
+        await ConfigureSourceAsync(workspace, sourcePath);
+        var targetPath = Path.Combine(workspace.Path, ".gitignore");
+        var createdPath = Path.Combine(workspace.Path, "created.txt");
+        File.WriteAllText(targetPath, UserOwnedContent);
+        var userBytes = File.ReadAllBytes(targetPath);
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore"],
+            workspace.Path
+        );
+        var lockedFiles = (await workspace.StateStore.LoadAsync(workspace.Path))
+            .RequireValue()
+            .LockFile.Packs.Single()
+            .ManagedFiles;
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(File.ReadAllBytes(targetPath)).IsEquivalentTo(userBytes);
+        await Assert.That(File.ReadAllText(createdPath)).IsEqualTo("bin/\nobj/\n");
+        await Assert
+            .That(lockedFiles.Select(file => file.TargetPath))
+            .IsEquivalentTo(["created.txt"]);
+        await Assert
+            .That(ansiConsole.Output.ReplaceLineEndings(" "))
+            .Contains("Skip    .gitignore (already exists and is not managed by LunaPack;");
+
+        var secondInstallExitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore"],
+            workspace.Path
+        );
+        var auditExitCode = await workspace.Application.RunAsync(["audit"], workspace.Path);
+        var outdatedExitCode = await workspace.Application.RunAsync(
+            ["outdated", "--offline"],
+            workspace.Path
+        );
+        var updateExitCode = await workspace.Application.RunAsync(["update"], workspace.Path);
+
+        await Assert.That(secondInstallExitCode).IsEqualTo(1);
+        await Assert
+            .That(ansiConsole.Output)
+            .Contains("Pack 'dotnet-gitignore' is already installed.");
+        await Assert.That(auditExitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(outdatedExitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(updateExitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(File.ReadAllBytes(targetPath)).IsEquivalentTo(userBytes);
+
+        var uninstallExitCode = await workspace.Application.RunAsync(
+            ["uninstall", "dotnet-gitignore"],
+            workspace.Path
+        );
+
+        await Assert.That(uninstallExitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(File.ReadAllBytes(targetPath)).IsEquivalentTo(userBytes);
+        await Assert.That(File.Exists(createdPath)).IsFalse();
+    }
+
+    [Test]
+    public async Task Update_WhenSkippedTargetWasDeletedByUser_CreatesAndManagesTargetOnNewVersion()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        const string manifest =
+            "id: dotnet-gitignore\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/content.txt\n    target: .gitignore\n    strategy:\n      type: copy\n      method: skip-if-exists\n";
+        var sourcePath = Path.Combine(workspace.Path, "source");
+        CreatePack(sourcePath, "dotnet-gitignore-v1", manifest, "first\n");
+        CreatePack(
+            sourcePath,
+            "dotnet-gitignore-v2",
+            manifest.Replace("1.0.0", "2.0.0", StringComparison.Ordinal),
+            "second\n"
+        );
+        await ConfigureSourceAsync(workspace, "source");
+        var targetPath = Path.Combine(workspace.Path, ".gitignore");
+        File.WriteAllText(targetPath, UserOwnedContent);
+        await workspace.Application.RunAsync(["install", "dotnet-gitignore@1.0.0"], workspace.Path);
+        File.Delete(targetPath);
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["update", "dotnet-gitignore@2.0.0"],
+            workspace.Path
+        );
+        var lockedTargets = (await workspace.StateStore.LoadAsync(workspace.Path))
+            .RequireValue()
+            .LockFile.Packs.Single()
+            .ManagedFiles.Select(file => file.TargetPath);
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(File.ReadAllText(targetPath)).IsEqualTo("second\n");
+        await Assert.That(lockedTargets).IsEquivalentTo([".gitignore"]);
+    }
+
+    [Test]
+    public async Task InstallDryRun_WhenSkipIfExistsTargetIsUnmanaged_ReportsSkipWithoutChanges()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreatePackSource(workspace.Path, SkipIfExistsManifest);
+        await ConfigureSourceAsync(workspace, sourcePath);
+        var targetPath = Path.Combine(workspace.Path, ".gitignore");
+        File.WriteAllText(targetPath, UserOwnedContent);
+        var initialState = await ReadStateAsync(workspace.Path);
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore", "--dry-run"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert
+            .That(ansiConsole.Output.ReplaceLineEndings(" "))
+            .Contains("Skip    .gitignore (already exists and is not managed by LunaPack;");
+        await Assert.That(ansiConsole.Output).Contains("Create  created.txt");
+        await Assert.That(File.ReadAllText(targetPath)).IsEqualTo(UserOwnedContent);
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, "created.txt"))).IsFalse();
+        await Assert.That(await ReadStateAsync(workspace.Path)).IsEqualTo(initialState);
+    }
+
+    [Test]
+    public async Task Update_WhenNewSkipIfExistsTargetIsUnmanaged_KeepsFileAndNeverOwnsIt()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        const string firstManifest =
+            "id: dotnet-gitignore\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/content.txt\n    target: .gitignore\n";
+        var sourcePath = Path.Combine(workspace.Path, "source");
+        CreatePack(sourcePath, "dotnet-gitignore-v1", firstManifest, "first\n");
+        CreatePack(
+            sourcePath,
+            "dotnet-gitignore-v2",
+            firstManifest.Replace("1.0.0", "2.0.0", StringComparison.Ordinal)
+                + "  - source: templates/content.txt\n    target: notes.txt\n    strategy:\n      type: copy\n      method: skip-if-exists\n",
+            "second\n"
+        );
+        await ConfigureSourceAsync(workspace, "source");
+        await workspace.Application.RunAsync(["install", "dotnet-gitignore@1.0.0"], workspace.Path);
+        var notesPath = Path.Combine(workspace.Path, "notes.txt");
+        File.WriteAllText(notesPath, UserOwnedContent);
+        var userBytes = File.ReadAllBytes(notesPath);
+
+        var updateExitCode = await workspace.Application.RunAsync(
+            ["update", "dotnet-gitignore@2.0.0"],
+            workspace.Path
+        );
+        var lockedPack = (await workspace.StateStore.LoadAsync(workspace.Path))
+            .RequireValue()
+            .LockFile.Packs.Single();
+
+        await Assert.That(updateExitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(lockedPack.Version).IsEqualTo("2.0.0");
+        await Assert
+            .That(lockedPack.ManagedFiles.Select(file => file.TargetPath))
+            .IsEquivalentTo([".gitignore"]);
+        await Assert.That(File.ReadAllBytes(notesPath)).IsEquivalentTo(userBytes);
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, ".gitignore")))
+            .IsEqualTo("second\n");
+        await Assert
+            .That(ansiConsole.Output.ReplaceLineEndings(" "))
+            .Contains("Skip    notes.txt (already exists and is not managed by LunaPack;");
+
+        var uninstallExitCode = await workspace.Application.RunAsync(
+            ["uninstall", "dotnet-gitignore"],
+            workspace.Path
+        );
+
+        await Assert.That(uninstallExitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(File.ReadAllBytes(notesPath)).IsEquivalentTo(userBytes);
+        await Assert.That(File.Exists(Path.Combine(workspace.Path, ".gitignore"))).IsFalse();
+    }
+
+    [Test]
+    [Arguments("overwrite")]
+    [Arguments("fail-if-exists")]
+    [Arguments("backup-and-overwrite")]
+    public async Task Install_WhenOtherCopyMethodTargetIsUnmanaged_FailsAndPreservesProjectState(
+        string method
+    )
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreatePackSource(
+            workspace.Path,
+            $"id: dotnet-gitignore\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/dotnet.gitignore\n    target: .gitignore\n    strategy:\n      type: copy\n      method: {method}\n"
+        );
+        await ConfigureSourceAsync(workspace, sourcePath);
+        var targetPath = Path.Combine(workspace.Path, ".gitignore");
+        File.WriteAllText(targetPath, UserOwnedContent);
+        var initialState = await ReadStateAsync(workspace.Path);
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert
+            .That(ansiConsole.Output.ReplaceLineEndings(" "))
+            .Contains("already exists and is not managed by LunaPack.");
+        await Assert.That(File.ReadAllText(targetPath)).IsEqualTo(UserOwnedContent);
+        await Assert.That(await ReadStateAsync(workspace.Path)).IsEqualTo(initialState);
+    }
+
+    [Test]
+    [Arguments("bin/\nobj/\n", true)]
+    [Arguments(UserOwnedContent, false)]
+    public async Task Install_WhenSkipIfExistsTargetIsAdopted_OwnsOnlyIdenticalContent(
+        string existingContent,
+        bool expectOwned
+    )
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreatePackSource(workspace.Path, SkipIfExistsManifest);
+        await ConfigureSourceAsync(workspace, sourcePath);
+        var targetPath = Path.Combine(workspace.Path, ".gitignore");
+        File.WriteAllText(targetPath, existingContent);
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["install", "dotnet-gitignore", "--adopt-existing"],
+            workspace.Path
+        );
+        var lockedTargets = (await workspace.StateStore.LoadAsync(workspace.Path))
+            .RequireValue()
+            .LockFile.Packs.Single()
+            .ManagedFiles.Select(file => file.TargetPath)
+            .ToList();
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(File.ReadAllText(targetPath)).IsEqualTo(existingContent);
+        await Assert.That(lockedTargets.Contains(".gitignore")).IsEqualTo(expectOwned);
+    }
+
+    [Test]
+    public async Task Install_WhenSkipIfExistsTargetIsManagedByAnotherPack_FailsAsBefore()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = Path.Combine(workspace.Path, "source");
+        CreatePack(
+            sourcePath,
+            "owner",
+            "id: owner\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/content.txt\n    target: shared.txt\n",
+            "owner\n"
+        );
+        CreatePack(
+            sourcePath,
+            "other",
+            "id: other\nversion: 1.0.0\nmanagedFiles:\n  - source: templates/content.txt\n    target: shared.txt\n    strategy:\n      type: copy\n      method: skip-if-exists\n",
+            "other\n"
+        );
+        await ConfigureSourceAsync(workspace, "source");
+        await workspace.Application.RunAsync(["install", "owner"], workspace.Path);
+        var initialState = await ReadStateAsync(workspace.Path);
+
+        var exitCode = await workspace.Application.RunAsync(["install", "other"], workspace.Path);
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert
+            .That(ansiConsole.Output.ReplaceLineEndings(" "))
+            .Contains("is already managed by 'owner'.");
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "shared.txt")))
+            .IsEqualTo("owner\n");
+        await Assert.That(await ReadStateAsync(workspace.Path)).IsEqualTo(initialState);
+    }
+
     [Test]
     public async Task Install_WhenPackAlreadyInstalled_LeavesManifestUnchanged()
     {
