@@ -3,7 +3,7 @@
 ## Context
 
 See `proposal.md` for motivation and
-`docs/internal/architecture/adr/0121-report-cli-benchmarks-before-gating-them.md`
+`docs/internal/architecture/adr/0122-report-cli-benchmarks-before-gating-them.md`
 for the decision and its relation to ADR-0114.
 
 ## Goals / Non-Goals

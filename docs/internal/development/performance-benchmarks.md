@@ -2,7 +2,7 @@
 
 Use this guide to run the Luna CLI benchmarks, read their report, and decide
 whether a change made a command do more work. The benchmarks are report-only:
-they never fail a build. [ADR-0121](../architecture/adr/0121-report-cli-benchmarks-before-gating-them.md)
+they never fail a build. [ADR-0122](../architecture/adr/0122-report-cli-benchmarks-before-gating-them.md)
 records why, and when a metric may become a gate.
 
 The benchmarks complement the [CLI sanity check](release-cli.md). Sanity proves

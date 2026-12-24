@@ -4,7 +4,7 @@
 
 - [x] 1.1 Verify that `GIT_TRACE2_EVENT` reaches the Git processes Luna starts.
 - [x] 1.2 Verify that the Zot fixture logs every registry request.
-- [x] 1.3 Record the decision and its relation to ADR-0114 in ADR-0121.
+- [x] 1.3 Record the decision and its relation to ADR-0114 in ADR-0122.
 
 ## 2. Harness
 

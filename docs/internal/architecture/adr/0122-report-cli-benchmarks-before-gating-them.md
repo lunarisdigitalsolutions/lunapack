@@ -4,7 +4,7 @@ date: 2026-12-24
 decision-makers: LunaPack maintainers
 ---
 
-# ADR-0121: Report CLI Benchmarks Before Gating Them
+# ADR-0122: Report CLI Benchmarks Before Gating Them
 
 ## Context and Problem Statement
 
