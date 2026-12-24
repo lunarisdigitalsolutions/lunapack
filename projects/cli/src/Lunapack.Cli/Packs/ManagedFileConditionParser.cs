@@ -14,6 +14,31 @@ internal static class ManagedFileConditionParser
         IReadOnlyDictionary<string, PackParameterDefinition> declarations
     ) => Parse(condition, declarations, allowLifecycleFunctions: true);
 
+    /// <summary>
+    /// Checks a condition of one manifest without the rest of its pack graph. A parameter that
+    /// this manifest does not declare may come from another pack, so only its use is checked.
+    /// </summary>
+    public static string? FindManifestError(
+        string condition,
+        IReadOnlyDictionary<string, PackParameterDefinition> declarations,
+        bool allowLifecycleFunctions
+    )
+    {
+        var tokens = Tokenize(condition);
+        if (tokens.Value is not { } parsedTokens)
+        {
+            return tokens.Error ?? "Unable to parse condition.";
+        }
+
+        var parsed = new Parser(
+            parsedTokens,
+            declarations,
+            allowLifecycleFunctions,
+            allowUndeclaredParameters: true
+        ).Parse();
+        return parsed.IsSuccess ? null : parsed.Error ?? "Unable to parse condition.";
+    }
+
     public static ManifestOperationResult<PackParameterBindingExpression> ParseBinding(
         string binding,
         IReadOnlyDictionary<string, PackParameterDefinition> declarations
@@ -204,7 +229,8 @@ internal static class ManagedFileConditionParser
     private sealed class Parser(
         IReadOnlyList<Token> tokens,
         IReadOnlyDictionary<string, PackParameterDefinition> declarations,
-        bool allowLifecycleFunctions
+        bool allowLifecycleFunctions,
+        bool allowUndeclaredParameters = false
     )
     {
         private int _position;
@@ -723,6 +749,19 @@ internal static class ManagedFileConditionParser
         {
             if (!declarations.TryGetValue(parameter.Text, out declaration))
             {
+                if (allowUndeclaredParameters)
+                {
+                    // Stands in for a declaration of another pack and fits every use.
+                    declaration = new PackParameterDefinition(
+                        expectedType ?? PackParameterType.String,
+                        Required: false,
+                        Values: [],
+                        Default: string.Empty,
+                        Multiple: expectedType == PackParameterType.Enum
+                    );
+                    return true;
+                }
+
                 _error = $"Condition references undeclared parameter '{parameter.Text}'.";
                 return false;
             }

@@ -16,6 +16,11 @@ Update this section before creating a release tag.
   parameter with a default now uses the default. A required parameter without
   a default fails with an error that names the parameter and the `--parameter`
   option to pass.
+- `luna validate` now reports a `condition` that cannot be parsed on managed
+  files, pack references, and hooks, for example a single-quoted string
+  literal. Before, validation passed and `luna install` failed with "Condition
+  contains unexpected token". The error names the pack, the declaration, and
+  the condition.
 
 ## Version 1.12.0 - 2026-12-24
 

@@ -898,6 +898,164 @@ public sealed class ManifestSchemaTests
     }
 
     [Test]
+    public async Task PackManifest_WhenPackReferenceConditionUsesSingleQuotes_NamesPackReferenceAndCondition()
+    {
+        var manifest = CreateConditionManifest();
+        manifest.Packs =
+        [
+            new PackManifest.PackReference
+            {
+                Id = "some-pack",
+                Version = "1.0.0",
+                Condition = "platform == 'github'",
+            },
+        ];
+
+        var issues = ManifestModelValidator.Validate(manifest);
+
+        await Assert
+            .That(issues)
+            .Contains(
+                "Pack reference 'some-pack' condition is invalid in pack 'example': "
+                    + "Condition contains unexpected token ''' at position 12. "
+                    + "Write string literals in double quotes. Condition: platform == 'github'"
+            );
+    }
+
+    [Test]
+    [Arguments("platform == 'github'")]
+    [Arguments("platform ==")]
+    [Arguments("platform == \"github\" &&")]
+    [Arguments("(includeApi")]
+    [Arguments("includeApi == \"true\"")]
+    [Arguments("otherPackParameter = \"value\"")]
+    public async Task PackManifest_WhenConditionCannotBeParsed_IsRejectedEverywhere(
+        string condition
+    )
+    {
+        var manifest = CreateConditionManifest();
+        manifest.ManagedFiles =
+        [
+            new PackManifest.PackManagedFile
+            {
+                Source = "source",
+                Target = "target.txt",
+                Condition = condition,
+            },
+        ];
+        manifest.Packs =
+        [
+            new PackManifest.PackReference
+            {
+                Id = "some-pack",
+                Version = "1.0.0",
+                Condition = condition,
+            },
+        ];
+        manifest.Hooks = new PackManifest.PackHooks
+        {
+            PostInstall =
+            [
+                new PackManifest.PackHook
+                {
+                    Type = "script",
+                    Command = "tool",
+                    Condition = condition,
+                },
+            ],
+        };
+
+        var issues = ManifestModelValidator.Validate(manifest);
+
+        string[] subjects =
+        [
+            "Managed file 'target.txt' condition is invalid in pack 'example': ",
+            "Pack reference 'some-pack' condition is invalid in pack 'example': ",
+            "Lifecycle hook in 'postInstall' condition is invalid in pack 'example': ",
+        ];
+        foreach (var subject in subjects)
+        {
+            await Assert
+                .That(
+                    issues.Count(issue =>
+                        issue.StartsWith(subject, StringComparison.Ordinal)
+                        && issue.EndsWith($" Condition: {condition}", StringComparison.Ordinal)
+                    )
+                )
+                .IsEqualTo(1);
+        }
+    }
+
+    [Test]
+    [Arguments("platform == \"github\"")]
+    [Arguments("includeApi && (platform != \"azure\" || !includeApi)")]
+    [Arguments("\"api\" in features || isDefault(platform)")]
+    [Arguments("otherPackFlag && otherPackName == \"value\" && \"x\" in otherPackList")]
+    public async Task PackManifest_WhenConditionIsValid_IsAcceptedEverywhere(string condition)
+    {
+        var manifest = CreateConditionManifest();
+        manifest.ManagedFiles =
+        [
+            new PackManifest.PackManagedFile
+            {
+                Source = "source",
+                Target = "target.txt",
+                Condition = condition,
+            },
+        ];
+        manifest.Packs =
+        [
+            new PackManifest.PackReference
+            {
+                Id = "some-pack",
+                Version = "1.0.0",
+                Condition = condition,
+            },
+        ];
+        manifest.Hooks = new PackManifest.PackHooks
+        {
+            PostInstall =
+            [
+                new PackManifest.PackHook
+                {
+                    Type = "script",
+                    Command = "tool",
+                    Condition = condition,
+                },
+            ],
+        };
+
+        var issues = ManifestModelValidator.Validate(manifest);
+
+        await Assert.That(issues).IsEmpty();
+    }
+
+    private static PackManifest CreateConditionManifest() =>
+        new()
+        {
+            Id = "example",
+            Version = "1.0.0",
+            Author = "Example Author",
+            License = "MIT",
+            Parameters = new Dictionary<string, PackManifest.PackParameter>(StringComparer.Ordinal)
+            {
+                ["platform"] = new()
+                {
+                    Type = "enum",
+                    Values = ["github", "azure"],
+                    Default = "github",
+                },
+                ["includeApi"] = new() { Type = "bool", Default = false },
+                ["features"] = new()
+                {
+                    Type = "enum",
+                    Multiple = true,
+                    Values = ["api", "docs"],
+                },
+            },
+        };
+
+    [Test]
     public async Task PackSchema_WhenIdDeclared_RequiresKebabCase()
     {
         using var schema = JsonDocument.Parse(
