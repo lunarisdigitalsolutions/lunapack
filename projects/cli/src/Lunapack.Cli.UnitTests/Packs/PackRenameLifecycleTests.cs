@@ -420,13 +420,70 @@ public sealed class PackRenameLifecycleTests
     }
 
     [Test]
-    public async Task Update_WhenPostHookFails_RestoresOldId()
+    public async Task Update_WhenUserTrustsOldId_CarriesApprovalAndRunsHooks()
+    {
+        using var fixture = await RenameFixture.CreateAsync();
+        fixture.WritePack("old", "1.0.0");
+        fixture.WritePack("other", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        await fixture.RunAsync("install", "other");
+        await fixture.RunAsync("trust", "pack", "old", "--source", "local");
+        fixture.RenamePack("old", "new", "1.0.0");
+        fixture.RenamePack("other", "another", "1.0.0");
+        fixture.WritePack("new", "2.0.0", target: "old.txt", hooks: ["preUpdate"]);
+
+        await fixture.RunAsync("update", "--dry-run");
+        var idsAfterDryRun = await fixture.LoadUserTrustedIdsAsync();
+        await fixture.RunAsync("update");
+
+        await Assert.That(idsAfterDryRun).IsEquivalentTo(["old"]);
+        await Assert.That(await fixture.LoadUserTrustedIdsAsync()).IsEquivalentTo(["old", "new"]);
+        await Assert.That(fixture.FileExists("hooks.log")).IsTrue();
+    }
+
+    [Test]
+    public async Task Complete_WhenOldReleaseStillExists_SuggestsOnlyNewId()
+    {
+        using var fixture = await RenameFixture.CreateAsync();
+        fixture.WritePack("sample-old", "1.0.0");
+        fixture.WritePack("sample-new", "1.0.0", replaces: ["sample-old"]);
+        const string CommandLine = "luna install sample";
+
+        await fixture.RunAsync("complete", "--position", $"{CommandLine.Length}", CommandLine);
+
+        await Assert.That(fixture.StandardOutput).Contains("sample-new");
+        await Assert.That(fixture.StandardOutput).DoesNotContain("sample-old");
+    }
+
+    [Test]
+    public async Task Update_WhenUserDeniesScripts_KeepsDenial()
+    {
+        using var fixture = await RenameFixture.CreateAsync();
+        fixture.WritePack("old", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        await fixture.RunAsync("trust", "pack", "old", "--source", "local");
+        await fixture.RunAsync("trust", "scripts", "deny");
+        fixture.RenamePack("old", "new", "1.0.0");
+        fixture.WritePack("new", "2.0.0", target: "old.txt", hooks: ["preUpdate"]);
+
+        await fixture.TryRunAsync("update");
+
+        var settings = await fixture.LoadUserSettingsAsync();
+        await Assert.That(settings.Projects.Values.Single().Deny?.Scripts).IsTrue();
+        await Assert.That(fixture.FileExists("hooks.log")).IsFalse();
+    }
+
+    [Test]
+    [Arguments("preUpdate")]
+    [Arguments("postUpdate")]
+    public async Task Update_WhenHookFails_RestoresOldId(string hook)
     {
         using var fixture = await RenameFixture.CreateAsync();
         fixture.WritePack("old", "1.0.0");
         await fixture.RunAsync("install", "old");
         fixture.RenamePack("old", "new", "1.0.0");
-        fixture.WritePack("new", "2.0.0", target: "old.txt", hooks: ["preUpdate"], failHooks: true);
+        fixture.WritePack("new", "2.0.0", target: "old.txt", hooks: [hook], failHooks: true);
+        await fixture.RunAsync("trust", "pack", "old", "--source", "local");
         var before = fixture.ReadStateFiles();
 
         var exitCode = await fixture.TryRunAsync("update", "--scripts", "run");
@@ -434,6 +491,7 @@ public sealed class PackRenameLifecycleTests
         await Assert.That(exitCode).IsNotEqualTo(0);
         await Assert.That(fixture.ReadStateFiles()).IsEqualTo(before);
         await Assert.That(fixture.ReadFile("old.txt")).IsEqualTo("old 1.0.0");
+        await Assert.That(await fixture.LoadUserTrustedIdsAsync()).IsEquivalentTo(["old"]);
     }
 
     [Test]
@@ -611,6 +669,16 @@ public sealed class PackRenameLifecycleTests
 
         public async Task<ProjectState> LoadStateAsync() =>
             (await _workspace.StateStore.LoadAsync(_workspace.Path)).RequireValue();
+
+        public async Task<UserSettings> LoadUserSettingsAsync() =>
+            (await _workspace.UserSettingsStore.LoadAsync()).RequireValue();
+
+        public async Task<IReadOnlyList<string>> LoadUserTrustedIdsAsync() =>
+            [
+                .. (await LoadUserSettingsAsync())
+                    .Projects.Values.Single()
+                    .Packs.Select(pack => pack.Id),
+            ];
 
         public string ReadStateFiles() =>
             ReadFile(ProjectManifestStore.FileName) + ReadFile(ProjectStateStore.LockFileName);
