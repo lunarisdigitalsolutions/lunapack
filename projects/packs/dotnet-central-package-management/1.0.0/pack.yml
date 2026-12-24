@@ -7,3 +7,10 @@ description: Configure central package management for shared .NET dependencies.
 managedFiles:
   - source: targets/Directory.Packages.props
     target: Directory.Packages.props
+    strategy:
+      type: copy
+      method: skip-if-exists
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/existing-file.md

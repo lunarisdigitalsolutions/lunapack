@@ -10,18 +10,5 @@
     "README.md"
   ],
   "parameters": {},
-  "knownFailures": {
-    "dotnet-project": {
-      "existing": {
-        "reason": "dotnet-build-config copies Directory.Build.props, so the install stops when the file already exists",
-        "match": "Directory.Build.props"
-      }
-    },
-    "dotnet-repository": {
-      "existing": {
-        "reason": "dotnet-build-config copies Directory.Build.props, so the install stops when the file already exists",
-        "match": "Directory.Build.props"
-      }
-    }
-  }
+  "knownFailures": {}
 }

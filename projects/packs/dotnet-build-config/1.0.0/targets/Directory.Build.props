@@ -33,4 +33,6 @@
     <PackageReference Include="System.IO.Abstractions.TestingHelpers" />
     <PackageReference Include="TUnit" />
   </ItemGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)eng/build/*.props" Condition="Exists('$(MSBuildThisFileDirectory)eng/build')" />
 </Project>
