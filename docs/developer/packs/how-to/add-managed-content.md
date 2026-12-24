@@ -53,14 +53,44 @@ luna pack add file fragments/.gitignore/example-documentation-standard.gitignore
   --strategy merge:lines
 ```
 
-Copy methods control conflicts with an existing target:
+Copy methods control conflicts with an existing target. Every method creates
+an absent target and records it as managed. An omitted strategy is
+`copy:overwrite`.
 
-| Method                 | Behavior                                           |
-| ---------------------- | -------------------------------------------------- |
-| `overwrite`            | Replace target through LunaPack's ownership rules. |
-| `fail-if-exists`       | Stop when target already exists.                   |
-| `skip-if-exists`       | Leave existing target unchanged.                   |
-| `backup-and-overwrite` | Back up target before replacement.                 |
+The first table applies when the target exists and LunaPack does not manage
+it. This is the case at installation, and when an update adds a target:
+
+| Method                 | Existing unmanaged target                     |
+| ---------------------- | --------------------------------------------- |
+| `overwrite`            | Stop. Luna changes nothing.                   |
+| `fail-if-exists`       | Stop. Luna changes nothing.                   |
+| `skip-if-exists`       | Keep the file unchanged and do not manage it. |
+| `backup-and-overwrite` | Stop. Luna changes nothing.                   |
+
+With `skip-if-exists`, Luna reports the target as skipped in the file changes,
+also in a dry run, and writes no entry for it to `lunapack-lock.yml`. The file
+stays the consumer's own: no update overwrites it and uninstall leaves it in
+place. If the consumer deletes the file, Luna does not restore it while the
+installed pack version stays the same. The next update to another pack version
+creates the file and manages it from then on.
+
+`--adopt-existing` lets every copy method take ownership of an unmanaged target
+whose content exactly matches the pack content. With `skip-if-exists`, a
+differing target is still kept and not managed. With the other methods, a
+differing target stops the installation.
+
+The second table applies during an update when the pack already manages the
+target and the pack content changed:
+
+| Method                 | Managed target during update                        |
+| ---------------------- | --------------------------------------------------- |
+| `overwrite`            | Replace the target, including local changes.        |
+| `fail-if-exists`       | Stop the update while the target exists.            |
+| `skip-if-exists`       | Keep the current content. The target stays managed. |
+| `backup-and-overwrite` | Rename the target to a backup, then write the pack. |
+
+A target that another pack or a Luna Link manages always stops the operation
+for copy methods.
 
 Merge methods are `lines`, `section`, and `json`. Only merge strategies may
 share a target. Prefer `lines` for unique line sets, `section` for

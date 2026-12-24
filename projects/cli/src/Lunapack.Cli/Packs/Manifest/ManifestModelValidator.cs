@@ -57,14 +57,10 @@ internal static partial class ManifestModelValidator
         ValidateParameters(manifest.Parameters, issues);
         var conditionDeclarations = CreateConditionDeclarations(manifest.Parameters);
         ValidatePackSources(manifest.Sources, issues);
-        ValidateManagedFiles(
-            manifest.ManagedFiles,
-            manifest.Sources,
-            conditionDeclarations,
-            issues
-        );
-        ValidatePackReferences(manifest.Packs, conditionDeclarations, issues);
-        ValidateHooks(manifest.Hooks, conditionDeclarations, issues);
+        var conditions = new ConditionScope(manifest.Id, conditionDeclarations);
+        ValidateManagedFiles(manifest.ManagedFiles, manifest.Sources, conditions, issues);
+        ValidatePackReferences(manifest.Packs, conditions, issues);
+        ValidateHooks(manifest.Hooks, conditions, issues);
 
         return issues;
     }
@@ -456,7 +452,7 @@ internal static partial class ManifestModelValidator
     private static void ValidateManagedFiles(
         IReadOnlyList<PackManifest.PackManagedFile> managedFiles,
         IReadOnlyDictionary<string, PackManifest.PackSource> sources,
-        IReadOnlyDictionary<string, PackParameterDefinition> declarations,
+        ConditionScope conditions,
         List<string> issues
     )
     {
@@ -486,7 +482,13 @@ internal static partial class ManifestModelValidator
             }
             else if (managedFile.Condition is { } condition)
             {
-                ValidateCondition(condition, declarations, "Managed file condition", false, issues);
+                ValidateCondition(
+                    condition,
+                    conditions,
+                    $"Managed file '{managedFile.Target}' condition",
+                    false,
+                    issues
+                );
             }
 
             if (!targetIsValid)
@@ -599,7 +601,7 @@ internal static partial class ManifestModelValidator
 
     private static void ValidatePackReferences(
         IReadOnlyList<PackManifest.PackReference> packReferences,
-        IReadOnlyDictionary<string, PackParameterDefinition> declarations,
+        ConditionScope conditions,
         List<string> issues
     )
     {
@@ -628,7 +630,7 @@ internal static partial class ManifestModelValidator
             {
                 ValidateCondition(
                     condition,
-                    declarations,
+                    conditions,
                     $"Pack reference '{packReference.Id}' condition",
                     false,
                     issues
@@ -637,7 +639,7 @@ internal static partial class ManifestModelValidator
 
             foreach (var (name, value) in packReference.Parameters)
             {
-                ValidatePackReferenceParameter(name, value, declarations, issues);
+                ValidatePackReferenceParameter(name, value, conditions.Declarations, issues);
             }
 
             var hasInvalidDisabledHooks =
@@ -699,7 +701,7 @@ internal static partial class ManifestModelValidator
 
     private static void ValidateHooks(
         PackManifest.PackHooks? hooks,
-        IReadOnlyDictionary<string, PackParameterDefinition> declarations,
+        ConditionScope conditions,
         List<string> issues
     )
     {
@@ -708,18 +710,18 @@ internal static partial class ManifestModelValidator
             return;
         }
 
-        ValidateHooks("postInstall", hooks.PostInstall, declarations, issues);
-        ValidateHooks("postUninstall", hooks.PostUninstall, declarations, issues);
-        ValidateHooks("postUpdate", hooks.PostUpdate, declarations, issues);
-        ValidateHooks("preInstall", hooks.PreInstall, declarations, issues);
-        ValidateHooks("preUninstall", hooks.PreUninstall, declarations, issues);
-        ValidateHooks("preUpdate", hooks.PreUpdate, declarations, issues);
+        ValidateHooks("postInstall", hooks.PostInstall, conditions, issues);
+        ValidateHooks("postUninstall", hooks.PostUninstall, conditions, issues);
+        ValidateHooks("postUpdate", hooks.PostUpdate, conditions, issues);
+        ValidateHooks("preInstall", hooks.PreInstall, conditions, issues);
+        ValidateHooks("preUninstall", hooks.PreUninstall, conditions, issues);
+        ValidateHooks("preUpdate", hooks.PreUpdate, conditions, issues);
     }
 
     private static void ValidateHooks(
         string eventName,
         List<PackManifest.PackHook>? hooks,
-        IReadOnlyDictionary<string, PackParameterDefinition> declarations,
+        ConditionScope conditions,
         List<string> issues
     )
     {
@@ -749,7 +751,7 @@ internal static partial class ManifestModelValidator
             {
                 ValidateCondition(
                     condition,
-                    declarations,
+                    conditions,
                     $"Lifecycle hook in '{eventName}' condition",
                     true,
                     issues
@@ -773,7 +775,7 @@ internal static partial class ManifestModelValidator
 
     private static void ValidateCondition(
         string condition,
-        IReadOnlyDictionary<string, PackParameterDefinition> declarations,
+        ConditionScope conditions,
         string subject,
         bool allowLifecycleFunctions,
         List<string> issues
@@ -782,19 +784,38 @@ internal static partial class ManifestModelValidator
         var usesRuntimeFunction =
             condition.Contains("scriptsSkipped", StringComparison.Ordinal)
             || condition.Contains("previousScriptState", StringComparison.Ordinal);
-        if (!usesRuntimeFunction)
+        string? error;
+        if (usesRuntimeFunction)
         {
-            return;
+            var parsed = allowLifecycleFunctions
+                ? ManagedFileConditionParser.ParseLifecycle(condition, conditions.Declarations)
+                : ManagedFileConditionParser.Parse(condition, conditions.Declarations);
+            error = parsed.IsSuccess ? null : parsed.Error ?? "Unable to parse condition.";
+        }
+        else
+        {
+            error = ManagedFileConditionParser.FindManifestError(
+                condition,
+                conditions.Declarations,
+                allowLifecycleFunctions
+            );
         }
 
-        var parsed = allowLifecycleFunctions
-            ? ManagedFileConditionParser.ParseLifecycle(condition, declarations)
-            : ManagedFileConditionParser.Parse(condition, declarations);
-        if (!parsed.IsSuccess)
+        if (error is not null)
         {
-            issues.Add($"{subject} is invalid: {parsed.Error}");
+            var hint = condition.Contains('\'', StringComparison.Ordinal)
+                ? " Write string literals in double quotes."
+                : string.Empty;
+            issues.Add(
+                $"{subject} is invalid in pack '{conditions.PackId}': {error}{hint} Condition: {condition}"
+            );
         }
     }
+
+    private sealed record ConditionScope(
+        string PackId,
+        IReadOnlyDictionary<string, PackParameterDefinition> Declarations
+    );
 
     private static void ValidateScriptHook(
         string eventName,

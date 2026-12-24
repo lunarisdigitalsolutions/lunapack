@@ -20,10 +20,13 @@ Required values that are not supplied by command input, a composite pack, or a
 matching project variable prompt in an interactive terminal. Parameter values
 can control templates and managed-file conditions.
 
-Unattended commands must resolve every required parameter without a prompt.
-Supply explicit `--parameter` values, commit compatible project variables, or
-use composite bindings before running Luna with noninteractive standard input.
-Luna has no separate `--non-interactive` option.
+Luna does not prompt without an interactive terminal, for example in CI or with
+redirected standard input. A required parameter that declares a `default` then
+uses that default. A required parameter without a default stops the command
+with an error that names the parameter and changes nothing. Supply explicit
+`--parameter` values, commit compatible project variables, or use composite
+bindings before running Luna unattended. Luna has no separate
+`--non-interactive` option.
 
 Composite authors can pass through or derive a transient dependency value with
 an exact `${{ expression }}` binding. See

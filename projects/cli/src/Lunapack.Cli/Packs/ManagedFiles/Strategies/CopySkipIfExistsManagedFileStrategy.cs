@@ -12,6 +12,8 @@ internal sealed class CopySkipIfExistsManagedFileStrategy : IManagedFileStrategy
 
     public bool StoresSectionEvidence => false;
 
+    public bool KeepsUnmanagedTarget => true;
+
     public ManagedFileRemovalKind? RemovalKind => ManagedFileRemovalKind.Delete;
 
     public string Type => "copy";

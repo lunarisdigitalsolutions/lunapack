@@ -130,6 +130,7 @@ internal sealed class PackInstallationPlanner(
         candidates = FilterIgnoredCandidates(candidates, ignoredDeclaredTargets);
         var effectiveTargets = CreateEffectiveTargetMap(candidates);
         var diagnostics = new List<ManagedFileTemplateDiagnostic>();
+        var skippedExistingTargets = new List<string>();
         var plannedTargets = new Dictionary<string, List<PlannedManagedFile>>(
             ProjectPath.ProjectRelativePathComparer(fileSystem)
         );
@@ -144,6 +145,7 @@ internal sealed class PackInstallationPlanner(
                 installationRequest,
                 parameters,
                 diagnostics,
+                skippedExistingTargets,
                 resourceLimits,
                 renderedOutputBudget
             );
@@ -163,6 +165,7 @@ internal sealed class PackInstallationPlanner(
             {
                 Diagnostics = diagnostics,
                 Remappings = remappings,
+                SkippedExistingTargets = skippedExistingTargets,
                 RenderedOutputBytes = renderedOutputBudget.BytesWritten,
             }
         );
@@ -177,6 +180,7 @@ internal sealed class PackInstallationPlanner(
         PackInstallationRequest installationRequest,
         ResolvedPackParameters parameters,
         List<ManagedFileTemplateDiagnostic> diagnostics,
+        List<string> skippedExistingTargets,
         ResourceLimits resourceLimits,
         RenderedOutputBudget renderedOutputBudget
     )
@@ -198,12 +202,21 @@ internal sealed class PackInstallationPlanner(
             resourceLimits,
             renderedOutputBudget
         );
-        if (managedFilePlan.Value is not { } plan)
+        if (managedFilePlan.Value is not { } planning)
         {
             return ManifestOperationResult<bool>.Failure(
                 managedFilePlan.Error ?? "Unable to plan managed file.",
                 managedFilePlan.ErrorKind
             );
+        }
+
+        var plan = planning.ManagedFile;
+        if (planning.KeepsUnmanagedTarget)
+        {
+            // Leaving the file out of the plan keeps it out of the lock file, so no later
+            // update or uninstall can treat the user's file as pack-owned.
+            skippedExistingTargets.Add(plan.TargetPathRelativeToProject);
+            return ManifestOperationResult<bool>.Success(true);
         }
 
         if (plannedTargets.TryGetValue(plan.TargetPathRelativeToProject, out var existingTargets))
@@ -933,7 +946,7 @@ internal sealed class PackInstallationPlanner(
         return ManifestOperationResult<List<ManagedFilePlanCandidate>>.Success(candidates);
     }
 
-    private ManifestOperationResult<PlannedManagedFile> CreateManagedFilePlan(
+    private ManifestOperationResult<ManagedFilePlanning> CreateManagedFilePlan(
         string projectDirectory,
         DiscoveredPack pack,
         ManagedFileContentRoot contentRoot,
@@ -961,7 +974,7 @@ internal sealed class PackInstallationPlanner(
         );
         if (renderedContent.Value is not { } rendered)
         {
-            return ManifestOperationResult<PlannedManagedFile>.Failure(
+            return ManifestOperationResult<ManagedFilePlanning>.Failure(
                 renderedContent.Error ?? "Unable to render managed file.",
                 renderedContent.ErrorKind
             );
@@ -985,23 +998,30 @@ internal sealed class PackInstallationPlanner(
         );
         if (!existingTarget.IsSuccess)
         {
-            return ManifestOperationResult<PlannedManagedFile>.Failure(existingTarget.Error!);
+            return ManifestOperationResult<ManagedFilePlanning>.Failure(existingTarget.Error!);
         }
 
-        return ManifestOperationResult<PlannedManagedFile>.Success(
-            new PlannedManagedFile(
-                pack,
-                sourcePath,
-                ProjectPath.Normalize(declaredTarget),
-                content,
-                targetPath,
-                targetPathRelativeToProject,
-                strategy,
-                CreateExternalProvenance(contentRoot, sourcePath)
+        return ManifestOperationResult<ManagedFilePlanning>.Success(
+            new ManagedFilePlanning(
+                new PlannedManagedFile(
+                    pack,
+                    sourcePath,
+                    ProjectPath.Normalize(declaredTarget),
+                    content,
+                    targetPath,
+                    targetPathRelativeToProject,
+                    strategy,
+                    CreateExternalProvenance(contentRoot, sourcePath)
+                ),
+                KeepsUnmanagedTarget: !existingTarget.Value
             )
         );
     }
 
+    /// <summary>
+    /// Checks a target that already exists. The value is false when the target is not managed
+    /// by LunaPack and the strategy leaves it unchanged, so it must not be planned.
+    /// </summary>
     private ManifestOperationResult<bool> ValidateExistingTarget(
         DiscoveredPack pack,
         string target,
@@ -1043,6 +1063,16 @@ internal sealed class PackInstallationPlanner(
                     $"Target '{target}' is already managed by '{existingManagedPacks[0].Name}'."
                 );
             }
+        }
+        else if (
+            KeepsUnmanagedTarget(strategy)
+            && !(
+                installationRequest.AdoptExisting
+                && RenderedContentMatchesTarget(content, targetPath)
+            )
+        )
+        {
+            return ManifestOperationResult<bool>.Success(false);
         }
         else if (!installationRequest.AdoptExisting && !IsMergeStrategy(strategy))
         {
@@ -1112,5 +1142,14 @@ internal sealed class PackInstallationPlanner(
         ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out var registered)
         && registered.IsMerge;
 
+    private static bool KeepsUnmanagedTarget(PackManifest.PackManagedFileStrategy strategy) =>
+        ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out var registered)
+        && registered.KeepsUnmanagedTarget;
+
     private sealed record SourceFile(string Path, string RelativePath);
+
+    private sealed record ManagedFilePlanning(
+        PlannedManagedFile ManagedFile,
+        bool KeepsUnmanagedTarget
+    );
 }

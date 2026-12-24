@@ -72,6 +72,7 @@ public sealed class PackParameterResolverTests
             new ProjectConfiguration(),
             CreateRequest(),
             includeOptional: true,
+            interactive: true,
             prompts =>
             {
                 var prompt = prompts.Single();
@@ -87,6 +88,105 @@ public sealed class PackParameterResolverTests
 
         await Assert.That(result.IsSuccess).IsTrue();
         await Assert.That(prompted).IsEquivalentTo(["includeApi", "apiName"]);
+    }
+
+    [Test]
+    public async Task Prompt_WhenNotInteractiveAndRequiredParametersHaveDefaults_UsesDefaults()
+    {
+        var pack = CreatePackWithoutParameters("root");
+        pack.Manifest.Parameters["platform"] = new PackManifest.PackParameter
+        {
+            Type = "enum",
+            Required = true,
+            Values = ["github", "azure"],
+            Default = "azure",
+        };
+        pack.Manifest.Parameters["features"] = new PackManifest.PackParameter
+        {
+            Type = "enum",
+            Required = true,
+            Multiple = true,
+            Values = ["api", "docker", "docs"],
+            Default = new List<object> { "api", "docs" },
+        };
+        pack.Manifest.Parameters["includeApi"] = new PackManifest.PackParameter
+        {
+            Type = "bool",
+            Required = true,
+            Default = false,
+        };
+        pack.Manifest.Parameters["optionalName"] = new PackManifest.PackParameter
+        {
+            Type = "string",
+        };
+
+        var result = PackParameterResolver.Prompt(
+            new ResolvedPackGraph([pack]),
+            new ProjectConfiguration(),
+            CreateRequest(),
+            includeOptional: true,
+            interactive: false,
+            _ => throw new InvalidOperationException("Prompted without a terminal.")
+        );
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        var values = result.RequireValue();
+        await Assert.That(values.Keys).IsEquivalentTo(["platform", "features", "includeApi"]);
+        await Assert.That(values["platform"]).IsEquivalentTo(["azure"]);
+        await Assert.That(values["features"]).IsEquivalentTo(["api", "docs"]);
+        await Assert.That(values["includeApi"]).IsEquivalentTo(["false"]);
+    }
+
+    [Test]
+    public async Task Prompt_WhenNotInteractiveAndRequiredParametersHaveNoValue_NamesParameters()
+    {
+        var pack = CreatePackWithoutParameters("root");
+        pack.Manifest.Parameters["platform"] = new PackManifest.PackParameter
+        {
+            Type = "enum",
+            Required = true,
+            Values = ["github", "azure"],
+        };
+        pack.Manifest.Parameters["region"] = new PackManifest.PackParameter
+        {
+            Type = "string",
+            Required = true,
+            Default = "europe",
+        };
+        pack.Manifest.Parameters["companyName"] = new PackManifest.PackParameter
+        {
+            Type = "string",
+            Required = true,
+        };
+        pack.Manifest.Parameters["suppliedName"] = new PackManifest.PackParameter
+        {
+            Type = "string",
+            Required = true,
+        };
+
+        var result = PackParameterResolver.Prompt(
+            new ResolvedPackGraph([pack]),
+            new ProjectConfiguration(),
+            CreateRequest(
+                parameterValues: new Dictionary<string, IReadOnlyList<string>>(
+                    StringComparer.Ordinal
+                )
+                {
+                    ["suppliedName"] = ["supplied"],
+                }
+            ),
+            includeOptional: false,
+            interactive: false,
+            _ => throw new InvalidOperationException("Prompted without a terminal.")
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(result.Error)
+            .IsEqualTo(
+                "Cannot prompt for required parameters 'platform', 'companyName' because the terminal is not interactive. "
+                    + "Pass --parameter platform=<value> --parameter companyName=<value>."
+            );
     }
 
     [Test]
@@ -167,6 +267,7 @@ public sealed class PackParameterResolverTests
             new ProjectConfiguration(),
             CreateRequest(),
             includeOptional: true,
+            interactive: true,
             prompts =>
             {
                 var prompt = prompts.Single();
@@ -216,6 +317,7 @@ public sealed class PackParameterResolverTests
             new ProjectConfiguration(),
             CreateRequest(),
             includeOptional: true,
+            interactive: true,
             prompts =>
             {
                 var prompt = prompts.Single();

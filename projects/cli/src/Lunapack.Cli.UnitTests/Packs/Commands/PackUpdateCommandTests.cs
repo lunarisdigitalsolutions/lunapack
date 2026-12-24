@@ -563,6 +563,7 @@ public sealed class PackUpdateCommandTests
             workspace.Path
         );
         var initialState = await ReadStateAsync(workspace.Path);
+        ansiConsole.Profile.Capabilities.Interactive = true;
         ansiConsole.Input.PushTextWithEnter("n");
 
         var exitCode = await workspace.Application.RunAsync(

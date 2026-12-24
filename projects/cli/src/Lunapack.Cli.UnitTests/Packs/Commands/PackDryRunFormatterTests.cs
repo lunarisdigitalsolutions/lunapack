@@ -252,6 +252,9 @@ public sealed class PackDryRunFormatterTests
                         "C:\\project\\preserve.txt"
                     ),
                 ])
+                {
+                    SkippedExistingTargets = ["user.txt"],
+                }
             )
             .ToArray();
 
@@ -266,6 +269,7 @@ public sealed class PackDryRunFormatterTests
                 "[red]-[/] Delete  delete.txt",
                 "[red]-[/] Delete  modified-delete.txt [yellow](locally modified; --remove-modified)[/]",
                 "[yellow]=[/] Preserve preserve.txt [grey](locally modified)[/]",
+                "[yellow]=[/] Skip    user.txt [grey](already exists and is not managed by LunaPack; left unchanged)[/]",
             ]);
     }
 

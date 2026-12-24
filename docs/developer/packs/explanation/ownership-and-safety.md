@@ -2,7 +2,13 @@
 
 LunaPack records a SHA-256 digest of each rendered managed file. Installation
 creates absent targets and can adopt an existing target only when it exactly
-matches the rendered content. A conflicting unowned target stops the operation.
+matches the rendered content. A conflicting unowned target stops the operation,
+with two exceptions. A merge strategy combines its content with the target. The
+`copy` method `skip-if-exists` keeps the unowned target unchanged, reports it
+as skipped, and records no ownership for it, so later updates and uninstall
+never overwrite or delete that file. See
+[Add managed content](../how-to/add-managed-content.md#choose-a-strategy) for
+each copy method at installation and update.
 
 Only merge strategies may share a target. The merged result is deterministic,
 and every owner records its final digest. Other target collisions fail before
