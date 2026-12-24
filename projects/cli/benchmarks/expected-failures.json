@@ -1,24 +1,5 @@
 {
   "schemaVersion": 1,
   "kind": "lunapack-cli-benchmark-expected-failures",
-  "failures": [
-    {
-      "measurement": "git-external/t1000/install-dry-run",
-      "reason": "An external Git source whose file listing is longer than 65,536 characters fails with 'External source snapshot enumeration exceeds its 67108864 byte limit'. This fixture reaches that at about 771 files.",
-      "match": "snapshot enumeration exceeds its 67108864 byte limit",
-      "issue": null
-    },
-    {
-      "measurement": "git-external/t1000/install",
-      "reason": "Same CLI defect as git-external/t1000/install-dry-run.",
-      "match": "snapshot enumeration exceeds its 67108864 byte limit",
-      "issue": null
-    },
-    {
-      "measurement": "git-external/t1000/audit",
-      "reason": "The install it audits fails; same CLI defect as git-external/t1000/install-dry-run.",
-      "match": "snapshot enumeration exceeds its 67108864 byte limit",
-      "issue": null
-    }
-  ]
+  "failures": []
 }

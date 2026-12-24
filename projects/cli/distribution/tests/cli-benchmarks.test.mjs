@@ -721,7 +721,7 @@ test('an expected failure without text to match covers nothing and is rejected',
   })
 })
 
-test('committed expected failures name the external source listing defect', () => {
+test('committed expected failures are consistent with the committed baseline', () => {
   const expected = readExpectedFailures(
     JSON.parse(
       readFileSync('projects/cli/benchmarks/expected-failures.json', 'utf8')
@@ -729,17 +729,38 @@ test('committed expected failures name the external source listing defect', () =
   )
   const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'))
 
-  assert.deepEqual(expected.map((entry) => entry.measurement).sort(), [
+  // No known CLI defect makes an operation fail. The last entries covered the
+  // external source listing defect of issue #203.
+  assert.deepEqual(expected, [])
+  for (const measurement of [
     'git-external/t1000/audit',
     'git-external/t1000/install',
     'git-external/t1000/install-dry-run'
-  ])
+  ]) {
+    assert.ok(baseline.counters[measurement], measurement)
+  }
   for (const entry of expected) {
-    assert.ok(entry.reason.length > 0, entry.measurement)
-    assert.match(entry.match, /exceeds its 67108864 byte limit/)
     // An operation cannot be both expected to fail and have expected counters.
     assert.equal(baseline.counters[entry.measurement], undefined)
   }
+})
+
+test('an expected-failures file is read entry by entry', () => {
+  const entry = {
+    measurement: 'git-external/t1000/install',
+    reason: 'Known defect.',
+    match: 'exceeds its 67108864 byte limit',
+    issue: null
+  }
+
+  assert.deepEqual(
+    readExpectedFailures({
+      schemaVersion: 1,
+      kind: 'lunapack-cli-benchmark-expected-failures',
+      failures: [entry]
+    }),
+    [entry]
+  )
   assert.throws(
     () => readExpectedFailures({ schemaVersion: 1, failures: [] }),
     /not a version 1 expected-failures file/

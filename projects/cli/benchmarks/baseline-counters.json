@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "kind": "lunapack-cli-benchmark-counter-baseline",
   "source": {
-    "lunaVersion": "1.12.0",
+    "lunaVersion": "0.0.0-preview.84+06133405ea27d6e00fb85e996a1842c867d5d162",
     "gitVersion": "2.43.0",
     "zotVersion": "v2.1.23",
     "runtimeIdentifier": "linux-x64",
-    "commit": null
+    "commit": "06133405ea27d6e00fb85e996a1842c867d5d162"
   },
   "fixtures": {
     "composite": "sha256:03e3c400e23a47f85f03381cd2d1c157cbb7cc5caf3d71bfc111374914eb57a9",
@@ -653,6 +653,80 @@
         "git.direct.ls-remote": 2,
         "git.processes.direct": 2,
         "git.provider.requests": 2
+      }
+    },
+    "git-external/t1000/install-dry-run": {
+      "cold": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      },
+      "warm": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      }
+    },
+    "git-external/t1000/install": {
+      "cold": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      },
+      "warm": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      }
+    },
+    "git-external/t1000/audit": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
       }
     },
     "local-catalog/t1000/discover": {

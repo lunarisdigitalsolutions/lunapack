@@ -326,7 +326,10 @@ A Windows workstation run with the CI settings ended at 480 seconds with:
   seconds, of which 109 went into fixtures, registry start and publishing;
 - 4 of 5 warm samples for the 36 operations below the largest tier;
 - 3 warm samples for 7 operations of the largest tier and 4 for one;
-- no skipped operation, and the three expected failures.
+- no skipped operation, and the three failures of the largest `git-external`
+  tier that were expected until
+  [issue #203](https://github.com/lunarisdigitalsolutions/lunapack/issues/203)
+  was fixed.
 
 An earlier attempt on the same machine needed 354 seconds for the cold samples
 alone. A slower runner therefore loses warm samples first, down to none, and
@@ -378,9 +381,12 @@ message or running into the command timeout is still a new failure. `match`,
 `measurement` and `reason` are required: the comparison rejects a file with an
 entry that lacks one of them, because an entry without `match` would cover
 every failure of its operation. Remove the
-entry when the summary reports that the operation passes. The three current
-entries have `"issue": null` until the defect has a tracking issue. Anything
-else that fails stays a new failure in every report until it is fixed.
+entry when the summary reports that the operation passes. The list is empty
+at present: its last entries covered the three `git-external` operations of
+the 1,000 tier until
+[issue #203](https://github.com/lunarisdigitalsolutions/lunapack/issues/203)
+was fixed. Anything that fails stays a new failure in every report until it is
+fixed.
 
 ## Limits
 
@@ -397,14 +403,6 @@ else that fails stays a new failure in every report until it is fixed.
 - `--version` cannot be measured truly cold, because the operating system has
   the executable cached after the first start. The first sample is taken in a
   new profile and is close to the warm samples.
-- The `git-external` operations of the 1,000 tier fail on the current CLI
-  (1.10.0 to 1.12.0) with `External source snapshot enumeration exceeds its
-67108864 byte limit (at least 65536 bytes read)`. An external Git source
-  fails this way as soon as the `git ls-tree -r -z` listing of its source path
-  is longer than 65,536 characters; for this fixture that is at about 771
-  files (760 pass, 800 fail). The listing is read through a Git runner path
-  that keeps only the first 64 KiB. This is a CLI defect, not a benchmark
-  setting. The three operations are listed in `expected-failures.json`.
 - `discover --versions` accepts at most 10, so discovery lists 10 of the 25 OCI
   tags. The registry still serves all 25.
 - macOS support follows the `/usr/bin/time -l` output format and was not run
@@ -440,12 +438,20 @@ counters.
 | 1.11.0 | 1,000 |       1,001 |         4,016 |              11 |         | Failed, counters kept |
 | 1.12.0 |    10 |           2 |            28 |              20 |    0.14 | Completed             |
 | 1.12.0 |   100 |           2 |            28 |              20 |    0.19 | Completed             |
-| 1.12.0 | 1,000 |           1 |            16 |              11 |         | Expected failure      |
+| 1.12.0 | 1,000 |           1 |            16 |              11 |         | Failed, issue #203    |
 
 Luna 1.11.0 needs one fetch per file plus one; 1.12.0 needs two whatever the
 number of files. The count of processes Luna starts itself is constant in both
 versions, because the extra fetches are started by `git ls-tree`. That is why
 the scaling report and the baseline include `git.command.fetch` at any depth.
+
+Luna 1.10.0 to 1.12.0 fail at 1,000 files because of
+[issue #203](https://github.com/lunarisdigitalsolutions/lunapack/issues/203):
+the file listing of an external source was cut off after 65,536 characters,
+for this fixture at about 771 files. A build with the fix, measured the same
+way, completes the 1,000 tier with the counters of the smaller tiers: 2
+fetches, 28 Git processes, 20 of them started by Luna, and a cold install of
+0.53 seconds.
 
 For 1.11.0 the comparison reports, without reading a timing:
 
@@ -486,9 +492,13 @@ the separation of new, expected and budget-related outcomes, and escaping.
 | Fixtures, Windows against Linux              | Same digests and Git commit ids           | Not applicable                                                |
 | Windows run 1 against Windows run 2, earlier | Identical in all 88 groups; none unstable | 23 of 88 warm medians moved by more than 3 MAD and 10 percent |
 
-The first two rows are from the current harness: the committed baseline comes
-from the Linux run of the released Luna 1.12.0, and the Windows run with the CI
-settings matched it in every counter. The last row was measured with the first
+The first two rows are from the current harness and the released Luna 1.12.0:
+the Windows run with the CI settings matched the Linux run in every counter.
+The committed baseline has since been refreshed from a Linux run, in the same
+container, of a build with the fix for issue #203. Its 44 earlier counter sets
+did not change, and the three `git-external` operations of the 1,000 tier
+were added. A Windows x64 run of the `git-external` scenario with that build
+matched all nine of its counter sets. The last row was measured with the first
 version of the harness, which reached the external sources over the `file`
 transport. Those two Windows runs took 1,053 and 687 seconds, and the median
 warm coefficient of variation was 8.0 and 5.4 percent, with single operations
