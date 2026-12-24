@@ -544,9 +544,12 @@ internal sealed class InstallPackCommandHandler(
                 );
         if (exitCode == 0)
         {
+            var installedId = PackRenameMigrator
+                .Translate(request.PackReference, appliedPlan?.Renames ?? [])
+                .Id;
             var installedVersion = await packLifecycleService.GetInstalledVersionAsync(
                 workspaceDirectory,
-                request.PackReference.Id
+                installedId
             );
             if (installedVersion.Value is not { } version)
             {
@@ -555,7 +558,7 @@ internal sealed class InstallPackCommandHandler(
 
             console.Info(string.Empty);
             console.Success(
-                $"Installed '{request.PackReference.Id}' (version '{version}') in {CliDuration.Format(managedFileChangesDuration ?? TimeSpan.Zero)}"
+                $"Installed '{installedId}' (version '{version}') in {CliDuration.Format(managedFileChangesDuration ?? TimeSpan.Zero)}"
             );
             if (sourceSelection is not null)
             {
@@ -566,7 +569,7 @@ internal sealed class InstallPackCommandHandler(
                 WriteMarkup(PackDryRunFormatter.FormatAppliedFileChanges(appliedPlan));
             }
             nextStepRenderer.Render(
-                nextStepAdvisor.Recommend(NextStepContext.PackInstalled, request.PackReference.Id)
+                nextStepAdvisor.Recommend(NextStepContext.PackInstalled, installedId)
             );
         }
 

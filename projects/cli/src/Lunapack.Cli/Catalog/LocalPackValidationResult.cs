@@ -9,5 +9,10 @@ internal sealed record LocalPackValidationResult(
     long ManifestByteCount = 0
 )
 {
+    /// <summary>The rename that led from the requested ID to this pack.</summary>
+    public PackRename? Rename { get; init; }
+
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
     public bool IsValid => Manifest is not null && Issues.Count == 0;
 }

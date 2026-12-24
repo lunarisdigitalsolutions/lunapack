@@ -65,7 +65,8 @@ const sidebars = {
           items: [
             'packs/how-to/add-managed-content',
             'packs/how-to/add-conditional-files',
-            'packs/how-to/release-a-pack'
+            'packs/how-to/release-a-pack',
+            'packs/how-to/rename-a-pack'
           ]
         },
         {

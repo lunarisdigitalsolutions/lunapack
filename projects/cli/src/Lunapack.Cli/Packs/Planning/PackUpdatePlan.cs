@@ -1,4 +1,5 @@
-﻿using Lunapack.Cli.Packs.ExternalSources;
+using Lunapack.Cli.Catalog;
+using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.ManagedFiles;
 
@@ -11,4 +12,6 @@ internal sealed record PackUpdatePlan(
 )
 {
     public IReadOnlyList<ManagedFileRemapping> Remappings { get; init; } = [];
+
+    public IReadOnlyList<PackRename> Renames { get; init; } = [];
 }

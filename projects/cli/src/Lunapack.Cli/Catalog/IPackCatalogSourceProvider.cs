@@ -33,6 +33,25 @@ internal interface IPackCatalogSourceProvider : IProjectSourceCapability
         ResourceLimits resourceLimits
     );
 
+    /// <summary>
+    /// Returns the current packs needed to decide whether the requested releases were renamed.
+    /// </summary>
+    Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseRedirectsAsync(
+        string projectDirectory,
+        ProjectConfiguration.Source source,
+        int sourceOrder,
+        IReadOnlyList<PackRedirectRequest> requests,
+        ResourceLimits resourceLimits
+    ) =>
+        BrowseAsync(
+            projectDirectory,
+            source,
+            sourceOrder,
+            requestedPacks: null,
+            resourceLimits,
+            requireComplete: false
+        );
+
     Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> ResolveCandidatesAsync(
         string projectDirectory,
         ProjectConfiguration.Source source,

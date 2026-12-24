@@ -1,6 +1,7 @@
 using System.CommandLine;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Diagnostics;
+using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Validation;
 
 namespace Lunapack.Cli.Packs.Commands;
@@ -63,33 +64,59 @@ internal sealed class ValidatePackCommandHandler(
                 return Fail(result.Error, format, output);
             }
 
-            var manifest = validation.Manifest;
-            if (!validation.IsValid || manifest is null)
+            return WriteResult(validation, format, output);
+        });
+
+        return command;
+    }
+
+    private int WriteResult(
+        LocalPackValidationResult validation,
+        CliOutputFormat format,
+        TextWriter output
+    )
+    {
+        var rename = validation.Rename is { } packRename
+            ? CliJsonPackRename.Create(packRename)
+            : null;
+        WriteNotices(validation);
+        var manifest = validation.Manifest;
+        if (!validation.IsValid || manifest is null)
+        {
+            foreach (var issue in validation.Issues)
             {
-                foreach (var issue in validation.Issues)
-                {
-                    console.Error(issue);
-                }
-
-                if (format == CliOutputFormat.Json)
-                {
-                    CliJsonWriter.WriteValidation(output, new CliJsonValidationResult(false));
-                }
-
-                return 1;
+                console.Error(issue);
             }
 
             if (format == CliOutputFormat.Json)
             {
-                CliJsonWriter.WriteValidation(output, new CliJsonValidationResult(true));
-                return 0;
+                CliJsonWriter.WriteValidation(output, new CliJsonValidationResult(false, rename));
             }
 
-            console.Info($"{manifest.Id}@{manifest.Version} is valid.");
-            return 0;
-        });
+            return 1;
+        }
 
-        return command;
+        if (format == CliOutputFormat.Json)
+        {
+            CliJsonWriter.WriteValidation(output, new CliJsonValidationResult(true, rename));
+            return 0;
+        }
+
+        console.Info($"{manifest.Id}@{manifest.Version} is valid.");
+        return 0;
+    }
+
+    private void WriteNotices(LocalPackValidationResult validation)
+    {
+        if (validation.Rename is { } rename)
+        {
+            console.Info(rename.Describe());
+        }
+
+        foreach (var warning in validation.Warnings)
+        {
+            console.Warning(warning);
+        }
     }
 
     private int Fail(string? message, CliOutputFormat format, TextWriter output)

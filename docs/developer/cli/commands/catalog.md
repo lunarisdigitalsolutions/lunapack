@@ -2,6 +2,14 @@
 
 Discover, search, validate, and inspect packs from configured sources.
 
+## Renamed packs
+
+When a pack declares earlier IDs in `replaces`, discovery, search, and shell
+completion show only the new pack. No option reveals the replaced releases.
+Searching for an earlier ID finds the new pack and labels it with the ID it
+replaces. `luna inspect` and `luna validate` accept an earlier ID, report the
+redirect, and continue with the new pack.
+
 ## `luna discover`
 
 ```text
@@ -24,8 +32,9 @@ over `--only-composites` and the corresponding preference. Drafts still require
 `--format json` writes one versioned envelope with `command: "discover"` to
 standard output. Its `result.packs` array contains `id`, `version`, `name`,
 `description`, `tags`, `draft`, `composite`, and `sourceName` for each
-release. Unavailable `name` and `description` values are `null`. Progress and
-diagnostics go to standard error.
+release. Unavailable `name` and `description` values are `null`. A renamed release
+also has a `replaces` array with its earlier IDs. Progress and diagnostics go to
+standard error.
 
 ```json
 {
@@ -67,7 +76,15 @@ luna validate <pack-reference> [--format text|json]
 ```
 
 Validate a pack release selected from configured sources. `--format json`
-returns the versioned machine-readable diagnostic envelope.
+returns the versioned machine-readable diagnostic envelope. When the requested ID
+was renamed, `result.rename` contains `oldId`, `newId`, `version`, and
+`sourceName`.
+
+For a pack with `replaces`, validation fails when the source still contains a
+replaced release, when several packs replace the same release, when renames form
+a cycle, or when Git history shows that the earlier ID never had this version.
+It warns about versions that are not renamed, missing OCI redirects, and earlier
+versions it cannot verify.
 
 ## `luna inspect`
 

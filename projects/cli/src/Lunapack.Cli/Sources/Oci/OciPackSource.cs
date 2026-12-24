@@ -118,6 +118,7 @@ internal sealed class OciPackSource : IDisposable
         string packId,
         string? requestedVersion,
         ResourceLimits? resourceLimits = null,
+        bool followRedirects = true,
         CancellationToken cancellationToken = default
     ) =>
         _discovery.ResolveCandidatesAsync(
@@ -127,7 +128,23 @@ internal sealed class OciPackSource : IDisposable
             packId,
             requestedVersion,
             resourceLimits,
+            followRedirects,
             cancellationToken
+        );
+
+    public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseRedirectsAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        int sourceOrder,
+        IReadOnlyList<PackRedirectRequest> requests,
+        ResourceLimits resourceLimits
+    ) =>
+        _discovery.BrowseRedirectsAsync(
+            projectDirectory,
+            source,
+            sourceOrder,
+            requests,
+            resourceLimits
         );
 
     public Task<ManifestOperationResult<OciPackRelease?>> FetchReleaseAsync(

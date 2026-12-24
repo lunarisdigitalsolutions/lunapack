@@ -7,6 +7,20 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+## Version 1.12.0 - 2026-12-24
+
+### Added
+
+- Packs can declare earlier IDs with `replaces` in `pack.yml`. Install and update
+  follow the rename for local, Git, and OCI sources and move `lunapack.yml`, the
+  lock file, remaps, and script trust to the new ID. A rename keeps the version,
+  so `new@1.0.0` replaces only `old@1.0.0`.
+- `luna discover`, `luna search`, and shell completion hide replaced packs.
+  `luna inspect`, `luna outdated`, `luna update`, and `luna validate` show the
+  redirect.
+- `luna publish` adds an OCI redirect for each replaced ID without changing the
+  earlier release.
+
 ### Changed
 
 - The container image now uses the .NET 11 runtime dependencies on Ubuntu 26.04.

@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 
@@ -89,6 +90,82 @@ internal sealed class TrustPolicy(IFileSystem fileSystem)
         }
 
         return scopes;
+    }
+
+    /// <summary>
+    /// Adds approvals for the new ID of each renamed pack within the same source. Earlier IDs stay
+    /// approved because other projects may still use them.
+    /// </summary>
+    public UserSettings CarryRenamedPacks(
+        string projectDirectory,
+        string projectKey,
+        UserSettings settings,
+        IReadOnlyList<PackRename> renames
+    )
+    {
+        var approvals = new List<(string OldId, TrustedPackIdentity Next)>();
+        foreach (var rename in renames)
+        {
+            var identity = CreateResolvedIdentityForTrust(projectDirectory, rename.SourceIdentity);
+            if (identity.Value is { } source)
+            {
+                approvals.Add(
+                    (rename.OldId, new TrustedPackIdentity { Id = rename.NewId, Source = source })
+                );
+            }
+        }
+
+        var global = Carry(settings.Global.Packs, approvals);
+        var hasProject = settings.Projects.TryGetValue(projectKey, out var project);
+        var local = hasProject ? Carry(project!.Packs, approvals) : [];
+        var acknowledged = hasProject ? Carry(project!.Acknowledgements.Packs, approvals) : [];
+        var isUnchanged =
+            global.Count == settings.Global.Packs.Count
+            && (
+                !hasProject
+                || (
+                    local.Count == project!.Packs.Count
+                    && acknowledged.Count == project.Acknowledgements.Packs.Count
+                )
+            );
+        if (isUnchanged)
+        {
+            return settings;
+        }
+
+        var projects = new Dictionary<string, LocalProjectTrust>(
+            settings.Projects,
+            settings.Projects.Comparer
+        );
+        if (hasProject)
+        {
+            projects[projectKey] = project! with
+            {
+                Packs = local,
+                Acknowledgements = project.Acknowledgements with { Packs = acknowledged },
+            };
+        }
+
+        return settings with
+        {
+            Global = settings.Global with { Packs = global },
+            Projects = projects,
+        };
+    }
+
+    private static List<TrustedPackIdentity> Carry(
+        List<TrustedPackIdentity> packs,
+        List<(string OldId, TrustedPackIdentity Next)> approvals
+    )
+    {
+        var added = approvals
+            .Where(approval =>
+                ContainsPack(packs, approval.Next.Source, approval.OldId)
+                && !ContainsPack(packs, approval.Next.Source, approval.Next.Id)
+            )
+            .Select(approval => approval.Next)
+            .Distinct();
+        return [.. packs, .. added];
     }
 
     private ManifestOperationResult<ConfiguredSourceIdentity> CreateResolvedIdentityForTrust(

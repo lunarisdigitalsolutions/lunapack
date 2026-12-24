@@ -50,6 +50,47 @@ are still resolved from the full catalog, even when they are not directly
 installable. See the
 [manifest reference](packs/reference/manifest.md#direct-installability).
 
+## Update renamed packs
+
+An author can give a pack a new ID. `luna outdated` shows the rename, and
+`luna update` applies it even when no newer version is available:
+
+```powershell
+luna outdated
+luna update --dry-run
+luna update
+```
+
+Luna replaces the earlier ID in `lunapack.yml` and `lunapack-lock.yml`, including
+references from composite packs. Version pins, destinations, remaps, and script
+trust move to the new ID. Unchanged files are not rewritten, and your local edits
+keep their normal protection. A rename without a version change runs no lifecycle
+hooks; a rename with a later version runs update hooks only.
+
+`luna install` also applies renames of packs that are already installed. You can
+use the earlier ID in commands, and Luna shows which pack replaced it.
+`luna outdated`, `luna inspect`, `luna validate`, and dry runs report the rename
+without changing files. `luna audit` does not contact sources, so it shows the
+installed ID.
+
+Applying any update also applies all available renames. With
+`luna update --prompt`, declining every update changes nothing. After you confirm
+at least one update, Luna also applies and reports the renames you declined,
+because the earlier IDs may no longer be available.
+
+An earlier ID with a version, such as `luna update old@1.0.0`, refers to the new
+pack only if that version was renamed. Use the new ID for other versions.
+
+The update stops without changes when:
+
+- the latest version of the earlier ID was renamed, but the installed version has
+  no matching version under the new ID
+- both IDs are installed with different versions, destinations, or remaps
+- a Luna Link already uses the new ID
+- the new pack is not [directly installable](packs/reference/manifest.md#direct-installability),
+  but the project requests it directly
+- the locked OCI release of the earlier ID was changed in the registry
+
 ## Understand version intent
 
 An update without an explicit version selects the latest available release and

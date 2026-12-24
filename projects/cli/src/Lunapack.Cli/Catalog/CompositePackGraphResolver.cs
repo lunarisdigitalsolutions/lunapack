@@ -8,6 +8,8 @@ namespace Lunapack.Cli.Catalog;
 
 internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
 {
+    public PackCatalog PackCatalog { get; } = packCatalog;
+
     public async Task<ManifestOperationResult<ResolvedPackGraph>> ResolveAsync(
         string projectDirectory,
         ProjectConfiguration configuration,
@@ -43,6 +45,7 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
             new Dictionary<PackRequest, ManifestOperationResult<DiscoveredPack>>();
         var traversalBudget = new GraphTraversalBudget(effectiveResourceLimits);
         var catalogBudget = new CatalogManifestBudget(effectiveResourceLimits);
+        var rootIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var rootRequest in requestedPacks)
         {
             var root = await ResolveRootPackAsync(
@@ -63,10 +66,11 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                 );
             }
 
+            rootIds.Add(rootPack.Manifest.Id);
             if (!rootPack.Manifest.DirectInstallable)
             {
                 return ManifestOperationResult<ResolvedPackGraph>.Failure(
-                    $"Pack '{rootRequest.Id}' is not directly installable (directInstallable is false).",
+                    $"Pack '{rootPack.Manifest.Id}' is not directly installable (directInstallable is false).",
                     ManifestOperationErrorKind.PackNotFound
                 );
             }
@@ -94,10 +98,16 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
             }
         }
 
-        var graph = new ResolvedPackGraph(
-            resolvedPacks,
-            requestedPacks.Select(pack => pack.Id).ToHashSet(StringComparer.Ordinal)
-        );
+        var graph = new ResolvedPackGraph(resolvedPacks, rootIds)
+        {
+            Renames =
+            [
+                .. resolutionCache
+                    .Values.Select(resolution => resolution.Value?.Rename)
+                    .OfType<PackRename>()
+                    .Distinct(),
+            ],
+        };
         var depthValidation = ValidateLongestDepth(graph, effectiveResourceLimits);
         return depthValidation.IsSuccess
             ? ManifestOperationResult<ResolvedPackGraph>.Success(graph)
@@ -247,6 +257,7 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                 return references;
             }
 
+            pack = RewriteRenamedReferences(pack, resolutionCache);
             resolvedById.Add(pack.Manifest.Id, pack);
             resolvedPacks.Add(pack);
             return ManifestOperationResult<bool>.Success(true);
@@ -255,6 +266,39 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
         {
             visiting.Remove(identity);
         }
+    }
+
+    private static DiscoveredPack RewriteRenamedReferences(
+        DiscoveredPack pack,
+        IDictionary<PackRequest, ManifestOperationResult<DiscoveredPack>> resolutionCache
+    )
+    {
+        var references = pack
+            .Manifest.Packs.Select(reference =>
+                resolutionCache.TryGetValue(
+                    new PackRequest(reference.Id, reference.Version, PackResolutionRole.Dependency),
+                    out var resolution
+                )
+                && resolution.Value is { } dependency
+                && !string.Equals(dependency.Manifest.Id, reference.Id, StringComparison.Ordinal)
+                    ? reference with
+                    {
+                        Id = dependency.Manifest.Id,
+                        Version = dependency.Manifest.Version,
+                    }
+                    : reference
+            )
+            .ToList();
+        var isRewritten = references
+            .Where((reference, index) => !ReferenceEquals(reference, pack.Manifest.Packs[index]))
+            .Any();
+        return isRewritten
+            ? pack with
+            {
+                Manifest = pack.Manifest with { Packs = references },
+                DeclaredManifest = pack.Manifest,
+            }
+            : pack;
     }
 
     private async Task<ManifestOperationResult<bool>> ResolveReferencesAsync(
@@ -281,16 +325,26 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                 return traversed;
             }
 
-            var dependency = await ResolveDependencyPackAsync(
+            var dependency = await FindLockedReplacementAsync(
                 projectDirectory,
                 configuration,
-                reference.Id,
-                reference.Version,
+                pack,
+                reference,
                 lockFile,
                 resourceLimits,
                 resolutionCache,
                 catalogBudget
-            );
+            )
+                ?? await ResolveDependencyPackAsync(
+                    projectDirectory,
+                    configuration,
+                    reference.Id,
+                    reference.Version,
+                    lockFile,
+                    resourceLimits,
+                    resolutionCache,
+                    catalogBudget
+                );
             if (dependency.Value is not { } dependencyPack)
             {
                 return ManifestOperationResult<bool>.Failure(
@@ -396,23 +450,89 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
         var resolution =
             lockedPack is not null
             && (lockedPack.SourceIdentity is not null || lockedPack.OciSource is not null)
-                ? await packCatalog.ResolveLockedAsync(
+                ? await PackCatalog.ResolveLockedAsync(
                     projectDirectory,
                     configuration,
                     lockedPack,
                     resourceLimits,
                     catalogBudget
                 )
-                : await packCatalog.ResolveDirectlyInstallableAsync(
+                : await PackCatalog.ResolveDirectlyInstallableAsync(
                     projectDirectory,
                     configuration,
                     rootRequest.Id,
                     rootRequest.Version,
                     resourceLimits,
-                    catalogBudget
+                    catalogBudget,
+                    lockFile
+                        ?.Packs.Find(pack =>
+                            string.Equals(pack.Id, rootRequest.Id, StringComparison.Ordinal)
+                        )
+                        ?.SourceIdentity
                 );
         resolutionCache.Add(key, resolution);
         return resolution;
+    }
+
+    /// <summary>
+    /// Finds the installed pack behind a reference that still uses an earlier ID. The lock already
+    /// records that rename, so it stays usable when the renamed version leaves the catalog.
+    /// </summary>
+    private async Task<ManifestOperationResult<DiscoveredPack>?> FindLockedReplacementAsync(
+        string projectDirectory,
+        ProjectConfiguration configuration,
+        DiscoveredPack parent,
+        PackManifest.PackReference reference,
+        ProjectLockFile? lockFile,
+        ResourceLimits resourceLimits,
+        IDictionary<PackRequest, ManifestOperationResult<DiscoveredPack>> resolutionCache,
+        CatalogManifestBudget catalogBudget
+    )
+    {
+        var key = new PackRequest(reference.Id, reference.Version, PackResolutionRole.Dependency);
+        if (
+            resolutionCache.ContainsKey(key)
+            || FindLockedPack(lockFile, reference.Id, reference.Version) is not null
+            || FindLockedPack(lockFile, parent.Manifest.Id, parent.Manifest.Version)
+                is not { } lockedParent
+        )
+        {
+            return null;
+        }
+
+        var declaredIds = parent.Manifest.Packs.Select(pack => pack.Id).ToList();
+        var renamedReferences = lockedParent.Packs.Where(locked =>
+            string.Equals(locked.Version, reference.Version, StringComparison.Ordinal)
+            && !declaredIds.Contains(locked.Id, StringComparer.Ordinal)
+        );
+        foreach (var renamed in renamedReferences)
+        {
+            if (
+                FindLockedPack(lockFile, renamed.Id, renamed.Version)
+                is not { SourceIdentity: not null } lockedPack
+            )
+            {
+                continue;
+            }
+
+            var resolution = await PackCatalog.ResolveLockedAsync(
+                projectDirectory,
+                configuration,
+                lockedPack,
+                resourceLimits,
+                catalogBudget
+            );
+            if (
+                resolution.Value?.Manifest.Replaces?.Contains(reference.Id, StringComparer.Ordinal)
+                is true
+            )
+            {
+                resolutionCache.Add(key, resolution);
+                return resolution;
+            }
+        }
+
+        return null;
     }
 
     private async Task<ManifestOperationResult<DiscoveredPack>> ResolveDependencyPackAsync(
@@ -436,14 +556,14 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
         var resolution =
             lockedPack is not null
             && (lockedPack.SourceIdentity is not null || lockedPack.OciSource is not null)
-                ? await packCatalog.ResolveLockedAsync(
+                ? await PackCatalog.ResolveLockedAsync(
                     projectDirectory,
                     configuration,
                     lockedPack,
                     resourceLimits,
                     catalogBudget
                 )
-                : await packCatalog.ResolveAsync(
+                : await PackCatalog.ResolveAsync(
                     projectDirectory,
                     configuration,
                     packId,
@@ -451,6 +571,37 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                     resourceLimits,
                     catalogBudget
                 );
+        if (
+            resolution.Value?.Rename is { } rename
+            && FindLockedPack(lockFile, rename.NewId, requestedVersion)
+                is { SourceIdentity: not null } lockedTarget
+        )
+        {
+            if (lockedTarget.SourceIdentity != rename.SourceIdentity)
+            {
+                return ManifestOperationResult<DiscoveredPack>.Failure(
+                    $"Pack '{packId}' was renamed to '{rename.NewId}' in source '{rename.SourceName}', but '{lockedTarget.Id}@{lockedTarget.Version}' is installed from source '{lockedTarget.SourceName}'. A rename applies only within one source.",
+                    ManifestOperationErrorKind.InvalidPackRename
+                );
+            }
+
+            var lockedResolution = await PackCatalog.ResolveLockedAsync(
+                projectDirectory,
+                configuration,
+                lockedTarget,
+                resourceLimits,
+                catalogBudget
+            );
+            resolution = lockedResolution.Value is { } lockedPackResolution
+                ? ManifestOperationResult<DiscoveredPack>.Success(
+                    lockedPackResolution with
+                    {
+                        Rename = rename,
+                    }
+                )
+                : lockedResolution;
+        }
+
         resolutionCache.Add(key, resolution);
         return resolution;
     }

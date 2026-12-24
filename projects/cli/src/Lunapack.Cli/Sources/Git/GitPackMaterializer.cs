@@ -483,7 +483,7 @@ internal sealed class GitPackMaterializer(
             );
         }
 
-        if (!HaveEquivalentManifest(pack.Manifest, checkedOutManifest))
+        if (!HaveEquivalentManifest(pack.DeclaredManifest ?? pack.Manifest, checkedOutManifest))
         {
             return ManifestOperationResult<bool>.Failure(
                 $"Materialized pack '{pack.Manifest.Id}@{pack.Manifest.Version}' does not match the manifest resolved from Git commit '{gitSource.ResolvedCommit}'.",
@@ -536,7 +536,7 @@ internal sealed class GitPackMaterializer(
                 System.Security.Cryptography.SHA256.HashData(
                     System.Text.Encoding.UTF8.GetBytes(
                         JsonSerializer.Serialize(
-                            pack.Manifest,
+                            pack.DeclaredManifest ?? pack.Manifest,
                             LunapackJsonContext.Default.PackManifest
                         )
                     )

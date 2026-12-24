@@ -653,7 +653,8 @@ internal sealed class PackCatalog : IDisposable
         string packId,
         string? requestedVersion,
         ResourceLimits? resourceLimits = null,
-        CatalogManifestBudget? workBudget = null
+        CatalogManifestBudget? workBudget = null,
+        ConfiguredSourceIdentity? lockedSource = null
     ) =>
         ResolveFromConfiguredSourcesAsync(
             projectDirectory,
@@ -662,7 +663,8 @@ internal sealed class PackCatalog : IDisposable
             requestedVersion,
             ResolutionEligibility.DirectlyInstallable,
             resourceLimits ?? ResourceLimits.Default,
-            workBudget
+            workBudget,
+            lockedSource
         );
 
     private async Task<ManifestOperationResult<DiscoveredPack>> ResolveFromConfiguredSourcesAsync(
@@ -672,33 +674,33 @@ internal sealed class PackCatalog : IDisposable
         string? requestedVersion,
         ResolutionEligibility eligibility,
         ResourceLimits resourceLimits,
-        CatalogManifestBudget? workBudget
+        CatalogManifestBudget? workBudget,
+        ConfiguredSourceIdentity? lockedSource = null
     )
     {
-        var discovered = await DiscoverResolutionCandidatesAsync(
+        var resolved = await DiscoverRedirectedCandidatesAsync(
             projectDirectory,
             configuration,
             packId,
             requestedVersion,
+            eligibility,
             resourceLimits,
-            workBudget
+            workBudget,
+            lockedSource
         );
-        if (discovered.Value is not { } candidates)
+        if (resolved.Value is not { } redirected)
         {
             return ManifestOperationResult<DiscoveredPack>.Failure(
-                discovered.Error ?? "Unable to browse pack sources.",
-                discovered.ErrorKind
+                resolved.Error ?? "Unable to browse pack sources.",
+                resolved.ErrorKind
             );
         }
 
-        var selectionCandidates = eligibility switch
-        {
-            ResolutionEligibility.AllCatalogReleases => candidates.Packs,
-            ResolutionEligibility.DirectlyInstallable => CatalogPackFilter.DirectInstallable(
-                candidates.Packs
-            ),
-            _ => throw new ArgumentOutOfRangeException(nameof(eligibility)),
-        };
+        var candidates = redirected.Candidates;
+        var rename = redirected.Rename;
+        packId = rename?.NewId ?? packId;
+
+        var selectionCandidates = FilterEligible(candidates.Packs, eligibility);
         var selected = SelectFromCatalog(selectionCandidates, packId, requestedVersion);
         if (selected.Value is not { } selectedPack)
         {
@@ -709,20 +711,19 @@ internal sealed class PackCatalog : IDisposable
                 );
             }
 
-            if (
-                eligibility == ResolutionEligibility.DirectlyInstallable
-                && SelectFromCatalog(candidates.Packs, packId, requestedVersion).Value
-                    is { } existingPack
-                && !existingPack.Manifest.DirectInstallable
-            )
-            {
-                return ManifestOperationResult<DiscoveredPack>.Failure(
-                    $"Pack '{packId}' is not directly installable (directInstallable is false).",
+            var unavailable = DescribeUnavailablePack(
+                candidates.Packs,
+                packId,
+                requestedVersion,
+                eligibility,
+                isRenamed: rename is not null
+            );
+            return unavailable is null
+                ? ResolveFromCatalog(selectionCandidates, packId, requestedVersion)
+                : ManifestOperationResult<DiscoveredPack>.Failure(
+                    unavailable,
                     ManifestOperationErrorKind.PackNotFound
                 );
-            }
-
-            return ResolveFromCatalog(selectionCandidates, packId, requestedVersion);
         }
 
         if (candidates.Failures.Count > 0)
@@ -744,9 +745,235 @@ internal sealed class PackCatalog : IDisposable
                 selectedPack.OciSource
             )
             {
-                SourceSelection = GetSourceSelection(selectionCandidates, selectedPack),
+                Rename = rename,
+                SourceSelection = GetSourceSelection(
+                    FilterEligible(redirected.AllPacks, eligibility),
+                    selectedPack
+                ),
             }
         );
+    }
+
+    private static IReadOnlyList<CatalogPack> FilterEligible(
+        IReadOnlyList<CatalogPack> packs,
+        ResolutionEligibility eligibility
+    ) =>
+        eligibility switch
+        {
+            ResolutionEligibility.AllCatalogReleases => packs,
+            ResolutionEligibility.DirectlyInstallable => CatalogPackFilter.DirectInstallable(packs),
+            _ => throw new ArgumentOutOfRangeException(nameof(eligibility)),
+        };
+
+    /// <summary>
+    /// Keeps an installed pack on its locked source, so the same ID in another source cannot take it
+    /// over. Other sources stay available when the locked source does not offer the request.
+    /// </summary>
+    private static IReadOnlyList<CatalogPack> KeepLockedSource(
+        IReadOnlyList<CatalogPack> packs,
+        ConfiguredSourceIdentity? lockedSource,
+        string packId,
+        string? requestedVersion
+    )
+    {
+        if (lockedSource is null)
+        {
+            return packs;
+        }
+
+        var lockedSourcePacks = packs.Where(pack => pack.SourceIdentity == lockedSource).ToList();
+        var requested = NuGetVersion.TryParse(requestedVersion, out var version) ? version : null;
+        return lockedSourcePacks.Exists(pack =>
+            (
+                string.Equals(pack.Manifest.Id, packId, StringComparison.Ordinal)
+                || pack.EffectiveReplaces.Contains(packId, StringComparer.Ordinal)
+            )
+            && (
+                requested is null
+                || (
+                    pack.Manifest.DirectInstallable
+                    && VersionComparer.VersionRelease.Compare(pack.Version, requested) == 0
+                )
+            )
+        )
+            ? lockedSourcePacks
+            : packs;
+    }
+
+    private static string? DescribeUnavailablePack(
+        IReadOnlyList<CatalogPack> candidates,
+        string packId,
+        string? requestedVersion,
+        ResolutionEligibility eligibility,
+        bool isRenamed
+    )
+    {
+        if (
+            eligibility == ResolutionEligibility.DirectlyInstallable
+            && SelectFromCatalog(candidates, packId, requestedVersion).Value is { } existingPack
+            && !existingPack.Manifest.DirectInstallable
+        )
+        {
+            return $"Pack '{packId}' is not directly installable (directInstallable is false).";
+        }
+
+        return isRenamed || requestedVersion is null
+            ? null
+            : new PackRedirectIndex(candidates).DescribeUncoveredVersion(
+                packId,
+                requestedVersion,
+                source: null
+            );
+    }
+
+    private async Task<
+        ManifestOperationResult<RedirectedCandidates>
+    > DiscoverRedirectedCandidatesAsync(
+        string projectDirectory,
+        ProjectConfiguration configuration,
+        string packId,
+        string? requestedVersion,
+        ResolutionEligibility eligibility,
+        ResourceLimits resourceLimits,
+        CatalogManifestBudget? workBudget,
+        ConfiguredSourceIdentity? lockedSource = null
+    )
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { packId };
+        var currentId = packId;
+        PackRename? rename = null;
+        while (true)
+        {
+            var discovered = await DiscoverResolutionCandidatesAsync(
+                projectDirectory,
+                configuration,
+                currentId,
+                requestedVersion,
+                resourceLimits,
+                workBudget,
+                rename?.SourceIdentity
+            );
+            if (discovered.Value is not { } allCandidates)
+            {
+                return ManifestOperationResult<RedirectedCandidates>.Failure(
+                    discovered.Error ?? "Unable to browse pack sources.",
+                    discovered.ErrorKind
+                );
+            }
+
+            var candidates = allCandidates with
+            {
+                Packs = KeepLockedSource(
+                    allCandidates.Packs,
+                    lockedSource,
+                    currentId,
+                    requestedVersion
+                ),
+            };
+            var redirect = new PackRedirectIndex(candidates.Packs).FindForRequest(
+                currentId,
+                requestedVersion,
+                rename?.SourceIdentity,
+                eligibility == ResolutionEligibility.DirectlyInstallable
+            );
+            if (!redirect.IsSuccess)
+            {
+                return ManifestOperationResult<RedirectedCandidates>.Failure(redirect.Error!);
+            }
+
+            if (redirect.Value is not { } target)
+            {
+                return ManifestOperationResult<RedirectedCandidates>.Success(
+                    new RedirectedCandidates(candidates, allCandidates.Packs, rename)
+                );
+            }
+
+            currentId = target.Rename.NewId;
+            rename = rename is null ? target.Rename : rename with { NewId = currentId };
+            if (!visited.Add(currentId) || visited.Count > PackRedirectIndex.MaximumChainLength + 1)
+            {
+                return ManifestOperationResult<RedirectedCandidates>.Failure(
+                    $"Pack rename for '{packId}' contains a cycle or exceeds its {PackRedirectIndex.MaximumChainLength} step limit."
+                );
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds renamed releases among installed packs of one source. The source is checked at its
+    /// current state, not at the locked commit, because the rename happened after the installation.
+    /// </summary>
+    public async Task<
+        ManifestOperationResult<IReadOnlyList<PackRedirectTarget>>
+    > FindRedirectsAsync(
+        string projectDirectory,
+        ProjectConfiguration configuration,
+        ProjectConfiguration.Source source,
+        IReadOnlyList<PackRedirectRequest> requests,
+        ResourceLimits resourceLimits
+    )
+    {
+        var ignoreContextResult = await _sourceIgnoreService.LoadAsync(projectDirectory);
+        if (ignoreContextResult.Value is not { } ignoreContext)
+        {
+            return ManifestOperationResult<IReadOnlyList<PackRedirectTarget>>.Failure(
+                ignoreContextResult.Error ?? "Unable to load local source ignore settings."
+            );
+        }
+
+        var ignored = IsSourceIgnored(source, ignoreContext);
+        if (!ignored.IsSuccess || ignored.Value || source.Kind is ProjectSourceKind.Unknown)
+        {
+            return ManifestOperationResult<IReadOnlyList<PackRedirectTarget>>.Success([]);
+        }
+
+        var catalog = await _sourceProviders
+            .Get(source)
+            .BrowseRedirectsAsync(
+                projectDirectory,
+                source,
+                configuration.Sources.IndexOf(source),
+                requests,
+                resourceLimits
+            );
+        if (catalog.Value is not { } packs)
+        {
+            return ManifestOperationResult<IReadOnlyList<PackRedirectTarget>>.Failure(
+                catalog.Error ?? "Source returned no catalog.",
+                catalog.ErrorKind
+            );
+        }
+
+        var observed = new CatalogManifestBudget(resourceLimits).Observe(packs);
+        if (!observed.IsSuccess)
+        {
+            return ManifestOperationResult<IReadOnlyList<PackRedirectTarget>>.Failure(
+                observed.Error!,
+                observed.ErrorKind
+            );
+        }
+
+        var index = new PackRedirectIndex(packs);
+        var identity = ConfiguredSourceIdentity.Create(source);
+        var targets = new List<PackRedirectTarget>();
+        foreach (var request in requests)
+        {
+            var target = index.FindForInstalled(identity, request);
+            if (!target.IsSuccess)
+            {
+                return ManifestOperationResult<IReadOnlyList<PackRedirectTarget>>.Failure(
+                    target.Error!,
+                    ManifestOperationErrorKind.InvalidPackRename
+                );
+            }
+
+            if (target.Value is { } redirect)
+            {
+                targets.Add(redirect);
+            }
+        }
+
+        return ManifestOperationResult<IReadOnlyList<PackRedirectTarget>>.Success(targets);
     }
 
     public async Task<ManifestOperationResult<DiscoveredPack>> ResolveLockedOciAsync(
@@ -993,6 +1220,7 @@ internal sealed class PackCatalog : IDisposable
             lockedPack.Id,
             lockedPack.Version,
             effectiveResourceLimits,
+            followRedirects: false,
             cancellationToken
         );
         if (candidates.Value is not { } resolvedCandidates)
@@ -1109,7 +1337,8 @@ internal sealed class PackCatalog : IDisposable
         string packId,
         string? requestedVersion,
         ResourceLimits resourceLimits,
-        CatalogManifestBudget? workBudget = null
+        CatalogManifestBudget? workBudget = null,
+        ConfiguredSourceIdentity? onlySource = null
     )
     {
         var ignoreContextResult = await _sourceIgnoreService.LoadAsync(projectDirectory);
@@ -1126,6 +1355,17 @@ internal sealed class PackCatalog : IDisposable
         for (var sourceOrder = 0; sourceOrder < configuration.Sources.Count; sourceOrder++)
         {
             var source = configuration.Sources[sourceOrder];
+            if (
+                onlySource is not null
+                && (
+                    source.Kind is ProjectSourceKind.Unknown
+                    || ConfiguredSourceIdentity.Create(source) != onlySource
+                )
+            )
+            {
+                continue;
+            }
+
             var ignoreResult = IsSourceIgnored(source, ignoreContext);
             if (!ignoreResult.IsSuccess)
             {
@@ -1208,6 +1448,67 @@ internal sealed class PackCatalog : IDisposable
                     requestedVersion,
                     resourceLimits
                 );
+
+    /// <summary>
+    /// Resolves a request within one complete catalog and follows renames, without contacting sources.
+    /// </summary>
+    internal static ManifestOperationResult<DiscoveredPack> ResolveFollowingRenames(
+        IReadOnlyList<CatalogPack> catalog,
+        string packId,
+        string? requestedVersion
+    )
+    {
+        var index = new PackRedirectIndex(catalog);
+        var currentId = packId;
+        PackRename? rename = null;
+        for (var step = 0; step <= PackRedirectIndex.MaximumChainLength; step++)
+        {
+            var redirect = index.FindForRequest(
+                currentId,
+                requestedVersion,
+                rename?.SourceIdentity,
+                directlyInstallableOnly: false
+            );
+            if (!redirect.IsSuccess)
+            {
+                return ManifestOperationResult<DiscoveredPack>.Failure(redirect.Error!);
+            }
+
+            if (redirect.Value is not { } target)
+            {
+                var uncovered =
+                    rename is null && requestedVersion is not null
+                        ? index.DescribeUncoveredVersion(packId, requestedVersion, source: null)
+                        : null;
+                var resolved = ResolveFromCatalog(
+                    rename is null
+                        ? catalog
+                        : [.. catalog.Where(pack => pack.SourceIdentity == rename.SourceIdentity)],
+                    currentId,
+                    requestedVersion
+                );
+                return resolved.Value is { } pack
+                        ? ManifestOperationResult<DiscoveredPack>.Success(
+                            pack with
+                            {
+                                Rename = rename,
+                            }
+                        )
+                    : uncovered is null ? resolved
+                    : ManifestOperationResult<DiscoveredPack>.Failure(
+                        uncovered,
+                        ManifestOperationErrorKind.PackNotFound
+                    );
+            }
+
+            currentId = target.Rename.NewId;
+            rename = rename is null ? target.Rename : rename with { NewId = currentId };
+        }
+
+        return ManifestOperationResult<DiscoveredPack>.Failure(
+            $"Pack rename for '{packId}' contains a cycle or exceeds its {PackRedirectIndex.MaximumChainLength} step limit."
+        );
+    }
 
     internal static ManifestOperationResult<DiscoveredPack> ResolveFromCatalog(
         IReadOnlyList<CatalogPack> catalog,
@@ -1318,7 +1619,10 @@ internal sealed class PackCatalog : IDisposable
     {
         var normalizedId = pack.Manifest.Id.ToUpperInvariant();
         var normalizedDescription = pack.Manifest.Description?.ToUpperInvariant();
-        var normalizedTags = pack.Manifest.Tags.Select(tag => tag.ToUpperInvariant()).ToList();
+        var normalizedTags = pack
+            .Manifest.Tags.Concat(pack.EffectiveReplaces)
+            .Select(tag => tag.ToUpperInvariant())
+            .ToList();
         if (string.Equals(normalizedId, normalizedSearchTerm, StringComparison.Ordinal))
         {
             return 0;
@@ -1399,6 +1703,12 @@ internal sealed class PackCatalog : IDisposable
     }
 
     private sealed record CatalogSearchMatch(CatalogPack Pack, int? Relevance);
+
+    private sealed record RedirectedCandidates(
+        ResolutionCandidates Candidates,
+        IReadOnlyList<CatalogPack> AllPacks,
+        PackRename? Rename
+    );
 
     private sealed record ResolutionCandidates(
         IReadOnlyList<CatalogPack> Packs,

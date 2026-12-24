@@ -45,20 +45,9 @@ internal sealed class PackUpdateSelectionService(
             );
         }
 
-        var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
-        if (policy.Value is not { } policyEvaluation)
+        if (FindPolicyError(state, scriptMode) is { } policyError)
         {
-            return ManifestOperationResult<PackUpdateAvailability>.Failure(
-                policy.Error ?? "Unable to evaluate project policy."
-            );
-        }
-
-        var enforced = ProjectPolicyReporter.Enforce(console, policyEvaluation);
-        if (!enforced.IsSuccess)
-        {
-            return ManifestOperationResult<PackUpdateAvailability>.Failure(
-                enforced.Error ?? "Project policy blocked update planning."
-            );
+            return ManifestOperationResult<PackUpdateAvailability>.Failure(policyError);
         }
 
         if (offline)
@@ -68,6 +57,19 @@ internal sealed class PackUpdateSelectionService(
             );
         }
 
+        var migration = await new PackRenameMigrator(packCatalog, console).MigrateAsync(
+            projectDirectory,
+            state,
+            requireRegistryChecks: true
+        );
+        if (migration.Value is not { } migratedState)
+        {
+            return ManifestOperationResult<PackUpdateAvailability>.Failure(
+                migration.Error ?? "Unable to check for renamed packs."
+            );
+        }
+
+        state = migratedState;
         var catalog = await BrowseAvailableCatalogAsync(projectDirectory, state);
         if (catalog.Value is not { } catalogPacks)
         {
@@ -96,17 +98,73 @@ internal sealed class PackUpdateSelectionService(
             projectDirectory,
             state,
             catalogPacks,
-            versionUpdates,
+            AddRenameOnlyUpdates(state, catalogPacks, versionUpdates),
             allowHiddenCharacters
         );
         return updates.Value is { } availableUpdates
             ? ManifestOperationResult<PackUpdateAvailability>.Success(
-                new(availableUpdates, integrityViolations, [])
+                new(availableUpdates, integrityViolations, []) { Renames = state.Renames }
             )
             : ManifestOperationResult<PackUpdateAvailability>.Failure(
                 updates.Error ?? "Unable to inspect external source content."
             );
     }
+
+    private string? FindPolicyError(ProjectState state, ScriptExecutionMode? scriptMode)
+    {
+        var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
+        if (policy.Value is not { } policyEvaluation)
+        {
+            return policy.Error ?? "Unable to evaluate project policy.";
+        }
+
+        var enforced = ProjectPolicyReporter.Enforce(console, policyEvaluation);
+        return enforced.IsSuccess
+            ? null
+            : enforced.Error ?? "Project policy blocked update planning.";
+    }
+
+    private static List<AvailablePackUpdate> AddRenameOnlyUpdates(
+        ProjectState state,
+        IReadOnlyList<CatalogPack> catalog,
+        IReadOnlyList<AvailablePackUpdate> versionUpdates
+    )
+    {
+        var updates = versionUpdates
+            .Select(update => update with { RenamedFrom = FindRenamedFrom(state, update.Current) })
+            .ToList();
+        foreach (var root in state.Configuration.Packs)
+        {
+            var current = state.LockFile.Packs.Find(pack =>
+                string.Equals(pack.Id, root.Id, StringComparison.Ordinal)
+            );
+            if (
+                current is null
+                || FindRenamedFrom(state, current) is not { } renamedFrom
+                || updates.Exists(update => ReferenceEquals(update.RequestedRoot, root))
+                || LockedSourceUpdateSelector.SelectOrdinary(current, catalog) is not { } latest
+            )
+            {
+                continue;
+            }
+
+            updates.Add(
+                new AvailablePackUpdate(root, current, latest, "pack renamed", renamedFrom)
+            );
+        }
+
+        return updates;
+    }
+
+    private static string? FindRenamedFrom(
+        ProjectState state,
+        ProjectLockFile.ResolvedPack current
+    ) =>
+        state
+            .Renames.FirstOrDefault(rename =>
+                string.Equals(rename.NewId, current.Id, StringComparison.Ordinal)
+            )
+            ?.OldId;
 
     private static PackUpdateAvailability CreateOfflineAvailability(ProjectState state) =>
         new(
@@ -176,7 +234,7 @@ internal sealed class PackUpdateSelectionService(
     {
         var violations = new List<OciReleaseIntegrityViolation>();
         var manifestBudget = new CatalogManifestBudget(state.EffectiveResourceLimits);
-        foreach (var lockedPack in state.LockFile.Packs)
+        foreach (var lockedPack in (state.BeforeRenames ?? state).LockFile.Packs)
         {
             if (lockedPack.OciSource is null)
             {
@@ -199,7 +257,7 @@ internal sealed class PackUpdateSelectionService(
                 );
             }
 
-            var violation = CompareLockedOciRelease(lockedPack, observed.Value);
+            var violation = CompareLockedOciRelease(state, lockedPack, observed.Value);
             if (violation is not null)
             {
                 violations.Add(violation);
@@ -211,12 +269,25 @@ internal sealed class PackUpdateSelectionService(
         );
     }
 
+    /// <summary>
+    /// Compares a locked release, as it was before renames, with its current tag. A renamed release
+    /// may be deleted from the registry, but it must not change.
+    /// </summary>
     internal static OciReleaseIntegrityViolation? CompareLockedOciRelease(
+        ProjectState state,
         ProjectLockFile.ResolvedPack lockedPack,
         CatalogPack? observedPack
     )
     {
         if (lockedPack.OciSource is not { } lockedProvenance)
+        {
+            return null;
+        }
+
+        var isRenamed = state.Renames.Any(rename =>
+            string.Equals(rename.OldId, lockedPack.Id, StringComparison.Ordinal)
+        );
+        if (observedPack is null && isRenamed)
         {
             return null;
         }
@@ -329,6 +400,7 @@ internal sealed class PackUpdateSelectionService(
             pack => pack.Id,
             StringComparer.Ordinal
         );
+        var redirects = new PackRedirectIndex(catalog);
         var updates = new List<AvailablePackUpdate>();
         var requestedRoots = state.Configuration.Packs.OrderBy(
             pack => pack.Id,
@@ -347,6 +419,20 @@ internal sealed class PackUpdateSelectionService(
             {
                 return ManifestOperationResult<IReadOnlyList<AvailablePackUpdate>>.Failure(
                     $"Lock file version '{currentPack.Version}' for '{currentPack.Id}' is invalid."
+                );
+            }
+
+            if (
+                redirects.DescribeUncoveredInstall(
+                    currentPack.SourceIdentity,
+                    currentPack.Id,
+                    currentPack.Version
+                ) is
+                { } uncovered
+            )
+            {
+                return ManifestOperationResult<IReadOnlyList<AvailablePackUpdate>>.Failure(
+                    uncovered
                 );
             }
 

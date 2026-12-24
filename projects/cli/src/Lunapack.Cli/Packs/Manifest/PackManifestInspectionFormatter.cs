@@ -70,6 +70,11 @@ internal static class PackManifestInspectionFormatter
         table.AddRow("ID", Markup.Escape(manifest.Id));
         table.AddRow("Name", Markup.Escape(manifest.Name ?? "-"));
         table.AddRow("Version", Markup.Escape(manifest.Version));
+        if (manifest.Replaces is { Count: > 0 } replaces)
+        {
+            table.AddRow("Replaces", Markup.Escape(string.Join(", ", replaces)));
+        }
+
         table.AddRow("Draft", manifest.Draft ? "yes" : "no");
         table.AddRow("Direct installable", manifest.DirectInstallable ? "yes" : "no");
         table.AddRow("Description", Markup.Escape(manifest.Description ?? "-"));

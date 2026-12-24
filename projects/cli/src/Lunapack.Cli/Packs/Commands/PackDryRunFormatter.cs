@@ -26,6 +26,7 @@ internal static class PackDryRunFormatter
         {
             lines.Add(FormatSourceSelection(dryRun.SourceSelection));
         }
+        AddSection(lines, "Renamed packs", FormatRenames(dryRun.UpdatePlan.Renames));
         AddSection(
             lines,
             "External sources",
@@ -46,7 +47,7 @@ internal static class PackDryRunFormatter
         {
             "[bold]Update plan[/]",
         };
-        if (outcomes.Count == 0)
+        if (outcomes.Count == 0 && updatePlan.Renames.Count == 0)
         {
             lines.Add("[grey]-[/] No updates are available.");
         }
@@ -62,6 +63,7 @@ internal static class PackDryRunFormatter
             }
         }
 
+        AddSection(lines, "Renamed packs", FormatRenames(updatePlan.Renames));
         AddSection(lines, "External sources", FormatExternalSources(updatePlan.ExternalSources));
         AddSection(lines, "File changes", FormatFileChanges(updatePlan));
         AddSection(lines, "Lifecycle", FormatLifecycle(updatePlan.Lifecycle));
@@ -77,6 +79,11 @@ internal static class PackDryRunFormatter
         }
         return lines;
     }
+
+    private static IEnumerable<string> FormatRenames(IReadOnlyList<PackRename> renames) =>
+        renames.Select(rename =>
+            $"[yellow]~[/] {Markup.Escape(rename.OldId)}@{Markup.Escape(rename.Version)} -> {Markup.Escape(rename.NewId)}@{Markup.Escape(rename.Version)}  [grey]updates lunapack.yml and lunapack-lock.yml[/]"
+        );
 
     public static IEnumerable<string> FormatFileChanges(PackUpdatePlan updatePlan) =>
         updatePlan

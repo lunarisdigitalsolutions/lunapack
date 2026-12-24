@@ -69,6 +69,10 @@ Each `packs` item records one exact pack release.
 
 A pack reference contains required `id` and exact `version` fields.
 
+When an installed pack was renamed, the next `luna install` or `luna update`
+replaces its `id`, source provenance, `packPath`, and references from other packs.
+Managed-file ownership and digests stay with the pack.
+
 ## Source identity and provenance
 
 A local source identity contains `type: local` and its source `path`. A Git
