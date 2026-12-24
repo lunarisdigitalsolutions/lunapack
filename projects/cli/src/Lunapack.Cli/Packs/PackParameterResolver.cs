@@ -15,9 +15,12 @@ internal static class PackParameterResolver
         ProjectConfiguration configuration,
         PackInstallationRequest installationRequest,
         bool includeOptional,
+        bool interactive,
         PackParameterPromptCallback promptParameters
     )
     {
+        // Without a terminal nothing can be asked, so only required parameters matter.
+        var unpromptable = new List<string>();
         var values = installationRequest
             .GetParameterValues()
             .ToDictionary(
@@ -28,7 +31,13 @@ internal static class PackParameterResolver
         while (true)
         {
             var request = installationRequest with { ParameterValues = values };
-            var next = FindNextPromptable(graph, configuration, request, includeOptional);
+            var next = FindNextPromptable(
+                graph,
+                configuration,
+                request,
+                interactive && includeOptional,
+                unpromptable
+            );
             if (next.Value is not { } prompts)
             {
                 return ManifestOperationResult<
@@ -38,12 +47,30 @@ internal static class PackParameterResolver
 
             if (prompts.Count == 0)
             {
-                return ManifestOperationResult<
-                    IReadOnlyDictionary<string, IReadOnlyList<string>>
-                >.Success(values);
+                return unpromptable.Count == 0
+                    ? ManifestOperationResult<
+                        IReadOnlyDictionary<string, IReadOnlyList<string>>
+                    >.Success(values)
+                    : ManifestOperationResult<
+                        IReadOnlyDictionary<string, IReadOnlyList<string>>
+                    >.Failure(CreateUnpromptableError(unpromptable));
             }
 
             var prompt = prompts[0];
+            if (!interactive)
+            {
+                if (GetDefaultValues(prompt.Definition) is { } defaultValues)
+                {
+                    values[prompt.Id] = defaultValues;
+                }
+                else
+                {
+                    unpromptable.Add(prompt.Id);
+                }
+
+                continue;
+            }
+
             var prompted = promptParameters(prompts);
             if (!prompted.TryGetValue(prompt.Id, out var promptedValue))
             {
@@ -54,6 +81,29 @@ internal static class PackParameterResolver
 
             values[prompt.Id] = promptedValue;
         }
+    }
+
+    private static string CreateUnpromptableError(List<string> names) =>
+        $"Cannot prompt for required {(names.Count == 1 ? "parameter" : "parameters")} "
+        + $"{string.Join(", ", names.Select(name => $"'{name}'"))} because the terminal is not interactive. "
+        + $"Pass {string.Join(" ", names.Select(name => $"--parameter {name}=<value>"))}.";
+
+    private static IReadOnlyList<string>? GetDefaultValues(PackParameterDefinition definition)
+    {
+        if (definition.Multiple)
+        {
+            return
+                definition.Default is { } defaults && TryGetStringValues(defaults, out var values)
+                ? values
+                : null;
+        }
+
+        return definition.Default switch
+        {
+            bool value when definition.Type == PackParameterType.Bool => [value ? "true" : "false"],
+            string value when definition.Type != PackParameterType.Bool => [value],
+            _ => null,
+        };
     }
 
     public static ManifestOperationResult<ResolvedPackParameters> Resolve(
@@ -187,7 +237,8 @@ internal static class PackParameterResolver
         ResolvedPackGraph graph,
         ProjectConfiguration configuration,
         PackInstallationRequest installationRequest,
-        bool includeOptional
+        bool includeOptional,
+        List<string> excludedParameters
     )
     {
         var declarations = CollectDeclarations(graph);
@@ -252,6 +303,7 @@ internal static class PackParameterResolver
                 configuration,
                 installationRequest,
                 includeOptional,
+                excludedParameters,
                 visited,
                 selectedGraph.ActiveReferences
             );
@@ -273,6 +325,7 @@ internal static class PackParameterResolver
         ProjectConfiguration configuration,
         PackInstallationRequest installationRequest,
         bool includeOptional,
+        List<string> excludedParameters,
         ISet<string> visited,
         IReadOnlySet<PackManifest.PackReference>? activeReferences
     )
@@ -284,6 +337,11 @@ internal static class PackParameterResolver
 
         foreach (var name in pack.Manifest.Parameters.Keys)
         {
+            if (excludedParameters.Contains(name, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
             var prompt = CreatePrompt(
                 name,
                 declarations,
@@ -315,6 +373,7 @@ internal static class PackParameterResolver
                     configuration,
                     installationRequest,
                     includeOptional,
+                    excludedParameters,
                     visited,
                     activeReferences
                 );

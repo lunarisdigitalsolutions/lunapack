@@ -1023,6 +1023,13 @@ uses that default. A required multi-select enum SHALL require an explicit,
 variable, composite-binding, default, or prompted value source; an array source
 MAY be empty.
 
+When the terminal is not interactive, LunaPack SHALL NOT prompt for parameters.
+A required parameter with a declared default SHALL then resolve to that
+default. A required parameter without a default and without a
+higher-precedence value SHALL return a non-success result that names each such
+parameter and the `--parameter` option, before changing project files or
+state.
+
 `luna install` and `luna update` SHALL accept `--prompt-parameters`. When set,
 LunaPack SHALL prompt for every consumer-configurable graph parameter not
 already supplied explicitly, including optional parameters, and SHALL offer
@@ -1076,6 +1083,19 @@ remain eligible for prompting.
 - **WHEN** a required parameter declares a valid default and the consumer
   submits an empty prompt response
 - **THEN** LunaPack resolves the declared default for that installation
+
+#### Scenario: Use a required parameter default without a terminal
+
+- **WHEN** a required parameter declares a valid default, no higher-precedence
+  value exists, and the terminal is not interactive
+- **THEN** LunaPack resolves the declared default without prompting
+
+#### Scenario: Reject an unresolved required parameter without a terminal
+
+- **WHEN** a required parameter has no default and no higher-precedence value,
+  and the terminal is not interactive
+- **THEN** LunaPack returns a non-success result that names the parameter and
+  the `--parameter` option without changing project files or state
 
 #### Scenario: Prompt a conditionally required parameter
 

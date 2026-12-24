@@ -862,6 +862,7 @@ internal sealed class PackLifecycleService(
                     PackReference = PackRenameMigrator.Translate(requestedPack, resolvedGraph),
                 },
                 includeOptional,
+                _console.IsInteractive,
                 promptParameters
             )
             : ManifestOperationResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Failure(
@@ -1082,6 +1083,7 @@ internal sealed class PackLifecycleService(
                 nextConfiguration,
                 updateRequest,
                 includeOptional: true,
+                _console.IsInteractive,
                 promptParameters
             )
             : ManifestOperationResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Failure(

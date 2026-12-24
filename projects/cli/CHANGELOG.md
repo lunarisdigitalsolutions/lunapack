@@ -11,6 +11,11 @@ Update this section before creating a release tag.
 
 - On Linux and macOS, `luna` installed with npm now starts Luna. Before, every
   command printed nothing and exited with code 0.
+- `luna install` and `luna update` no longer crash when a pack parameter needs a
+  prompt and the terminal is not interactive, for example in CI. A required
+  parameter with a default now uses the default. A required parameter without
+  a default fails with an error that names the parameter and the `--parameter`
+  option to pass.
 
 ## Version 1.12.0 - 2026-12-24
 
