@@ -27,6 +27,11 @@ Update this section before creating a release tag.
   not managed by LunaPack". Luna reports the target as skipped and does not
   record it in `lunapack-lock.yml`, so later updates and `luna uninstall` leave
   the file unchanged.
+- `luna publish` now publishes a pack that declares `replaces` to an OCI source
+  that never contained the earlier ID, for example a new registry. Before, the
+  command failed with "is not published in source". Luna adds no redirect for
+  that ID and reports it. The command still fails when the source contains the
+  earlier ID but not the same version.
 
 ## Version 1.12.0 - 2026-12-24
 
