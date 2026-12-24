@@ -200,6 +200,9 @@ Redirects need a Luna CLI release that supports `replaces`. An older CLI does
 not find the old ID in a local or Git source once its folder is removed, so
 release the CLI before renaming maintained packs.
 
+See [Rename a pack](../how-to/rename-a-pack.md) for validation failures and for
+publishing a rename to an OCI registry.
+
 ## Review broad pack scope
 
 Broad profiles and foundations can be useful when they represent a named,

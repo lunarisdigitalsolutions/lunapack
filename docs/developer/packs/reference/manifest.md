@@ -86,13 +86,13 @@ versions may ignore it and install the pack directly.
 Use `replaces` when a pack gets a new ID:
 
 ```yml
-id: gitignore-baseline
+id: repository-gitignore
 version: 1.0.0
 replaces:
-  - gitignore-general
+  - gitignore-baseline
 ```
 
-This release redirects `gitignore-general@1.0.0` to `gitignore-baseline@1.0.0`.
+This release redirects `gitignore-baseline@1.0.0` to `repository-gitignore@1.0.0`.
 Other versions of the earlier ID are not affected, and later versions of the new
 pack do not repeat the list. An entry cannot be the pack's own ID. Redirects
 apply only within one configured source. A `draft` release does not redirect
