@@ -37,7 +37,7 @@ one of the build scripts to verify it.
 `global.json` pins one .NET SDK version and sets `rollForward` to `disable`.
 Developers and CI build with exactly that SDK. The dotnet host rejects any
 other installed version, including a newer patch of the same feature band.
-[ADR-0119](../architecture/adr/0119-pin-the-exact-dotnet-sdk-for-locked-restores.md)
+[ADR-0120](../architecture/adr/0120-pin-the-exact-dotnet-sdk-for-locked-restores.md)
 records the reasons.
 
 The pin exists because the SDK decides part of the restore graph. For Native

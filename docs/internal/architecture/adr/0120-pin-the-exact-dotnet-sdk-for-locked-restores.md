@@ -4,7 +4,7 @@ date: 2026-12-24
 decision-makers: LunaPack maintainers
 ---
 
-# ADR-0119: Pin the Exact .NET SDK for Locked Restores
+# ADR-0120: Pin the Exact .NET SDK for Locked Restores
 
 ## Context and Problem Statement
 
