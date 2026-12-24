@@ -32,6 +32,41 @@ after untimed setup such as `luna init` and `luna sources add`. For `audit`,
 **Warm** samples repeat the command in the same profile. `install` gets an
 emptied workspace before each warm sample, so only the caches are warm.
 
+### How the external Git source is reached
+
+The `git-external` packs name their source as
+`ssh://benchmark.invalid/git-external-<tier>`. The harness sets
+`GIT_SSH_COMMAND` to a script it writes into the workspace. Instead of opening
+a connection, the script runs `git upload-pack` on the matching fixture
+repository. No SSH client, key, server or network is involved.
+
+The reason is how the regression in
+[issue #142](https://github.com/lunarisdigitalsolutions/lunapack/issues/142)
+worked: `git ls-tree` asked Git for one missing object at a time, and Git
+fetched each one on its own. Luna allows such a fetch only over HTTPS or SSH.
+Over a plain local path Luna 1.11.0 fails with `transport 'file' not allowed`
+instead of fetching per file, so a fixture reached that way cannot show the
+regression. Over the stand-in it does; see [Evidence](#evidence).
+
+The `git-catalog` scenario still uses a local path, because Luna reads a Git
+catalog without such fetches.
+
+### Order of the samples
+
+Counters need one sample. Timings need several. The harness therefore works in
+this order:
+
+1. The cold sample of every operation, smallest tier first. Within a tier the
+   Git and OCI operations come before the local ones.
+2. Warm samples 1 to 3 of every operation below the largest tier, one sample
+   per operation in turn.
+3. Warm samples 1 to 3 of the largest tier.
+4. The remaining warm samples of all operations.
+
+When a time budget ends, the run stops wherever it is in that order. A timing
+is judged from three samples on, and the largest tier costs more than all other
+operations together, which is why it comes after the smaller tiers.
+
 ## Run the benchmarks
 
 Build the native CLI first, then measure the published executable:
@@ -47,19 +82,23 @@ node projects/cli/benchmarks/compare-results.mjs `
 ```
 
 The harness needs PowerShell 7.4 or later and Git. The comparison needs Node.js.
-A full run took between 9 and 18 minutes on a 16-core Windows workstation and
-about one minute in a Linux container on the same machine. Most of the
-difference is the cost of starting Git processes on Windows.
+A full run took 80 seconds in a Linux container. On a 16-core Windows
+workstation the same run did not fit into 480 seconds; earlier full runs there
+took between 9 and 18 minutes. Most of the difference is the cost of starting
+Git processes on Windows. Do not run the executable from a network or
+bind-mounted file system: the same Linux run took 532 seconds with `luna` on a
+Windows bind mount.
 
-| Parameter            | Default          | Purpose                                                    |
-| -------------------- | ---------------- | ---------------------------------------------------------- |
-| `-Tiers`             | `10, 100, 1000`  | Numbers of targets to generate fixtures for                |
-| `-Samples`           | `5`              | Warm samples per operation                                 |
-| `-ColdSamples`       | `1`              | Cold samples per operation; each one starts from new state |
-| `-OciTags`           | `25`             | Tags published for the OCI pack                            |
-| `-Scenarios`         | All six          | Scenarios to run                                           |
-| `-TimeBudgetSeconds` | `0` (no limit)   | Operations not started by then are recorded as `skipped`   |
-| `-Workspace`         | A temporary path | Working directory; it is kept when you name one            |
+| Parameter                | Default          | Purpose                                                                   |
+| ------------------------ | ---------------- | ------------------------------------------------------------------------- |
+| `-Tiers`                 | `10, 100, 1000`  | Numbers of targets to generate fixtures for                               |
+| `-Samples`               | `5`              | Warm samples per operation                                                |
+| `-ColdSamples`           | `1`              | Cold samples per operation; each one starts from new state                |
+| `-OciTags`               | `25`             | Tags published for the OCI pack                                           |
+| `-Scenarios`             | All six          | Scenarios to run                                                          |
+| `-TimeBudgetSeconds`     | `0` (no limit)   | After this time no command starts and a running one is stopped            |
+| `-CommandTimeoutSeconds` | `600`            | A command that runs longer is stopped and recorded as `timed-out`         |
+| `-Workspace`             | A temporary path | Working directory; it is kept when you name one, and must not contain `'` |
 
 For a quick look at one area, narrow the run:
 
@@ -81,21 +120,40 @@ directory or a Zot log you recorded yourself.
 The harness writes one JSON document that follows
 `projects/cli/benchmarks/results.schema.json` (`schemaVersion` 1):
 
+- `finished`: `false` while the harness runs. The file is rewritten during the
+  run, so a harness that is stopped from outside leaves the measurements it
+  had, and operations it had not reached read as `skipped`.
 - `environment`: Luna, Git, Zot and PowerShell versions, runtime identifier,
   operating system, processor count, commit, and the runner image in CI.
-- `configuration`: tiers, sample counts, tag count, scenarios and time budget.
-- `fixtures`: one digest per fixture component and the commit id of each
-  generated repository.
+- `configuration`: tiers, sample counts, tag count, scenarios, time budget and
+  command timeout.
+- `fixtures`: one digest per fixture component and tier, and the commit id of
+  each generated repository.
 - `metrics`: for each metric whether it is available, how it was measured, and
   for peak memory its scope.
-- `measurements`: one entry per operation with a `cold` and a `warm` group.
-  Each group holds `wallSeconds` and `peakMemoryBytes` with `n`, `min`,
-  `median`, `max`, `mean`, `mad`, `cv` and the raw `values`, plus `counters`.
-- `failures`: measured commands that exited with an error.
+- `measurements`: one entry per operation with a `status`, a `cold` and a
+  `warm` group. Each group holds `wallSeconds` and `peakMemoryBytes` with `n`,
+  `min`, `median`, `max`, `mean`, `mad`, `cv` and the raw `values`, plus
+  `counters`.
+- `failures`: one entry per failed operation with the `state` it failed in
+  (`setup`, `cold`, `warm` or `harness`), the exit code, whether the command
+  timed out, the end of its output, and the counters of the failed command.
 
-A failed or skipped operation is recorded with its status and does not change
-the exit code. The harness only exits with an error when it cannot do its own
-work, for example when a fixture cannot be created.
+| Status      | Meaning                                                                                   |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `completed` | Every requested sample was taken.                                                         |
+| `partial`   | The cold sample was taken; the time budget ended before all warm samples were.            |
+| `failed`    | A setup or measured command exited with an error. Samples taken before that are kept.     |
+| `timed-out` | A command ran into the command timeout and was stopped together with its child processes. |
+| `skipped`   | The time budget ended before the cold sample.                                             |
+
+A command that the time budget stops is not a failure: its sample is dropped
+and the operation stays `partial` or `skipped`. Only the command timeout makes
+an operation `timed-out`, so keep it well below the time budget.
+
+No status changes the exit code. The harness only exits with an error when it
+cannot do its own work, for example when a fixture cannot be created, and it
+still writes the result first.
 
 ### Metrics and their scope
 
@@ -104,7 +162,7 @@ work, for example when a fixture cannot be created.
 | Wall time     | Stopwatch around the process                                               | Includes process start. On Linux and macOS the process starts through `/usr/bin/time`.                       |
 | Peak memory   | Windows: `GetProcessMemoryInfo`. Linux and macOS: `/usr/bin/time`          | Windows: the `luna` process only. Linux and macOS: the largest single process among `luna` and its children. |
 | Git processes | `GIT_TRACE2_EVENT` pointed at a directory; Git writes one file per process | Every Git process, split into those Luna started and those Git started, by command.                          |
-| OCI requests  | Access log of the local Zot registry                                       | Every HTTP request, by method, route and status.                                                             |
+| OCI requests  | Access log of the local Zot registry, for the `oci-tags` operations        | Every HTTP request, by method, route and status.                                                             |
 
 Peak memory values from different operating systems are not comparable. When
 `/usr/bin/time` is missing, the result marks peak memory as unavailable and
@@ -124,31 +182,60 @@ Counter names are stable:
 All samples of a group should report the same counters. When they do not, the
 group has `stable: false` and lists every sampled value under `unstable`.
 
+Zot writes a request to its log after answering it. The harness sends a marker
+request before and after each OCI command and waits until the markers appear
+in the log, so that the lines in between belong to that command.
+
 ## Read the comparison
 
 `compare-results.mjs` prints Markdown, or appends it to the file named by
 `--summary`, and writes its findings as JSON with `--report`. It exits with an
 error only for a result file it cannot read or that does not match the schema.
+Text from the result file, such as command output or the versions of an
+earlier run, is escaped before it goes into the summary.
+
+The summary starts with **Findings**: a short list of what needs a reader, or
+the statement that there is nothing. The sections behind it are:
+
+**New failures.** Operations that failed or timed out and are not listed in
+`projects/cli/benchmarks/expected-failures.json`. Each row shows the outcome,
+the line of output that names the error, and the Git and registry counters of
+the failed command, with those above the baseline called out. A command that
+fails _because_ it does too much work is therefore visible as such: Luna 1.11.0
+at a tier it cannot finish shows up here with hundreds of fetches against a
+baseline of 2.
+
+**Expected failures.** Operations the list names, with the recorded reason.
+An entry whose operation passes is reported so that it gets removed.
 
 **Counter scaling across tiers.** For each operation the comparison lines up
 every counter across the measured tiers. A counter that grows with the number
 of targets means the command does work per target. This is how the regression
-in [issue #142](https://github.com/lunarisdigitalsolutions/lunapack/issues/142)
-shows up, and it reads no clock, so a slow or noisy runner cannot hide it.
-The section [Evidence](#evidence) shows the released 1.11.0 against 1.12.0.
+in issue #142 shows up, and it reads no clock, so a slow or noisy runner cannot
+hide it. The counters of a failed command are included and its tier is marked
+with `*`; they are a lower bound, because the command stopped early.
 
 **Counters against the committed baseline.**
 `projects/cli/benchmarks/baseline-counters.json` holds the expected counters
 that Luna determines itself (`git.direct.*`, `git.processes.direct`, `oci.*`),
 plus `git.command.fetch` and `git.provider.requests`. They are compared exactly.
 Other Git child processes are left out because their number belongs to Git,
-not to Luna; the scaling report still covers them.
+not to Luna; the scaling report still covers them. The section counts baseline
+operations that failed, that the time budget skipped, and that are not part of
+the run's configuration as three separate numbers. Fixture digests are compared
+for the components both sides have, so a run with other tiers does not report a
+difference.
 
 **Timings and memory against an earlier run.** Pass an earlier result with
 `--previous`. Medians are compared only for the same runtime identifier and
 only for groups with at least three samples. A change is named when it exceeds
-both three median absolute deviations and ten percent. With one cold sample per
-operation, cold timings are shown but never judged.
+both three median absolute deviations and ten percent.
+
+Cold timings are shown but never judged, because there is one cold sample per
+operation. A second cold sample would need a new profile, new caches and the
+whole setup again for every operation, which is most of the cost of a run. The
+cold path is covered by its counters instead: they are exact with one sample.
+Use `-ColdSamples 3` locally when a cold timing itself is the question.
 
 ## Variance and sample counts
 
@@ -168,21 +255,73 @@ the sanity check:
 - on pull requests for `linux-x64` only;
 - on pushes to `main` for every built runtime identifier.
 
-It uses the default tiers and sample counts with a time budget of 480 seconds
-and a step timeout of 15 minutes. The step has `continue-on-error`, so a slow,
-failed or cancelled benchmark leaves the job result alone.
+It uses the default tiers and sample counts with a time budget of 480 seconds,
+a command timeout of 120 seconds and a step timeout of 12 minutes. The step
+has `continue-on-error`, so a slow or failed benchmark leaves the job result
+alone.
 
-Operations run from the smallest tier to the largest. When the budget is used
-up, the remaining ones are recorded as `skipped`. Expect that on Windows
-runners, where a full run did not fit into 480 seconds locally; the 1,000
-tier is then partly missing from that result.
+`continue-on-error` does not cover the timeout of the job. The job timeout is
+therefore 60 minutes: the 45 minutes that build and sanity had before, plus
+the benchmark step. The harness stops itself at the time budget, four minutes
+before the step would be cut off, and those four minutes are for the report,
+the upload and the cleanup. A test checks both margins. Should the step be cut
+off anyway, the report and upload steps inside the action may not run. The
+result the harness had written is then lost with the runner, and the job
+continues.
+
+### What a run costs
+
+| Run                            | Expected time of the benchmark step                              |
+| ------------------------------ | ---------------------------------------------------------------- |
+| Pull request, `linux-x64`      | About 2 minutes expected: 80 seconds in a local Linux container  |
+| Push to `main`, Linux          | The same                                                         |
+| Push to `main`, Windows, macOS | Up to the time budget of 8 minutes plus about a minute around it |
+| Any run, worst case            | 12 minutes, the step timeout                                     |
+
+The preview release waits for the slowest build job, so a push to `main` can
+publish up to 12 minutes later than it would without benchmarks. The benchmark
+step downloads the pinned Zot binary a second time: the sanity check removes
+its own copy when it ends, and sharing it would mean changing the sanity
+check.
+
+The Linux figure comes from a local container with 16 processors. No run on a
+hosted runner has been measured yet; the first runs on `main` will show the
+real numbers in their summaries (`… s in total`).
+
+### What a slow runner still measures
+
+A Windows workstation run with the CI settings ended at 480 seconds with:
+
+- the cold sample and all counters of all 47 operations, taken after 289
+  seconds, of which 109 went into fixtures, registry start and publishing;
+- 4 of 5 warm samples for the 36 operations below the largest tier;
+- 3 warm samples for 7 operations of the largest tier and 4 for one;
+- no skipped operation, and the three expected failures.
+
+An earlier attempt on the same machine needed 354 seconds for the cold samples
+alone. A slower runner therefore loses warm samples first, down to none, and
+its timings are then shown but not judged. Only when the cold samples do not
+fit either are operations skipped, starting with the `local-catalog` operations
+of the largest tier, which have no provider counters. The summary states how
+many operations were skipped and how many have fewer warm samples, apart from
+failures.
+
+### What triggers a run
+
+- A pull request runs the benchmarks when it changes the CLI, the harness, the
+  benchmark action or the registry scripts (`.github/workflows/cli-pr.yml`).
+- A push to `main` runs them only when it changes `projects/cli/**`
+  (`.github/workflows/cli.yml`). A change to
+  `scripts/Measure-CliPerformance.ps1` or the action alone does not refresh the
+  timing baseline on `main`; the next CLI change does.
+- A tag push builds the release without benchmarks.
 
 Each run uploads `cli-benchmark-<rid>` with the result and the comparison, and
-appends the table to the job summary. A complete run on `main` is also stored in
-the Actions cache under `cli-benchmark-<rid>-`. Later runs restore the newest
-entry as their timing baseline; pull requests can read it because caches of the
-default branch are visible to them. Without an entry the summary says that there
-is no baseline.
+appends the summary to the job summary. A run on `main` whose harness exited
+without error is also stored in the Actions cache under `cli-benchmark-<rid>-`.
+Later runs restore the newest entry as their timing baseline; pull requests can
+read it because caches of the default branch are visible to them. Without an
+entry the summary says that there is no baseline.
 
 ## Refresh the counter baseline
 
@@ -196,26 +335,50 @@ node projects/cli/benchmarks/compare-results.mjs `
   --write-baseline projects/cli/benchmarks/baseline-counters.json
 ```
 
-Use a full run with the default tiers and tag count, and explain the new numbers
+Use a run with the default tiers and tag count and without a time budget, so
+that every operation has cold and warm counters, and explain the new numbers
 in the pull request. The fixture digests in the baseline are checked by
 `projects/cli/distribution/tests/cli-benchmarks.test.mjs`.
 
+An operation that fails has no baseline entry. When a failure is a known CLI
+defect, add it to `projects/cli/benchmarks/expected-failures.json` with the
+reason, the tracking issue, and in `match` a piece of the error message. The
+entry then covers that error only: the same operation failing with another
+message or running into the command timeout is still a new failure. Remove the
+entry when the summary reports that the operation passes. The three current
+entries have `"issue": null` until the defect has a tracking issue. Anything
+else that fails stays a new failure in every report until it is fixed.
+
 ## Limits
 
-- Git fixtures are local repositories reached over the `file` transport. Counts
-  match what Luna would do against a remote; times do not include a network.
+- The Git catalog is a local repository reached over the `file` transport, and
+  the external Git sources are reached over the stand-in for SSH described
+  above. Times do not include a network. Counts are those of local Git: the
+  stand-in speaks Git protocol version 0, because Git asks only an OpenSSH
+  client to forward the protocol version, and a hosted remote over HTTPS adds
+  helper processes. Absolute counts therefore differ from a real remote. What
+  carries over is whether a count grows with the number of files.
+- The stand-in works because Luna passes `GIT_SSH_COMMAND` on to Git for the
+  commands measured here. `luna doctor` replaces it and removes the Git trace
+  variables, so it cannot be measured this way.
 - `--version` cannot be measured truly cold, because the operating system has
   the executable cached after the first start. The first sample is taken in a
   new profile and is close to the warm samples.
-- The `git-external` tier with 1,000 files fails on the current CLI with
-  `External source snapshot enumeration exceeds its 67108864 byte limit`. The
-  tree listing of that many files is longer than 65,536 characters, where the
-  Git runner stops reading. The result records the failure and the baseline has
-  no entry for that tier. This is a CLI defect, not a benchmark setting.
+- The `git-external` operations of the 1,000 tier fail on the current CLI
+  (1.10.0 to 1.12.0) with `External source snapshot enumeration exceeds its
+67108864 byte limit (at least 65536 bytes read)`. An external Git source
+  fails this way as soon as the `git ls-tree -r -z` listing of its source path
+  is longer than 65,536 characters; for this fixture that is at about 771
+  files (760 pass, 800 fail). The listing is read through a Git runner path
+  that keeps only the first 64 KiB. This is a CLI defect, not a benchmark
+  setting. The three operations are listed in `expected-failures.json`.
 - `discover --versions` accepts at most 10, so discovery lists 10 of the 25 OCI
   tags. The registry still serves all 25.
 - macOS support follows the `/usr/bin/time -l` output format and was not run
   locally. Windows and Linux were.
+- A command stopped by a timeout leaves its Git child processes to be stopped
+  with it; their trace files can be incomplete, so the counters of a timed-out
+  command are a lower bound.
 - Metrics that need instrumentation inside the CLI, such as time per phase, are
   out of reach for this harness. Issue #183 tracks them.
 
@@ -230,47 +393,85 @@ runs, not published as a LunaPack contract.
 The numbers below were measured on 2026-12-24 and are kept as the basis for
 the report-only decision.
 
-### Per-file fetches in Luna 1.11.0
+### Per-file fetches in Luna 1.11.0 against the local fixtures
 
-A pack with an external Git source was planned with `luna install --dry-run`
-against two paths of the public LunaPack repository over HTTPS, once with the
-released Luna 1.11.0 and once with a build of commit `37d7271`, which contains
-the fix for #142. Git processes were counted with `GIT_TRACE2_EVENT` and the
-harness parser (`-ParseTrace2Directory`). Each cell is a single run on Windows
-x64 with Git 2.56.1.
+The harness ran the `git-external` scenario against the released Luna 1.11.0
+and 1.12.0 for `linux-x64` in an Ubuntu 24.04 container with Git 2.43.0. The
+rows are the cold sample of `install`; `install --dry-run` reports the same
+counters.
 
-| Luna    | Files | Git fetches | Git processes | Started by Luna | Seconds |
-| ------- | ----: | ----------: | ------------: | --------------: | ------: |
-| 1.11.0  |    13 |          15 |            88 |              25 |    18.8 |
-| 1.11.0  |    33 |          35 |           168 |              25 |    32.6 |
-| 37d7271 |    13 |           3 |            44 |              30 |     7.5 |
-| 37d7271 |    33 |           3 |            44 |              30 |     6.8 |
+| Luna   | Files | Git fetches | Git processes | Started by Luna | Seconds | Outcome               |
+| ------ | ----: | ----------: | ------------: | --------------: | ------: | --------------------- |
+| 1.11.0 |    10 |          11 |            62 |              17 |    0.28 | Completed             |
+| 1.11.0 |   100 |         101 |           422 |              17 |    2.31 | Completed             |
+| 1.11.0 | 1,000 |       1,001 |         4,016 |              11 |         | Failed, counters kept |
+| 1.12.0 |    10 |           2 |            28 |              20 |    0.14 | Completed             |
+| 1.12.0 |   100 |           2 |            28 |              20 |    0.19 | Completed             |
+| 1.12.0 | 1,000 |           1 |            16 |              11 |         | Expected failure      |
 
-Luna 1.11.0 needs one fetch per file plus two; the fixed build needs three
-whatever the number of files. The count of processes Luna starts itself is
-constant in both versions, because the extra fetches are started by
-`git ls-tree`. That is why the scaling report and the baseline include
-`git.command.fetch` at any depth.
+Luna 1.11.0 needs one fetch per file plus one; 1.12.0 needs two whatever the
+number of files. The count of processes Luna starts itself is constant in both
+versions, because the extra fetches are started by `git ls-tree`. That is why
+the scaling report and the baseline include `git.command.fetch` at any depth.
 
-This comparison needed a remote. Luna 1.11.0 rejects the lazy fetch over the
-`file` transport, so it fails on the local `git-external` fixture instead of
-fetching per file. The scaling detector itself is covered by tests with
-synthetic results in which the fetch count grows and the wall times do not.
+For 1.11.0 the comparison reports, without reading a timing:
 
-### Counters and timings across repeated runs
+- under Findings, that requests or processes grow with the number of targets
+  in `git-external/install-dry-run` and `git-external/install`;
+- in the scaling table, `git.command.fetch` with the values 11, 101, 1001 for
+  the tiers 10, 100, 1000\*, where \* marks the failed tier;
+- 48 counters that differ from the baseline, among them `git.command.fetch`
+  2 against 11 and 2 against 101;
+- under New failures, `git-external/t1000/audit`, whose install ran into the
+  command timeout of 120 seconds.
 
-The full default configuration was run twice on Windows x64 against the same
-build, and once in an Ubuntu 24.04 container with Git 2.43.0 against the
-released Luna 1.12.0 for `linux-x64`.
+The same binary on Windows x64 with Git 2.56.1 reported the same counters for
+the tiers 10 and 100 (11 and 101 fetches, 62 and 422 processes), with cold
+installs of 7.8 and 49.5 seconds.
 
-| Comparison                          | Counters                                  | Timings                                                       |
-| ----------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
-| Windows run 1 against Windows run 2 | Identical in all 88 groups; none unstable | 23 of 88 warm medians moved by more than 3 MAD and 10 percent |
-| Windows against Linux               | All 44 baseline counter sets identical    | Not comparable                                                |
-| Fixtures, Windows against Linux     | Same digests and Git commit ids           | Not applicable                                                |
+A second run of 1.11.0 with a command timeout of one second shows a regression
+that makes a command fail. Both `git-external/t100` installs were stopped and
+appear under New failures with 47 and 45 fetches against a baseline of 2.
 
-The two Windows runs took 1,053 and 687 seconds; an earlier run on the same
-machine took 518 seconds. The Linux run took 56 seconds. The median warm
-coefficient of variation was 8.0 and 5.4 percent in the Windows runs, with
-single operations at 84 and 60 percent. Two runs of one binary therefore
-disagree on a quarter of the timings while agreeing on every counter.
+Before the fixtures used the stand-in for SSH, the same difference had been
+measured by hand against two paths of the public LunaPack repository over
+HTTPS, outside the harness: 15 and 35 fetches for 13 and 33 files with 1.11.0,
+and 3 for both with a build that contains the fix.
+
+### What is covered by constructed data only
+
+The tests in `projects/cli/distribution/tests/cli-benchmarks.test.mjs` use
+constructed results for what no released binary shows: a fetch count that
+grows while the wall times do not, a failed tier whose counters stop early,
+the separation of new, expected and budget-related outcomes, and escaping.
+
+### Counters across platforms and timings across repeated runs
+
+| Comparison                                   | Counters                                  | Timings                                                       |
+| -------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
+| Windows x64 against the Linux baseline       | All 44 baseline counter sets identical    | Not comparable                                                |
+| Fixtures, Windows against Linux              | Same digests and Git commit ids           | Not applicable                                                |
+| Windows run 1 against Windows run 2, earlier | Identical in all 88 groups; none unstable | 23 of 88 warm medians moved by more than 3 MAD and 10 percent |
+
+The first two rows are from the current harness: the committed baseline comes
+from the Linux run of the released Luna 1.12.0, and the Windows run with the CI
+settings matched it in every counter. The last row was measured with the first
+version of the harness, which reached the external sources over the `file`
+transport. Those two Windows runs took 1,053 and 687 seconds, and the median
+warm coefficient of variation was 8.0 and 5.4 percent, with single operations
+at 84 and 60 percent. Two runs of one binary therefore disagreed on a quarter
+of the timings while agreeing on every counter.
+
+### Hung commands and a stopped harness
+
+- A stand-in for `luna` that answers `--version` and hangs on every other
+  command: with a command timeout of 3 seconds, the harness stopped each
+  command, recorded four operations as `timed-out`, wrote a finished result and
+  exited with zero after 22 seconds. No child process was left behind.
+- The harness process killed from outside after 45 seconds: the result file
+  held 14 operations with their cold samples and 9 as `skipped`, with
+  `finished: false`, and the comparison reported on it.
+- A registry marker request that failed during a Windows run stopped that run
+  at 379 seconds. The result was still written, with every cold sample and the
+  harness error. The marker now opens a new connection each time and is
+  retried, and such an error fails one operation instead of the run.

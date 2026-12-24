@@ -58,30 +58,72 @@ It counts Git processes through `GIT_TRACE2_EVENT` and registry requests from
 the Zot log. Both work without any change to the CLI. A metric that cannot be
 captured from outside is marked unavailable in the result.
 
-`projects/cli/benchmarks/compare-results.mjs` reports three things:
+The external Git sources are reached through `ssh://` URLs and a stand-in for
+the SSH client that runs `git upload-pack` on the fixture repository. Luna lets
+Git fetch missing objects on its own only over HTTPS or SSH, and the regression
+in #142 consisted of exactly such fetches. Over the `file` transport Luna 1.11.0
+fails instead of fetching per file, so only a fixture reached this way can
+reproduce it.
 
-1. Counters that change between fixture tiers. This is the detector for
-   per-target work and uses no timing.
-2. Counters that differ from `projects/cli/benchmarks/baseline-counters.json`.
-3. Median timings and memory that moved against the latest `main` result for
+Counters need one sample and timings several. The harness takes the cold sample
+of every operation before any warm sample, so a time budget costs warm samples
+instead of counters. Every command is bounded by a command timeout and by the
+remaining budget, and the result file is rewritten during the run. A command
+that fails keeps its counters in the result.
+
+`projects/cli/benchmarks/compare-results.mjs` reports four things:
+
+1. Operations that fail or time out and are not listed in
+   `projects/cli/benchmarks/expected-failures.json`, with the counters of the
+   failed command. Per-target work that makes a command fail is named here
+   instead of disappearing as a missing row.
+2. Counters that change between fixture tiers, including those of failed
+   commands. This is the detector for per-target work and uses no timing.
+3. Counters that differ from `projects/cli/benchmarks/baseline-counters.json`.
+4. Median timings and memory that moved against the latest `main` result for
    the same runtime identifier by more than three median absolute deviations
    and ten percent.
 
 CLI verification runs the harness after the sanity check, on `linux-x64` for
 pull requests and on every built runtime identifier for pushes to `main`. The
-step uses `continue-on-error`, a time budget and a step timeout. It uploads the
-JSON result and comparison and appends a table to the job summary. The latest
-complete `main` result per runtime identifier is kept in the Actions cache as
-the timing baseline.
+step uses `continue-on-error`, a time budget of 480 seconds, a command timeout
+of 120 seconds and a step timeout of 12 minutes. It uploads the JSON result and
+comparison and appends a summary to the job summary. The latest `main` result
+per runtime identifier is kept in the Actions cache as the timing baseline.
+
+`continue-on-error` does not protect a job from its own timeout, and a
+cancelled build job blocks the preview release. The job timeout therefore rises
+from 45 to 60 minutes, which leaves build and sanity the 45 minutes they had,
+and the harness ends at its time budget four minutes before the step timeout.
 
 **Everything is report-only.** No measured value, comparison finding or harness
 failure changes a job result.
 
+### Sanity gates that stay in force
+
 This decision supersedes [ADR-0114](0114-gate-cli-sanity-operation-timings.md).
-Its provider-isolated sanity phases, its four timing budgets and their defaults,
-and its rule that an overrun fails the sanity step remain in force unchanged.
-Only its rejection of a separate benchmark with statistical baselines is
-replaced.
+It replaces only that ADR's rejection of a separate benchmark with statistical
+baselines. The sanity gates continue unchanged and are restated here, because a
+superseded ADR is no longer the place to look them up:
+
+- `scripts/Test-CliSanity.ps1` runs two isolated providers: a Git workspace
+  with only its Git source, and an OCI workspace with only an OCI source on an
+  ephemeral HTTPS registry from the pinned Zot binary.
+- Each provider runs `discover`, `search`, `validate`, `inspect`, `install`,
+  `audit`, `outdated`, `update`, `uninstall` and a final `audit`, and times
+  every command. `luna --version` stays untimed.
+- Each command is checked against one of four budgets. The defaults are 15
+  seconds for a Git cache hit, 90 seconds for a Git miss or network operation,
+  30 seconds for an OCI cache hit and 120 seconds for an OCI miss or network
+  operation. The sanity action exposes them as
+  `git-cached-operation-budget-seconds`,
+  `git-network-operation-budget-seconds`,
+  `oci-cached-operation-budget-seconds` and
+  `oci-network-operation-budget-seconds`; the legacy common overrides remain,
+  and `0` disables one gate.
+- A command over its budget fails the sanity step, after the complete report
+  has been written. A failed sanity step fails the build job and blocks the
+  release.
 
 ### Promoting a metric to a gate
 
@@ -110,8 +152,16 @@ The criteria are:
   to judge them.
 - Good, because the CLI ships without benchmark hooks.
 - Bad, because a reported regression can be ignored until gates exist.
-- Bad, because `linux-x64` verification gets longer by about one benchmark run,
-  and on `main` every runtime identifier does. The preview release waits for it.
+- Bad, because verification gets longer. On pull requests the `linux-x64` job
+  grows by an estimated two minutes; a full run took 80 seconds in a local Linux
+  container and has not been measured on a hosted runner. On pushes to `main` every build job grows by up
+  to its time budget of 8 minutes plus about a minute around it, and by 12
+  minutes in the worst case. The preview release waits for the slowest job.
+- Bad, because a runner too slow for the time budget reports few or no warm
+  samples for the largest tier. Its counters are complete; its timings are
+  shown but not judged.
+- Bad, because the benchmark step downloads the pinned Zot binary a second
+  time. The sanity check removes its copy when it ends.
 - Bad, because counters depend on the pinned Zot version and, for Git child
   processes, on the Git version of the runner.
 - Bad, because the harness cannot see inside the CLI. Phase timings need the
@@ -123,20 +173,42 @@ The criteria are:
 It covers the statistics, the trace2 and registry log parsers against recorded
 samples, the result schema, fixture determinism against the committed digests,
 the scaling detector with constant and growing counters under misleading
-timings, the baseline and timing comparisons, and the workflow wiring: the
-runtime identifier condition, `continue-on-error`, and that the comparison
-exits with zero for a regression.
+timings and with counters of failed commands, the separation of new failures,
+expected failures and operations cut short by the time budget, the baseline and
+timing comparisons, escaping of result text, a hung command that is stopped
+while a result is still written, and the workflow wiring: the runtime
+identifier condition, `continue-on-error`, the margins between time budget,
+step timeout and job timeout, and that the comparison exits with zero for a
+regression.
 
-Measurements from 2026-12-24 support the choice of counters over timings.
-Planning an install from an external Git source over HTTPS, Luna 1.11.0 ran 15
-Git fetches for 13 files and 35 for 33 files; a build with the fix for #142 ran
-3 in both cases. Two full runs of the harness against one binary on the same
-Windows machine reported identical counters in all 88 sample groups, while 23
-of 88 warm medians differed by more than three median absolute deviations and
-ten percent. A Linux run reported the same baseline counters and fixture
-digests as Windows. The
-[benchmark guide](../../development/performance-benchmarks.md#evidence) has the
-tables.
+Measurements from 2026-12-24 support the choice of counters over timings. What
+was shown with released binaries and what with constructed data:
+
+- **Released binaries, through the harness.** Against the local
+  `git-external` fixtures on Linux, Luna 1.11.0 ran 11, 101 and 1,001 Git
+  fetches for 10, 100 and 1,000 files; Luna 1.12.0 ran 2 for 10 and for 100
+  files. The 1,000-file run of 1.11.0 failed, and its 1,001 fetches come from
+  the counters of the failed command. The comparison named the growth under
+  its findings and in the scaling table. On Windows, 1.11.0 reported the same
+  11 and 101 fetches.
+- **Released binaries, by hand.** Before the fixtures could reproduce the
+  regression, the same difference was measured against the public repository
+  over HTTPS outside the harness: 15 and 35 fetches for 13 and 33 files with
+  1.11.0, and 3 for both with the fix.
+- **Constructed results, in tests.** That the scaling report ignores wall
+  times, that a failed tier contributes its counters, and that new failures
+  stay apart from expected ones and from operations a time budget cut short.
+- **Current build, through the harness.** A Windows run with the CI settings
+  and a Linux run reported the same baseline counters and fixture digests. In
+  480 seconds the Windows run took the cold sample of all 47 operations and 3
+  to 4 of 5 warm samples.
+- **Earlier harness version.** Two full Windows runs against one binary
+  reported identical counters in all 88 sample groups, while 23 of 88 warm
+  medians differed by more than three median absolute deviations and ten
+  percent.
+
+The [benchmark guide](../../development/performance-benchmarks.md#evidence) has
+the tables.
 
 ## Pros and Cons of the Options
 
