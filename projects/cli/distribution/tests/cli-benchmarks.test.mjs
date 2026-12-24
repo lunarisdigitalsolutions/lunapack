@@ -1,0 +1,683 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import test from 'node:test'
+import {
+  analyzeScaling,
+  compareCounters,
+  compareTimings,
+  createCounterBaseline,
+  isBaselineCounter,
+  renderSummary,
+  summarize,
+  validateResults
+} from '../../benchmarks/compare-results.mjs'
+import { validate } from '../../benchmarks/schema-validator.mjs'
+
+const harness = resolve('scripts/Measure-CliPerformance.ps1')
+const comparator = resolve('projects/cli/benchmarks/compare-results.mjs')
+const baselinePath = 'projects/cli/benchmarks/baseline-counters.json'
+const testData = resolve('projects/cli/benchmarks/testdata')
+// A hung process must fail the case instead of blocking the run.
+const processTimeout = 180_000
+
+function runHarness(...argumentsList) {
+  const result = spawnSync(
+    'pwsh',
+    ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', harness].concat(
+      argumentsList
+    ),
+    { encoding: 'utf8', timeout: processTimeout }
+  )
+  assert.equal(result.error, undefined, `pwsh failed: ${result.error}`)
+  return result
+}
+
+function runComparator(...argumentsList) {
+  const result = spawnSync(process.execPath, [comparator, ...argumentsList], {
+    encoding: 'utf8',
+    timeout: processTimeout
+  })
+  assert.equal(result.error, undefined, `node failed: ${result.error}`)
+  return result
+}
+
+function withTemporaryDirectory(action) {
+  const directory = mkdtempSync(join(tmpdir(), 'luna-benchmark-test-'))
+  try {
+    return action(directory)
+  } finally {
+    rmSync(directory, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 200
+    })
+  }
+}
+
+function sampleGroup(values, counters, peakMemory = 30_000_000) {
+  return {
+    wallSeconds: summarize(values),
+    peakMemoryBytes: summarize(values.map(() => peakMemory)),
+    counters: { stable: true, values: counters, unstable: {} }
+  }
+}
+
+function measurement({
+  scenario = 'git-external',
+  operation = 'install',
+  tier = 10,
+  provider = 'git',
+  cold = [3],
+  warm = [2.9, 3.0, 3.1, 2.95, 3.05],
+  counters = { 'git.command.fetch': 2, 'git.processes.total': 28 }
+} = {}) {
+  return {
+    id:
+      tier === null
+        ? `${scenario}/${operation}`
+        : `${scenario}/t${tier}/${operation}`,
+    scenario,
+    provider,
+    operation,
+    tier,
+    arguments: [operation],
+    status: 'completed',
+    harnessSeconds: 20,
+    cold: sampleGroup(cold, counters),
+    warm: sampleGroup(warm, counters)
+  }
+}
+
+function createResults(measurements, overrides = {}) {
+  const digest = `sha256:${'a'.repeat(64)}`
+  return {
+    schemaVersion: 1,
+    kind: 'lunapack-cli-benchmark',
+    generatedAt: '2026-12-24T12:00:00Z',
+    environment: {
+      lunaVersion: '1.12.0',
+      gitVersion: '2.56.1',
+      zotVersion: 'v2.1.23',
+      powershellVersion: '7.6.0',
+      runtimeIdentifier: 'linux-x64',
+      osDescription: 'Ubuntu 24.04',
+      osArchitecture: 'X64',
+      processorCount: 4,
+      commit: 'c'.repeat(40),
+      ref: 'refs/heads/main',
+      eventName: 'push',
+      runId: '1',
+      runner: {
+        ci: true,
+        os: 'Linux',
+        architecture: 'X64',
+        environment: 'github-hosted',
+        image: 'ubuntu24',
+        imageVersion: '20261201.1'
+      }
+    },
+    configuration: {
+      tiers: [10, 100, 1000],
+      warmSamples: 5,
+      coldSamples: 1,
+      ociTags: 25,
+      scenarios: ['git-external'],
+      timeBudgetSeconds: 0
+    },
+    fixtures: {
+      digest,
+      components: { 'git-external-10': digest },
+      gitCommits: { 'git-external-10': 'b'.repeat(40) }
+    },
+    metrics: {
+      wallTime: {
+        available: true,
+        unit: 'seconds',
+        method: 'Stopwatch',
+        reason: null
+      },
+      peakMemory: {
+        available: true,
+        unit: 'bytes',
+        scope: 'largest-process-in-tree',
+        method: '/usr/bin/time -v',
+        reason: null
+      },
+      gitProcesses: {
+        available: true,
+        method: 'GIT_TRACE2_EVENT',
+        reason: null
+      },
+      ociRequests: { available: false, method: null, reason: 'not selected' }
+    },
+    totalSeconds: 120,
+    measurements,
+    failures: [],
+    ...overrides
+  }
+}
+
+// The number of Git fetches for each tier before and after the fix for #142.
+// Wall times are deliberately misleading: the batched run is slower at the
+// smallest tier and the per-file run looks flat.
+function externalInstall({ perFile }) {
+  return [10, 100, 1000].map((tier, index) =>
+    measurement({
+      tier,
+      cold: [perFile ? 3 : [9, 3, 4][index]],
+      warm: perFile
+        ? [3.0, 3.4, 2.6, 3.1, 2.9]
+        : [
+            [9, 2, 8, 3, 7],
+            [3, 3.2, 2.8, 3.1, 2.9],
+            [4, 1, 6, 2, 5]
+          ][index],
+      counters: {
+        'git.command.fetch': perFile ? tier + 1 : 2,
+        'git.command.ls-tree': 3,
+        'git.processes.total': perFile ? 2 * tier + 28 : 28
+      }
+    })
+  )
+}
+
+test('benchmark harness self-test covers statistics, parsers and fixtures', () => {
+  const result = runHarness('-SelfTest')
+
+  assert.equal(result.status, 0, result.stderr + result.stdout)
+  assert.match(result.stdout, /CLI benchmark self-test passed\./)
+})
+
+test('trace2 parser counts recorded Git processes by depth and command', () => {
+  const result = runHarness('-ParseTrace2Directory', join(testData, 'trace2'))
+
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout), {
+    'git.command.checkout': 1,
+    'git.command.fetch': 1,
+    'git.command.index-pack': 1,
+    'git.command.ls-remote': 1,
+    'git.command.ls-tree': 1,
+    'git.command.pack-objects': 1,
+    'git.command.upload-pack': 2,
+    'git.direct.checkout': 1,
+    'git.direct.fetch': 1,
+    'git.direct.ls-remote': 1,
+    'git.direct.ls-tree': 1,
+    'git.processes.direct': 4,
+    'git.processes.total': 8,
+    'git.provider.requests': 2
+  })
+})
+
+test('registry log parser counts recorded requests by method, route and status', () => {
+  const result = runHarness(
+    '-ParseRegistryLog',
+    join(testData, 'zot-registry.jsonl')
+  )
+
+  assert.equal(result.status, 0, result.stderr)
+  // The marker request the harness sends itself and non-request lines are left out.
+  assert.deepEqual(JSON.parse(result.stdout), {
+    'oci.GET.blobs': 2,
+    'oci.GET.catalog': 1,
+    'oci.GET.manifests': 3,
+    'oci.GET.tags': 1,
+    'oci.POST.uploads': 1,
+    'oci.PUT.manifests': 1,
+    'oci.PUT.uploads': 1,
+    'oci.requests.total': 10,
+    'oci.status.200': 7,
+    'oci.status.201': 2,
+    'oci.status.202': 1
+  })
+})
+
+test('fixtures are identical between runs and match the committed baseline', () => {
+  withTemporaryDirectory((directory) => {
+    const identities = ['first', 'second'].map((name) => {
+      const result = runHarness(
+        '-FixtureOnly',
+        '-Workspace',
+        join(directory, name),
+        '-Tiers',
+        '10',
+        '-OciTags',
+        '25'
+      )
+      assert.equal(result.status, 0, result.stderr + result.stdout)
+      return JSON.parse(result.stdout)
+    })
+    const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'))
+
+    assert.deepEqual(identities[0], identities[1])
+    assert.match(identities[0].digest, /^sha256:[0-9a-f]{64}$/)
+    // Fixed author, dates and line endings make the commit id depend on content
+    // only, so it is the same on every operating system.
+    assert.equal(
+      identities[0].gitCommits['git-external-10'],
+      '1b0ed625d143c96159329bd4ffdd5eaf766f0c96'
+    )
+    for (const name of [
+      'composite',
+      'local-catalog-10',
+      'git-external-10',
+      'external-catalog-10',
+      'oci-tags'
+    ]) {
+      assert.equal(
+        identities[0].components[name],
+        baseline.fixtures[name],
+        name
+      )
+    }
+  })
+})
+
+test('statistics agree with the values the harness self-test asserts', () => {
+  const statistics = summarize([4, 1, 3, 2, 100])
+
+  assert.equal(statistics.n, 5)
+  assert.equal(statistics.min, 1)
+  assert.equal(statistics.max, 100)
+  assert.equal(statistics.mean, 22)
+  assert.equal(statistics.median, 3)
+  assert.equal(statistics.mad, 1)
+  assert.equal(Number(statistics.cv.toFixed(6)), 1.982621)
+  assert.equal(summarize([1, 2, 3, 10]).median, 2.5)
+  assert.equal(summarize([1, 2, 3, 10]).mad, 1)
+  assert.equal(summarize([7]).cv, null)
+  assert.equal(summarize([7]).mad, 0)
+  assert.equal(summarize([]), null)
+})
+
+test('result schema accepts harness output and rejects malformed results', () => {
+  const results = createResults(externalInstall({ perFile: false }))
+  assert.deepEqual(validateResults(results), [])
+
+  assert.match(
+    validateResults({ ...results, schemaVersion: 2 }).join('\n'),
+    /\$\.schemaVersion: must be 1/
+  )
+  assert.match(
+    validateResults({ ...results, unexpected: true }).join('\n'),
+    /has unexpected "unexpected"/
+  )
+  const { environment, ...withoutEnvironment } = results
+  assert.match(
+    validateResults(withoutEnvironment).join('\n'),
+    /is missing "environment"/
+  )
+  const negative = structuredClone(results)
+  negative.measurements[0].warm.counters.values['git.command.fetch'] = -1
+  assert.match(validateResults(negative).join('\n'), /must be at least 0/)
+  const fractional = structuredClone(results)
+  fractional.measurements[0].warm.counters.values['git.command.fetch'] = 1.5
+  assert.match(validateResults(fractional).join('\n'), /must be integer/)
+  const failed = structuredClone(results)
+  failed.measurements[0].status = 'failed'
+  failed.measurements[0].cold = null
+  failed.measurements[0].warm = null
+  failed.failures = [{ measurement: failed.measurements[0].id, message: 'x' }]
+  assert.deepEqual(validateResults(failed), [])
+  assert.ok(environment)
+})
+
+test('schema validator rejects unresolved references', () => {
+  assert.throws(
+    () => validate({}, { $ref: '#/$defs/missing' }),
+    /Unresolved schema reference/
+  )
+})
+
+test('scaling report stays quiet when counters are constant despite timing noise', () => {
+  const scaling = analyzeScaling(
+    createResults(externalInstall({ perFile: false }))
+  )
+
+  assert.equal(scaling.groups, 1)
+  assert.equal(scaling.checked, 6)
+  assert.deepEqual(scaling.findings, [])
+})
+
+test('scaling report finds per-file fetches without reading any timing', () => {
+  const results = createResults(externalInstall({ perFile: true }))
+  const scaling = analyzeScaling(results)
+
+  const fetches = scaling.findings.filter(
+    (finding) => finding.counter === 'git.command.fetch'
+  )
+  assert.equal(fetches.length, 2)
+  for (const finding of fetches) {
+    assert.deepEqual(finding.tiers, [10, 100, 1000])
+    assert.deepEqual(finding.values, [11, 101, 1001])
+    assert.equal(finding.trend, 'grows')
+    assert.equal(finding.perTarget, 1)
+  }
+  assert.ok(
+    scaling.findings.every(
+      (finding) => finding.counter !== 'git.command.ls-tree'
+    )
+  )
+
+  // Replacing every wall time leaves the findings unchanged.
+  const retimed = structuredClone(results)
+  for (const item of retimed.measurements) {
+    item.cold.wallSeconds = summarize([0.001])
+    item.warm.wallSeconds = summarize([0.001, 0.001, 0.001])
+  }
+  assert.deepEqual(analyzeScaling(retimed), scaling)
+})
+
+test('scaling report ignores failed, untiered and single-tier operations', () => {
+  const measurements = externalInstall({ perFile: true })
+  measurements[1].status = 'failed'
+  measurements[2].status = 'failed'
+  measurements.push(
+    measurement({ scenario: 'startup', operation: 'version', tier: null })
+  )
+
+  assert.deepEqual(analyzeScaling(createResults(measurements)), {
+    groups: 0,
+    checked: 0,
+    findings: []
+  })
+})
+
+test('counter baseline holds only counters that do not depend on the Git build', () => {
+  assert.ok(isBaselineCounter('git.direct.ls-tree'))
+  assert.ok(isBaselineCounter('git.command.fetch'))
+  assert.ok(isBaselineCounter('git.provider.requests'))
+  assert.ok(isBaselineCounter('oci.GET.manifests'))
+  assert.ok(!isBaselineCounter('git.command.index-pack'))
+  assert.ok(!isBaselineCounter('git.processes.total'))
+
+  const baseline = createCounterBaseline(
+    createResults(externalInstall({ perFile: false }))
+  )
+  assert.deepEqual(baseline.counters['git-external/t10/install'], {
+    cold: { 'git.command.fetch': 2 },
+    warm: { 'git.command.fetch': 2 }
+  })
+})
+
+test('counter comparison reports an injected regression exactly', () => {
+  const baseline = createCounterBaseline(
+    createResults(externalInstall({ perFile: false }))
+  )
+  const unchanged = compareCounters(
+    createResults(externalInstall({ perFile: false })),
+    baseline
+  )
+  assert.equal(unchanged.compared, 3)
+  assert.deepEqual(unchanged.differences, [])
+  assert.deepEqual(unchanged.fixtures, { compared: 1, differing: [] })
+
+  const regressed = compareCounters(
+    createResults(externalInstall({ perFile: true })),
+    baseline
+  )
+  assert.deepEqual(
+    regressed.differences.map(
+      (difference) =>
+        `${difference.measurement} ${difference.state} ${difference.counter} ${difference.baseline}->${difference.current}`
+    ),
+    [
+      'git-external/t10/install cold git.command.fetch 2->11',
+      'git-external/t10/install warm git.command.fetch 2->11',
+      'git-external/t100/install cold git.command.fetch 2->101',
+      'git-external/t100/install warm git.command.fetch 2->101',
+      'git-external/t1000/install cold git.command.fetch 2->1001',
+      'git-external/t1000/install warm git.command.fetch 2->1001'
+    ]
+  )
+})
+
+test('counter comparison separates reduced runs, new operations and unstable counters', () => {
+  const baseline = createCounterBaseline(
+    createResults(externalInstall({ perFile: false }))
+  )
+  const measurements = externalInstall({ perFile: false }).slice(0, 1)
+  measurements[0].warm.counters.unstable = { 'git.command.fetch': [2, 3] }
+  measurements.push(
+    measurement({ scenario: 'startup', operation: 'version', tier: null })
+  )
+  const results = createResults(measurements)
+  results.fixtures.components['git-external-10'] = `sha256:${'d'.repeat(64)}`
+
+  const comparison = compareCounters(results, baseline)
+
+  assert.equal(comparison.compared, 1)
+  assert.deepEqual(comparison.notMeasured, [
+    'git-external/t100/install',
+    'git-external/t1000/install'
+  ])
+  assert.deepEqual(comparison.unbaselined, ['startup/version'])
+  assert.deepEqual(comparison.unstable, [
+    {
+      measurement: 'git-external/t10/install',
+      state: 'warm',
+      counters: ['git.command.fetch']
+    }
+  ])
+  assert.deepEqual(comparison.fixtures.differing, ['git-external-10'])
+  assert.throws(
+    () => compareCounters(results, { schemaVersion: 2 }),
+    /not a version 1 baseline/
+  )
+})
+
+test('timing comparison names a change only beyond the noise limits', () => {
+  const previous = createResults([
+    measurement({ warm: [1.0, 1.02, 0.98, 1.01, 0.99] })
+  ])
+  const classify = (warm, metric = 'wallSeconds') =>
+    compareTimings(createResults([measurement({ warm })]), previous).rows.find(
+      (row) => row.state === 'warm' && row.metric === metric
+    ).classification
+
+  assert.equal(classify([1.05, 1.06, 1.04, 1.05, 1.05]), 'within-noise')
+  assert.equal(classify([1.5, 1.52, 1.48, 1.51, 1.49]), 'higher')
+  assert.equal(classify([0.5, 0.52, 0.48, 0.51, 0.49]), 'lower')
+  // More than ten percent, but inside three deviations of a noisy run.
+  assert.equal(classify([1.2, 0.6, 1.8, 1.25, 0.7]), 'within-noise')
+  assert.equal(classify([1.5, 1.5]), 'too-few-samples')
+  assert.equal(classify([1, 1, 1], 'peakMemoryBytes'), 'within-noise')
+
+  const cold = compareTimings(previous, previous).rows.find(
+    (row) => row.state === 'cold' && row.metric === 'wallSeconds'
+  )
+  assert.equal(cold.classification, 'too-few-samples')
+})
+
+test('timing comparison refuses a different runtime identifier', () => {
+  const current = createResults([measurement()])
+  const previous = createResults([measurement()])
+  previous.environment.runtimeIdentifier = 'win-x64'
+  previous.environment.gitVersion = '2.50.0'
+
+  const comparison = compareTimings(current, previous)
+
+  assert.equal(comparison.comparable, false)
+  assert.deepEqual(comparison.rows, [])
+  assert.match(comparison.notes.join('\n'), /Runtime identifiers differ/)
+  assert.match(comparison.notes.join('\n'), /Git differs/)
+})
+
+test('summary publishes sample counts, variance and unavailable metrics', () => {
+  const results = createResults(externalInstall({ perFile: true }))
+  results.metrics.peakMemory = {
+    available: false,
+    unit: 'bytes',
+    scope: null,
+    method: null,
+    reason: '/usr/bin/time is not installed'
+  }
+  results.measurements.push({
+    ...measurement({ scenario: 'oci-tags', operation: 'discover', tier: null }),
+    status: 'failed',
+    cold: null,
+    warm: null
+  })
+  results.failures.push({
+    measurement: 'oci-tags/discover',
+    message: 'boom\nmore'
+  })
+  results.measurements.push({
+    ...measurement({ scenario: 'oci-tags', operation: 'install', tier: null }),
+    status: 'skipped',
+    cold: null,
+    warm: null
+  })
+  results.configuration.timeBudgetSeconds = 600
+
+  const summary = renderSummary(results, { scaling: analyzeScaling(results) })
+
+  assert.match(summary, /report only/)
+  assert.match(summary, /Warm MAD s \| Warm CV \| Samples/)
+  assert.match(
+    summary,
+    /\| `git-external\/t1000\/install` \| 3\.000 \| 3\.000 \| 0\.100 \| 9\.7% \| 1 \+ 5 \|/
+  )
+  assert.match(
+    summary,
+    /Metric `peakMemory` is unavailable: \/usr\/bin\/time is not installed\./
+  )
+  assert.match(summary, /Metric `ociRequests` is unavailable: not selected\./)
+  assert.match(summary, /\| `oci-tags\/discover` \| failed \|/)
+  assert.match(summary, /\| `oci-tags\/install` \| skipped \|/)
+  assert.match(
+    summary,
+    /1 operations were skipped because the time budget of 600 s was used up\./
+  )
+  assert.match(summary, /- `oci-tags\/discover`: boom\n/)
+  assert.match(
+    summary,
+    /`git\.command\.fetch` \| 10, 100, 1000 \| 11, 101, 1001 \| grows \| 1\.000 \|/
+  )
+  assert.match(
+    summary,
+    /No earlier result was available, so there is no baseline\./
+  )
+})
+
+test('comparator exits zero for a regression and writes machine-readable output', () => {
+  withTemporaryDirectory((directory) => {
+    const resultsPath = join(directory, 'results.json')
+    const baselineFile = join(directory, 'baseline.json')
+    const previousPath = join(directory, 'previous.json')
+    const summaryPath = join(directory, 'summary.md')
+    const reportPath = join(directory, 'report.json')
+    const fixed = createResults(externalInstall({ perFile: false }))
+    writeFileSync(previousPath, JSON.stringify(fixed))
+    writeFileSync(
+      resultsPath,
+      JSON.stringify(createResults(externalInstall({ perFile: true })))
+    )
+    writeFileSync(summaryPath, 'existing summary\n')
+
+    const baselineRun = runComparator(
+      '--results',
+      previousPath,
+      '--write-baseline',
+      baselineFile
+    )
+    const result = runComparator(
+      '--results',
+      resultsPath,
+      '--baseline-counters',
+      baselineFile,
+      '--previous',
+      previousPath,
+      '--summary',
+      summaryPath,
+      '--report',
+      reportPath
+    )
+
+    assert.equal(baselineRun.status, 0, baselineRun.stderr)
+    assert.equal(result.status, 0, result.stderr)
+    const report = JSON.parse(readFileSync(reportPath, 'utf8'))
+    assert.equal(report.schemaVersion, 1)
+    assert.equal(report.reportOnly, true)
+    assert.equal(report.counters.differences.length, 6)
+    assert.ok(report.scaling.findings.length > 0)
+    assert.equal(report.timings.comparable, true)
+    const summary = readFileSync(summaryPath, 'utf8')
+    assert.match(summary, /^existing summary\n/)
+    assert.match(summary, /6 counters differ/)
+  })
+})
+
+test('comparator fails only for unusable results, not for an unusable earlier run', () => {
+  withTemporaryDirectory((directory) => {
+    const resultsPath = join(directory, 'results.json')
+    const invalidPath = join(directory, 'invalid.json')
+    writeFileSync(
+      resultsPath,
+      JSON.stringify(createResults(externalInstall({ perFile: false })))
+    )
+    writeFileSync(invalidPath, JSON.stringify({ schemaVersion: 1 }))
+
+    const invalid = runComparator('--results', invalidPath)
+    const missing = runComparator('--results', join(directory, 'absent.json'))
+    const badPrevious = runComparator(
+      '--results',
+      resultsPath,
+      '--previous',
+      invalidPath
+    )
+    const unknown = runComparator('--results', resultsPath, '--gate', 'on')
+
+    assert.equal(invalid.status, 1)
+    assert.match(invalid.stderr, /do not match schema version 1/)
+    assert.equal(missing.status, 1)
+    assert.match(missing.stderr, /Unable to read benchmark results/)
+    assert.equal(badPrevious.status, 0, badPrevious.stderr)
+    assert.match(badPrevious.stdout, /The earlier result could not be used/)
+    assert.equal(unknown.status, 1)
+    assert.match(unknown.stderr, /Unknown option: --gate/)
+  })
+})
+
+test('committed counter baseline is constant across the tiers it covers', () => {
+  const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'))
+
+  assert.equal(baseline.schemaVersion, 1)
+  assert.equal(baseline.kind, 'lunapack-cli-benchmark-counter-baseline')
+  for (const operation of [
+    'git-external/install-dry-run',
+    'git-external/install',
+    'git-catalog/install-dry-run',
+    'git-catalog/install'
+  ]) {
+    const [scenario, name] = operation.split('/')
+    // A tier the CLI cannot complete has no baseline entry.
+    const tiers = [10, 100, 1000]
+      .map((tier) => baseline.counters[`${scenario}/t${tier}/${name}`])
+      .filter(Boolean)
+    assert.ok(tiers.length >= 2, operation)
+    for (const tier of tiers) assert.deepEqual(tier, tiers[0], operation)
+    assert.ok(tiers[0].cold['git.command.fetch'] > 0, operation)
+  }
+  for (const [id, entry] of Object.entries(baseline.counters)) {
+    for (const counters of Object.values(entry)) {
+      assert.ok(Object.keys(counters).every(isBaselineCounter), id)
+    }
+  }
+})
+
+test('harness never asserts a measured value', () => {
+  const script = readFileSync(harness, 'utf8')
+  const measurement = script.slice(script.indexOf('#region Measurement'))
+
+  assert.doesNotMatch(measurement, /\bexit\s+[1-9]/)
+  assert.match(
+    script,
+    /a measured\ncommand that fails is recorded in the result without changing the exit code/
+  )
+})
