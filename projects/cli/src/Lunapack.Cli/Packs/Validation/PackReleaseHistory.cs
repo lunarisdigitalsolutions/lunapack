@@ -14,6 +14,9 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
     // The compiled safeguard for Git path enumeration output.
     private const long MaximumChangedPathBytes = 64L * 1024 * 1024;
 
+    // Git writes "true" or "false" and a line feed.
+    private const long ShallowStateBytes = 16;
+
     // One revision per line: a SHA-256 object name, the longest Git writes, and a line feed.
     private const int RevisionLineBytes = 65;
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(10);
@@ -41,7 +44,7 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
         var shallow = await ReadAsync(
             sourceDirectory,
             ["rev-parse", "--is-shallow-repository"],
-            null,
+            ShallowStateBytes,
             "Git shallow repository state",
             cancellationToken
         );
@@ -158,32 +161,27 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
 
     /// <summary>
     /// Reads the complete standard output of a Git command, or null when the command failed or
-    /// its output is not complete.
+    /// its output is longer than <paramref name="byteLimit"/>.
     /// </summary>
-    /// <param name="byteLimit">
-    /// The most output the command may write, or null for a command that writes a single word.
-    /// </param>
     private async Task<string?> ReadAsync(
         string sourceDirectory,
         IReadOnlyList<string> arguments,
-        long? byteLimit,
+        long byteLimit,
         string outputName,
         CancellationToken cancellationToken
     )
     {
         // core.quotePath keeps non-ASCII paths readable for the follow-up commands.
         string[] command = ["-C", sourceDirectory, "-c", "core.quotePath=false", .. arguments];
-        var result = byteLimit is { } limit
-            ? await gitProcessRunner.RunBoundedAsync(
-                command,
-                _timeout,
-                limit,
-                outputName,
-                GitTransportMode.SecureOnly,
-                null,
-                cancellationToken
-            )
-            : await gitProcessRunner.RunAsync(command, _timeout, cancellationToken);
+        var result = await gitProcessRunner.RunBoundedAsync(
+            command,
+            _timeout,
+            byteLimit,
+            outputName,
+            GitTransportMode.SecureOnly,
+            null,
+            cancellationToken
+        );
 
         // A history that was read from cut output must never count as complete.
         return result.Value is { StandardOutputTruncated: false } output
