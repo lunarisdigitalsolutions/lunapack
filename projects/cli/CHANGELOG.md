@@ -7,6 +7,8 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+## Version 1.12.0 - 2026-12-24
+
 ### Added
 
 - Packs can declare earlier IDs with `replaces` in `pack.yml`. Install and update
