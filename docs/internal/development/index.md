@@ -11,5 +11,6 @@ Use it when changing implementation, build configuration, schemas, or the
 - [Canonical project paths](path-handling.md)
 - [Script safety](lifecycle-script-safety.md)
 - [Development threat model](threat-model.md)
+- [CLI performance benchmarks](performance-benchmarks.md)
 - [Release the CLI](release-cli.md)
 - [Publish the developer website](website-publishing.md)

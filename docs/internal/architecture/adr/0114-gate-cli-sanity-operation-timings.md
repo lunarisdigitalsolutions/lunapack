@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0121
 date: 2026-12-03
 decision-makers:
   - Lunaris Engineering
