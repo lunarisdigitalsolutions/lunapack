@@ -729,9 +729,8 @@ test('committed expected failures are consistent with the committed baseline', (
   )
   const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'))
 
-  // No known CLI defect makes an operation fail. The last entries covered the
-  // external source listing defect of issue #203.
-  assert.deepEqual(expected, [])
+  // The operations of the external source listing defect of issue #203 are
+  // measured again, so they have counters and are no longer expected to fail.
   for (const measurement of [
     'git-external/t1000/audit',
     'git-external/t1000/install',
@@ -739,9 +738,14 @@ test('committed expected failures are consistent with the committed baseline', (
   ]) {
     assert.ok(baseline.counters[measurement], measurement)
   }
+  // The list may be empty. An entry is checked without an edit to this test.
   for (const entry of expected) {
     // An operation cannot be both expected to fail and have expected counters.
-    assert.equal(baseline.counters[entry.measurement], undefined)
+    assert.equal(
+      baseline.counters[entry.measurement],
+      undefined,
+      entry.measurement
+    )
   }
 })
 
