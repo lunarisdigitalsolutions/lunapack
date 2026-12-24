@@ -31,6 +31,10 @@ exact version to central package management. Do not set package versions in
 individual project files. Restore the affected project, review the direct and
 transitive package graph, and commit changed package lock files.
 
+The .NET SDK adds the Native AOT compiler and linker packages itself. Their
+lock entries change only with the SDK pin; see
+[Build and lock files](build-lock-files.md#sdk-selection).
+
 Validate the affected build and tests after restoring. Keep the version current
 through routine dependency review, and revisit the dependency when its
 maintenance, license, security posture, or target-framework support changes.

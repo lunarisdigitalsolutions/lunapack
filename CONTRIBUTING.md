@@ -16,13 +16,23 @@ questions and [Security](SECURITY.md) for vulnerability reports.
 
 ## Set up the repository
 
-Install the .NET SDK selected by `global.json` and a supported Node.js release.
+Install the exact .NET SDK version pinned in `global.json` and a supported
+Node.js release. A newer SDK patch alone is not accepted, because the SDK
+selects package versions that the lock files record. SDK versions install side
+by side; see
+[Install the pinned SDK](docs/internal/development/build-lock-files.md#install-the-pinned-sdk).
 From the repository root, restore pinned dependencies and local tools:
 
 ```powershell
 dotnet restore projects/cli/src/Lunapack.slnx --locked-mode
 npm ci
 ```
+
+If restore reports a missing SDK or `NU1004`, run
+`pwsh ./scripts/Test-DotnetSdkAlignment.ps1`. It shows the pinned and selected
+SDK and how to recover. See
+[Build and lock files](docs/internal/development/build-lock-files.md#sdk-selection)
+for the SDK policy and the update procedure.
 
 ## Validate changes
 

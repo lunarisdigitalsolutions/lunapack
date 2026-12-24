@@ -9,6 +9,10 @@ runs:
       with:
         global-json-file: global.json
 
+    - name: Check .NET SDK and lock alignment
+      shell: pwsh
+      run: ./scripts/Test-DotnetSdkAlignment.ps1
+
     - name: Build Luna CLI
       shell: bash
       run: |

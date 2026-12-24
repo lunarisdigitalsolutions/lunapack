@@ -11,6 +11,9 @@ on:
       - main
     paths:
       - 'projects/packs/**'
+      - 'scripts/Test-DotnetSdkAlignment.ps1'
+      - 'global.json'
+      - '.github/actions/packs/validate/**'
 
 permissions:
   contents: read

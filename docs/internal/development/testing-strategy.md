@@ -78,6 +78,8 @@ testing cancellation, and await cleanup even when a readiness check fails.
 - When updating .NET, review direct and transitive NuGet advisories, deprecated
   dependencies, and stable updates. Keep test helpers and CLI tools aligned with
   their production packages, regenerate locks, and verify a clean locked restore.
+  Change the SDK pin in `global.json` and the lock files in one commit, as
+  described in [Build and lock files](build-lock-files.md#update-the-sdk).
   Record allocation and elapsed time separately when reporting performance.
 - Lead public guidance with the outcome and simplest working example; put
   options and exceptions below. Run changed commands as written from the
