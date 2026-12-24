@@ -108,6 +108,10 @@ binary and verify its SHA-256 digest before execution. Go, Docker, globally
 installed certificates, and external OCI tooling are not required. Any native
 sanity failure fails the aggregate build job and blocks
 release, and the registry fixture is stopped and removed on every exit path.
+After the sanity check, pushes to `main` run the report-only
+[CLI performance benchmarks](performance-benchmarks.md) on every runtime
+identifier, and pull requests run them on `linux-x64`. Their results never fail
+the build job or block a release.
 The release action rejects a missing, duplicate, or unexpected archive before
 dispatch. The NuGet publisher performs the equivalent RID package validation
 when its channel starts.

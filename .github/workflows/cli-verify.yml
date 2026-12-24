@@ -144,7 +144,9 @@ jobs:
     needs: plan
     if: ${{ needs.plan.outputs.should-release == 'true' }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # 45 minutes for build and sanity plus the benchmark step, whose
+    # continue-on-error does not protect the job from this timeout.
+    timeout-minutes: 60
     permissions:
       checks: write
       contents: read
@@ -172,3 +174,18 @@ jobs:
         with:
           published-directory: ${{ github.workspace }}/projects/cli/src/Lunapack.Cli/bin/Release/net11.0/${{ matrix.runtimeIdentifier }}/publish
           source-ref: ${{ github.sha }}
+
+      # Report-only: neither a measured value nor a harness failure may fail the job.
+      - name: Run CLI benchmarks
+        if: >-
+          ${{
+            (github.event_name == 'pull_request' && matrix.runtimeIdentifier == 'linux-x64') ||
+            (github.event_name == 'push' && github.ref == 'refs/heads/main')
+          }}
+        continue-on-error: true
+        timeout-minutes: 12
+        uses: ./.github/actions/cli/benchmark
+        with:
+          published-directory: ${{ github.workspace }}/projects/cli/src/Lunapack.Cli/bin/Release/net11.0/${{ matrix.runtimeIdentifier }}/publish
+          runtime-identifier: ${{ matrix.runtimeIdentifier }}
+          save-baseline: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}

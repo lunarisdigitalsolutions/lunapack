@@ -27,6 +27,8 @@ exists.
   separator, enum, Boolean, array, and repeated inputs.
 - Use a real filesystem for symlink, permission, process, and Git behavior.
 - Avoid timing assertions unless a timeout or resource bound is the contract.
+  Measure scaling and timings with the report-only
+  [CLI performance benchmarks](performance-benchmarks.md) instead.
 - Do not expose production internals, weaken validation, or catch broader
   exceptions to make a test pass.
 

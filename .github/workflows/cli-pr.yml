@@ -8,6 +8,7 @@ on:
       - 'projects/cli/**'
       - 'projects/packs/**'
       - 'scripts/*CliSanity.ps1'
+      - 'scripts/Measure-CliPerformance.ps1'
       - 'scripts/*LocalOciRegistry*.ps1'
       - 'scripts/Test-DotnetSdkAlignment.ps1'
       - 'build.ps1'
