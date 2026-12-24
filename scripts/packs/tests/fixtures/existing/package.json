@@ -1,0 +1,10 @@
+{
+  "name": "existing-repository",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "typescript": "5.9.2"
+  }
+}

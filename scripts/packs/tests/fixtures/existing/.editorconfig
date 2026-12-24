@@ -1,0 +1,4 @@
+root = true
+
+[*.existing]
+indent_style = tab

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "existing-tool": {
+      "version": "1.0.0",
+      "commands": ["existing"],
+      "rollForward": false
+    }
+  }
+}
