@@ -9,11 +9,17 @@ on:
       - 'projects/packs/**'
       - 'scripts/*CliSanity.ps1'
       - 'scripts/*LocalOciRegistry*.ps1'
+      - 'scripts/Test-DotnetSdkAlignment.ps1'
+      - 'build.ps1'
+      - 'build.sh'
+      - 'test.ps1'
+      - 'test.sh'
       - 'Directory.*.props'
       - 'dotnet-tools.json'
       - 'global.json'
       - '.github/actions/build-dotnet/**'
       - '.github/actions/cli/**'
+      - '.github/actions/packs/validate/**'
       - '.github/workflows/cli*.yml'
 
 permissions:

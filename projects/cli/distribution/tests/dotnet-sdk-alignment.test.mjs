@@ -514,3 +514,45 @@ test('Scenario_CliWorkflows_SdkSelection_UsesOnlyRootGlobalJson', () => {
     assert.doesNotMatch(text, /dotnet-version:/, path)
   }
 })
+
+test('Scenario_PullRequestWorkflows_SdkCheckInputsChange_RunsVerification', () => {
+  const expectedPaths = {
+    // Runs these tests and the locked restore of the whole solution.
+    '.github/workflows/cli-pr.yml': [
+      'projects/cli/**',
+      'global.json',
+      'Directory.*.props',
+      'scripts/Test-DotnetSdkAlignment.ps1',
+      'build.ps1',
+      'build.sh',
+      'test.ps1',
+      'test.sh',
+      '.github/actions/build-dotnet/**',
+      '.github/actions/cli/**',
+      '.github/actions/packs/validate/**'
+    ],
+    // Runs the check and the locked restore inside the pack validation action.
+    '.github/workflows/packs-pr.yml': [
+      'global.json',
+      'scripts/Test-DotnetSdkAlignment.ps1',
+      '.github/actions/packs/validate/**'
+    ]
+  }
+  for (const [path, expected] of Object.entries(expectedPaths)) {
+    const workflow = readFileSync(path, 'utf8')
+    const filter = workflow.match(
+      /\n {2}pull_request:\n(?: {4}.*\n)*? {4}paths:\n((?: {6}- .*\n)+)/
+    )
+
+    assert.ok(filter, `${path} must filter pull requests by path`)
+    const paths = [...filter[1].matchAll(/- '([^']+)'/g)].map(
+      (match) => match[1]
+    )
+    for (const expectedPath of expected) {
+      assert.ok(
+        paths.includes(expectedPath),
+        `${path} must run when ${expectedPath} changes`
+      )
+    }
+  }
+})
