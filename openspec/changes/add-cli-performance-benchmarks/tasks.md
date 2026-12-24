@@ -29,6 +29,9 @@
 - [x] 3.5 Report new failures apart from expected failures and from operations
       the time budget cut short, with the counters of the failed command.
 - [x] 3.6 Escape result content in the summary.
+- [x] 3.7 Report a run without samples, without compared counters or without
+      operations the baseline expects as findings, and reject expected
+      failures that name no text to match.
 
 ## 4. CI
 

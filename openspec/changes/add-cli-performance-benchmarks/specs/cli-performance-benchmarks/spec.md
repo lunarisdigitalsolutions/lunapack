@@ -188,8 +188,9 @@ counters of the failed command that exceed the baseline.
 
 The comparison SHALL list each expected failure with its recorded reason. An
 entry SHALL cover only a failure whose output contains the text the entry
-names and that did not time out. An expected failure that passes SHALL be
-reported so that its entry gets removed.
+names and that did not time out. The comparison SHALL reject a list with an
+entry that names no operation, reason or text to match. An expected failure
+that passes SHALL be reported so that its entry gets removed.
 
 #### Scenario: Keep a known defect apart
 
@@ -203,6 +204,38 @@ reported so that its entry gets removed.
 - **WHEN** an operation listed as an expected failure times out or fails with
   another error
 - **THEN** the summary lists it under new failures
+
+#### Scenario: Reject an entry that would cover every failure
+
+- **WHEN** an entry of the expected failures has no text to match
+- **THEN** the comparison rejects the list instead of treating every failure
+  of that operation as expected
+
+### Requirement: Do not call a report without data clean
+
+The comparison SHALL state that there are no findings only for what it
+checked, and SHALL name how many operations were measured and compared. It
+SHALL report as findings of their own that no operation has a cold sample,
+that no counter was compared with the committed baseline, and that baseline
+operations are missing from a result whose tiers and scenarios cover them.
+
+#### Scenario: Report a run that measured nothing
+
+- **WHEN** every operation of a result is skipped
+- **THEN** the summary names that as a finding and does not state that
+  nothing differs from the baseline
+
+#### Scenario: Report operations the harness no longer runs
+
+- **WHEN** the committed baseline holds operations of a scenario and tier that
+  the run covers, and the result does not contain them
+- **THEN** the summary names the missing operations as a finding
+
+#### Scenario: Accept a reduced run
+
+- **WHEN** a run is limited to some tiers or scenarios
+- **THEN** baseline operations outside that selection are counted as not part
+  of the run and are not a finding
 
 ### Requirement: Treat result content as untrusted text
 

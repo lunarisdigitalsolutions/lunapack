@@ -520,9 +520,14 @@ test('failure analysis separates new failures from expected ones', () => {
     {
       measurement: 'git-external/t1000/install',
       reason: 'Known CLI defect.',
+      match: 'error: x',
       issue: null
     },
-    { measurement: 'git-external/t10/install', reason: 'Fixed since.' }
+    {
+      measurement: 'git-external/t10/install',
+      reason: 'Fixed since.',
+      match: 'error: x'
+    }
   ]
   const results = createResults(externalInstall({ perFile: false }))
   fail(results, 'git-external/t100/install', {
@@ -612,6 +617,77 @@ test('an expected failure covers only the defect it names', () => {
     }),
     1
   )
+})
+
+test('an expected failure without text to match covers nothing and is rejected', () => {
+  const results = fail(
+    createResults(externalInstall({ perFile: false })),
+    'git-external/t1000/install'
+  )
+  const entry = {
+    measurement: 'git-external/t1000/install',
+    reason: 'Known CLI defect.'
+  }
+  const read = (failures) =>
+    readExpectedFailures({
+      schemaVersion: 1,
+      kind: 'lunapack-cli-benchmark-expected-failures',
+      failures
+    })
+
+  // Even when an entry reaches the analysis unchecked, it must not match.
+  for (const match of [undefined, '']) {
+    const failures = analyzeFailures(results, [{ ...entry, match }])
+    assert.equal(failures.unexpected.length, 1)
+    assert.deepEqual(failures.expected, [])
+  }
+  assert.throws(() => read([entry]), /Expected failure 1 needs text in "match"/)
+  assert.throws(
+    () =>
+      read([
+        { ...entry, match: 'x' },
+        { ...entry, match: ' \n' }
+      ]),
+    /Expected failure 2 needs text in "match"/
+  )
+  assert.throws(
+    () => read([{ ...entry, match: 'x', reason: '' }]),
+    /needs text in "reason"/
+  )
+  assert.throws(
+    () => read([{ reason: 'r', match: 'x' }]),
+    /needs text in "measurement"/
+  )
+  assert.throws(
+    () => read([{ ...entry, match: 'x', issue: 7 }]),
+    /needs "issue" to be text or null/
+  )
+  assert.throws(() => read(['git-external/t10/install']), /is not an object/)
+  assert.throws(() => read([null]), /is not an object/)
+  assert.equal(read([{ ...entry, match: 'x', issue: null }]).length, 1)
+
+  // The comparison stops on such a file instead of hiding a new failure.
+  withTemporaryDirectory((directory) => {
+    const resultsPath = join(directory, 'results.json')
+    const expectedPath = join(directory, 'expected.json')
+    writeFileSync(resultsPath, JSON.stringify(results))
+    writeFileSync(
+      expectedPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: 'lunapack-cli-benchmark-expected-failures',
+        failures: [entry]
+      })
+    )
+    const result = runComparator(
+      '--results',
+      resultsPath,
+      '--expected-failures',
+      expectedPath
+    )
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /Expected failure 1 needs text in "match"/)
+  })
 })
 
 test('committed expected failures name the external source listing defect', () => {
@@ -712,15 +788,19 @@ test('counter comparison separates reduced runs, new operations and unstable cou
   const results = createResults(measurements)
   results.fixtures.components['git-external-10'] = `sha256:${'d'.repeat(64)}`
 
+  results.configuration.tiers = [10]
+
   const comparison = compareCounters(results, baseline)
 
   assert.equal(comparison.compared, 1)
+  assert.equal(comparison.comparedCounters, 2)
   assert.deepEqual(comparison.failed, [])
   assert.deepEqual(comparison.skipped, [])
   assert.deepEqual(comparison.notInRun, [
     'git-external/t100/install',
     'git-external/t1000/install'
   ])
+  assert.deepEqual(comparison.absent, [])
   assert.deepEqual(comparison.unbaselined, ['startup/version'])
   assert.deepEqual(comparison.unstable, [
     {
@@ -765,6 +845,108 @@ test('counter comparison tells failed, skipped and partly sampled operations apa
   assert.deepEqual(comparison.failed, ['git-external/t100/install'])
   assert.deepEqual(comparison.skipped, ['git-external/t1000/install'])
   assert.deepEqual(comparison.notInRun, [])
+  assert.deepEqual(comparison.absent, [])
+})
+
+test('baseline operations that a configured run no longer contains are a finding', () => {
+  const baseline = createCounterBaseline(
+    createResults([
+      ...externalInstall({ perFile: false }),
+      measurement({
+        scenario: 'git-catalog',
+        operation: 'discover',
+        tier: null
+      })
+    ])
+  )
+  // The run covers git-external at all three tiers but lost two operations.
+  const results = createResults(externalInstall({ perFile: false }).slice(0, 1))
+  const options = () => ({
+    scaling: analyzeScaling(results),
+    counters: compareCounters(results, baseline),
+    failures: analyzeFailures(results)
+  })
+
+  assert.deepEqual(options().counters.absent, [
+    'git-external/t100/install',
+    'git-external/t1000/install'
+  ])
+  // Another scenario is a matter of configuration, not a loss.
+  assert.deepEqual(options().counters.notInRun, ['git-catalog/discover'])
+  const summary = renderSummary(results, options())
+  assert.match(
+    summary,
+    /#### Findings\n\n- \*\*2 baseline operations are missing from the result\*\* although its tiers and scenarios cover them: `git-external\/t100\/install`, `git-external\/t1000\/install`\./
+  )
+  assert.match(
+    summary,
+    /1 are not part of this run's configuration, and 2 are missing although the configuration covers them\./
+  )
+  assert.doesNotMatch(summary, /\nNone: /)
+
+  // A run reduced to one tier misses nothing.
+  results.configuration.tiers = [10]
+  assert.deepEqual(options().counters.absent, [])
+  assert.match(
+    renderSummary(results, options()),
+    /#### Findings\n\nNone: no unexpected failure in 1 measured operations; no difference from the counter baseline in 1 compared operations\.\n/
+  )
+})
+
+test('a report without samples or compared counters does not read as clean', () => {
+  const baseline = createCounterBaseline(
+    createResults(externalInstall({ perFile: false }))
+  )
+  const render = (results) =>
+    renderSummary(results, {
+      scaling: analyzeScaling(results),
+      counters: compareCounters(results, baseline),
+      failures: analyzeFailures(results)
+    })
+
+  // Every operation skipped, as after a budget that ended during the fixtures.
+  const skipped = createResults(externalInstall({ perFile: false }))
+  for (const item of skipped.measurements) {
+    item.status = 'skipped'
+    item.cold = null
+    item.warm = null
+  }
+  assert.match(
+    render(skipped),
+    /#### Findings\n\n- \*\*No operation was measured\.\*\* No operation has a cold sample/
+  )
+  assert.doesNotMatch(render(skipped), /\nNone: |no difference from/)
+
+  // The harness stopped right after its first write.
+  const early = createResults([], { finished: false })
+  assert.match(render(early), /- \*\*No operation was measured\.\*\*/)
+  assert.match(
+    render(early),
+    /- \*\*3 baseline operations are missing from the result\*\*/
+  )
+  assert.doesNotMatch(render(early), /\nNone: /)
+
+  // Measured, but nothing the baseline knows.
+  const unknown = createResults([
+    measurement({ scenario: 'startup', operation: 'version', tier: null })
+  ])
+  unknown.configuration.scenarios = ['startup']
+  assert.match(
+    render(unknown),
+    /#### Findings\n\n- \*\*No counter was compared with the committed baseline\.\*\*/
+  )
+  assert.doesNotMatch(render(unknown), /\nNone: |No operation was measured/)
+
+  // Without a baseline nothing is claimed about it.
+  assert.match(
+    renderSummary(unknown, { failures: analyzeFailures(unknown) }),
+    /#### Findings\n\nNone: no unexpected failure in 1 measured operations\.\n/
+  )
+  const clean = createResults(externalInstall({ perFile: false }))
+  assert.match(
+    render(clean),
+    /None: no unexpected failure in 3 measured operations; no baseline counter that grows with the number of targets; no difference from the counter baseline in 3 compared operations\.\n/
+  )
 })
 
 test('timing comparison names a change only beyond the noise limits', () => {
@@ -968,6 +1150,7 @@ test('comparator makes a failing baseline operation a named finding', () => {
           {
             measurement: 'git-external/t1000/install',
             reason: 'Known <defect>.',
+            match: 'error: x',
             issue: 'https://example.invalid/issues/1'
           }
         ]
@@ -1007,7 +1190,7 @@ test('comparator makes a failing baseline operation a named finding', () => {
     )
     assert.match(
       result.stdout,
-      /Of the other baseline operations, 2 failed, 0 were skipped for lack of time, and 0 are not part/
+      /Of the other baseline operations, 2 failed, 0 were skipped for lack of time, 0 are not part/
     )
   })
 })

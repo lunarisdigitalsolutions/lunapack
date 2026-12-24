@@ -195,7 +195,11 @@ Text from the result file, such as command output or the versions of an
 earlier run, is escaped before it goes into the summary.
 
 The summary starts with **Findings**: a short list of what needs a reader, or
-the statement that there is nothing. The sections behind it are:
+the statement that there is nothing, which names how many operations were
+measured and compared. A report is never called clean for lack of data: when
+no operation has a cold sample, when no counter was compared with the
+baseline, or when baseline operations are missing from a run whose tiers and
+scenarios cover them, that is a finding of its own. The sections behind it are:
 
 **New failures.** Operations that failed or timed out and are not listed in
 `projects/cli/benchmarks/expected-failures.json`. Each row shows the outcome,
@@ -221,8 +225,11 @@ that Luna determines itself (`git.direct.*`, `git.processes.direct`, `oci.*`),
 plus `git.command.fetch` and `git.provider.requests`. They are compared exactly.
 Other Git child processes are left out because their number belongs to Git,
 not to Luna; the scaling report still covers them. The section counts baseline
-operations that failed, that the time budget skipped, and that are not part of
-the run's configuration as three separate numbers. Fixture digests are compared
+operations that failed, that the time budget skipped, that are not part of
+the run's configuration, and that are missing although the configuration
+covers them as four separate numbers. The last group is named operation by
+operation: either the harness no longer runs them or the baseline is out of
+date. Fixture digests are compared
 for the components both sides have, so a run with other tiers does not report a
 difference.
 
@@ -344,7 +351,10 @@ An operation that fails has no baseline entry. When a failure is a known CLI
 defect, add it to `projects/cli/benchmarks/expected-failures.json` with the
 reason, the tracking issue, and in `match` a piece of the error message. The
 entry then covers that error only: the same operation failing with another
-message or running into the command timeout is still a new failure. Remove the
+message or running into the command timeout is still a new failure. `match`,
+`measurement` and `reason` are required: the comparison rejects a file with an
+entry that lacks one of them, because an entry without `match` would cover
+every failure of its operation. Remove the
 entry when the summary reports that the operation passes. The three current
 entries have `"issue": null` until the defect has a tracking issue. Anything
 else that fails stays a new failure in every report until it is fixed.

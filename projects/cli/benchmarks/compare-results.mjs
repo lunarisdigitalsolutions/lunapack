@@ -218,6 +218,7 @@ export function compareCounters(result, baseline) {
   const unstable = []
   const unbaselined = []
   let compared = 0
+  let comparedCounters = 0
   for (const measurement of measured(result)) {
     for (const state of states) {
       const group = measurement[state]
@@ -245,6 +246,7 @@ export function compareCounters(result, baseline) {
       for (const counter of [...names].sort()) {
         const was = expected[state][counter] ?? 0
         const now = current[counter] ?? 0
+        comparedCounters++
         if (was !== now) {
           differences.push({
             measurement: measurement.id,
@@ -258,22 +260,33 @@ export function compareCounters(result, baseline) {
     }
   }
 
-  // A baseline operation without a cold sample failed, ran out of time, or is
-  // not part of this run's configuration. The three are different findings.
+  // A baseline operation without a cold sample failed, ran out of time, is not
+  // part of this run's configuration, or is missing although the configuration
+  // covers it: the harness no longer issues it. The four are different findings.
   const byId = new Map(
     result.measurements.map((measurement) => [measurement.id, measurement])
   )
   const missing = Object.keys(baseline.counters).filter(
     (id) => !byId.get(id)?.cold
   )
+  const { scenarios, tiers } = result.configuration
+  const configured = (id) => {
+    const [scenario, second] = id.split('/')
+    const tier = /^t([0-9]+)$/.exec(second)
+    return (
+      scenarios.includes(scenario) && (!tier || tiers.includes(Number(tier[1])))
+    )
+  }
   const sharedFixtures = Object.keys(baseline.fixtures ?? {}).filter(
     (name) => name in result.fixtures.components
   )
   return {
     compared,
+    comparedCounters,
     failed: missing.filter((id) => failedStatuses.has(byId.get(id)?.status)),
     skipped: missing.filter((id) => byId.get(id)?.status === 'skipped'),
-    notInRun: missing.filter((id) => !byId.has(id)),
+    notInRun: missing.filter((id) => !byId.has(id) && !configured(id)),
+    absent: missing.filter((id) => !byId.has(id) && configured(id)),
     unbaselined,
     differences,
     unstable,
@@ -309,6 +322,22 @@ export function readExpectedFailures(document) {
       'The expected failures are not a version 1 expected-failures file.'
     )
   }
+  const text = (value) => typeof value === 'string' && value.trim().length > 0
+  document.failures.forEach((entry, index) => {
+    const reject = (problem) => {
+      throw new Error(`Expected failure ${index + 1} ${problem}.`)
+    }
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      reject('is not an object')
+    }
+    // Without text to look for, an entry would cover every failure.
+    for (const name of ['measurement', 'reason', 'match']) {
+      if (!text(entry[name])) reject(`needs text in "${name}"`)
+    }
+    if ((entry.issue ?? null) !== null && !text(entry.issue)) {
+      reject('needs "issue" to be text or null')
+    }
+  })
   return document.failures
 }
 
@@ -337,9 +366,9 @@ export function analyzeFailures(result, expectedFailures = [], baseline) {
     // or running into the command timeout, is a new failure.
     const spaces = (text) => text.replace(/\s+/g, ' ')
     if (
-      known &&
+      known?.match &&
       !failure.timedOut &&
-      spaces(failure.message).includes(spaces(known.match ?? ''))
+      spaces(failure.message).includes(spaces(known.match))
     ) {
       expected.push({
         measurement: failure.measurement,
@@ -539,11 +568,35 @@ function growingBaselineCounters(scaling) {
   )
 }
 
+function idList(ids, limit = 10) {
+  return (
+    ids.slice(0, limit).map(code).join(', ') +
+    (ids.length > limit ? ` and ${ids.length - limit} more` : '')
+  )
+}
+
 /** The findings that need a reader, before any table. */
-function renderFindings({ scaling, counters, failures }) {
+function renderFindings(result, { scaling, counters, failures }) {
   const lines = []
   for (const message of failures?.harness ?? []) {
     lines.push(`- **The harness failed:** ${code(failureLine(message))}`)
+  }
+  // A report without samples must not read as a clean one.
+  const nothingMeasured = measured(result).length === 0
+  if (nothingMeasured) {
+    lines.push(
+      '- **No operation was measured.** No operation has a cold sample, so this report says nothing about the CLI.'
+    )
+  } else if (counters?.comparedCounters === 0) {
+    lines.push(
+      '- **No counter was compared with the committed baseline.** None of the measured operations has baseline counters.'
+    )
+  }
+  if (counters?.absent.length > 0) {
+    lines.push(
+      `- **${counters.absent.length} baseline operations are missing from the result** although its tiers and scenarios cover them: ` +
+        `${idList(counters.absent)}. The harness no longer runs them, or the baseline is out of date.`
+    )
   }
   if (failures?.unexpected.length > 0) {
     lines.push(
@@ -570,17 +623,20 @@ function renderFindings({ scaling, counters, failures }) {
         `${failures.noLongerFailing.map(code).join(', ')}. Remove them from \`expected-failures.json\`.`
     )
   }
-  return [
-    '#### Findings',
-    '',
-    ...(lines.length > 0
-      ? lines
-      : [
-          'None. No unexpected failure, no baseline counter that grows with the number of targets' +
-            (counters ? ', and no difference from the counter baseline.' : '.')
-        ]),
-    ''
+  if (lines.length > 0) return ['#### Findings', '', ...lines, '']
+  // Only what was actually checked is called clean.
+  const clean = [
+    `no unexpected failure in ${measured(result).length} measured operations`
   ]
+  if (scaling?.groups > 0) {
+    clean.push('no baseline counter that grows with the number of targets')
+  }
+  if (counters) {
+    clean.push(
+      `no difference from the counter baseline in ${counters.compared} compared operations`
+    )
+  }
+  return ['#### Findings', '', `None: ${clean.join('; ')}.`, '']
 }
 
 /** Markdown for the job summary. */
@@ -635,7 +691,7 @@ export function renderSummary(
     lines.push(`Peak memory scope: ${plain(metrics.peakMemory.scope)}.`, '')
   }
 
-  lines.push(...renderFindings({ scaling, counters, failures }))
+  lines.push(...renderFindings(result, { scaling, counters, failures }))
 
   if (failures?.unexpected.length > 0) {
     lines.push(
@@ -801,13 +857,20 @@ export function renderSummary(
   if (counters) {
     lines.push('#### Counters against the committed baseline', '')
     lines.push(
-      `${counters.compared} operations compared; ${counters.differences.length} counters differ. ` +
+      `${counters.compared} operations and ${counters.comparedCounters} counters compared; ${counters.differences.length} counters differ. ` +
         `Of the other baseline operations, ${counters.failed.length} failed, ` +
-        `${counters.skipped.length} were skipped for lack of time, and ` +
-        `${counters.notInRun.length} are not part of this run's configuration. ` +
+        `${counters.skipped.length} were skipped for lack of time, ` +
+        `${counters.notInRun.length} are not part of this run's configuration, and ` +
+        `${counters.absent.length} are missing although the configuration covers them. ` +
         `${counters.unbaselined.length} measured operations have no baseline.`,
       ''
     )
+    if (counters.absent.length > 0) {
+      lines.push(
+        `Missing from the result: ${counters.absent.map(code).join(', ')}.`,
+        ''
+      )
+    }
     if (counters.fixtures.differing.length > 0) {
       lines.push(
         `Fixture content differs from the baseline for: ${counters.fixtures.differing.map(code).join(', ')}.`,
