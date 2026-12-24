@@ -11,9 +11,11 @@ internal static class CatalogPackFilter
         bool onlyComposites
     ) =>
         [
-            .. catalog.Where(pack =>
-                pack.Manifest.DirectInstallable
-                && (!onlyComposites || pack.Manifest.Packs.Count > 0)
-            ),
+            .. PackRedirectIndex
+                .ExcludeReplaced(catalog)
+                .Where(pack =>
+                    pack.Manifest.DirectInstallable
+                    && (!onlyComposites || pack.Manifest.Packs.Count > 0)
+                ),
         ];
 }

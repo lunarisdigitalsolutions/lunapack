@@ -259,7 +259,11 @@ internal sealed class SearchPacksCommandHandler(
         foreach (var pack in packs)
         {
             table.AddRow(
-                Markup.Escape(pack.Manifest.Id),
+                Markup.Escape(
+                    pack.EffectiveReplaces.Count == 0
+                        ? pack.Manifest.Id
+                        : $"{pack.Manifest.Id} (replaces {string.Join(", ", pack.EffectiveReplaces)})"
+                ),
                 Markup.Escape(pack.Manifest.Version),
                 Markup.Escape(pack.Manifest.Description ?? "-")
             );

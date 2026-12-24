@@ -52,7 +52,8 @@ public sealed class PackValidationServiceTests
             workspace.FileSystem,
             workspace.StateStore,
             new LocalPackDiscovery(workspace.FileSystem, TestConsole.Create()),
-            new PackCatalog(workspace.FileSystem, TestConsole.Create())
+            new PackCatalog(workspace.FileSystem, TestConsole.Create()),
+            new PackRenameValidator(new PackReleaseHistory(new StubGitProcessRunner()))
         );
 
         var result = await validationService.ValidateAsync(workspace.Path, "example", null);
@@ -109,7 +110,8 @@ public sealed class PackValidationServiceTests
             workspace.FileSystem,
             workspace.StateStore,
             new LocalPackDiscovery(workspace.FileSystem, TestConsole.Create()),
-            new PackCatalog(workspace.FileSystem, TestConsole.Create())
+            new PackCatalog(workspace.FileSystem, TestConsole.Create()),
+            new PackRenameValidator(new PackReleaseHistory(new StubGitProcessRunner()))
         );
 
         var result = await validationService.ValidateAsync(workspace.Path, "example", null);

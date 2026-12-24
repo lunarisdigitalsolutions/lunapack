@@ -14,5 +14,8 @@ internal sealed record CliJsonCatalogPack(
     [property: JsonPropertyName("tags")] IReadOnlyList<string> Tags,
     [property: JsonPropertyName("draft")] bool Draft,
     [property: JsonPropertyName("composite")] bool Composite,
-    [property: JsonPropertyName("sourceName")] string SourceName
+    [property: JsonPropertyName("sourceName")] string SourceName,
+    [property: JsonPropertyName("replaces")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        IReadOnlyList<string>? Replaces = null
 );

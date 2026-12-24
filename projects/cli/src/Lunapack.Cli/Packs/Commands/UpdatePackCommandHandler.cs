@@ -713,7 +713,7 @@ internal sealed class UpdatePackCommandHandler(
         else
         {
             console.Info(string.Empty);
-            WriteOutcomes(console, result.Outcomes);
+            WriteOutcomes(console, result.Outcomes, result.FileChangePlan?.Renames.Count ?? 0);
             if (showFileChanges && result.FileChangePlan is not null)
             {
                 foreach (
@@ -738,19 +738,26 @@ internal sealed class UpdatePackCommandHandler(
 
     private static void WriteOutcomes(
         CliConsole console,
-        IReadOnlyList<PackUpdateService.UpdateOutcome> outcomes
+        IReadOnlyList<PackUpdateService.UpdateOutcome> outcomes,
+        int renamedPackCount
     )
     {
         if (outcomes.Count == 0)
         {
-            console.Info("No updates are available.");
+            console.Info(
+                renamedPackCount > 0
+                    ? "Applied pack renames; no other updates are available."
+                    : "No updates are available."
+            );
             return;
         }
 
         foreach (var outcome in outcomes)
         {
-            var message = outcome.IsCurrent
-                ? $"{outcome.Id} {outcome.CurrentVersion} is current."
+            var message =
+                outcome.IsCurrent ? $"{outcome.Id} {outcome.CurrentVersion} is current."
+                : outcome.RenamedFrom is { } renamedFrom
+                    ? $"Updated '{renamedFrom}' to '{outcome.Id}' (version '{outcome.SelectedVersion}')"
                 : $"Updated '{outcome.Id}' (version '{outcome.SelectedVersion}')";
             if (outcome.IsCurrent)
             {

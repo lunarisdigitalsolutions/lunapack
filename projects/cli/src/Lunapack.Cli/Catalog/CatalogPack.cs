@@ -19,6 +19,15 @@ internal sealed record CatalogPack(
     long ManifestByteCount = 0
 )
 {
+    /// <summary>
+    /// Earlier IDs confirmed by redirects in their own repositories. OCI packs need this confirmation
+    /// because each ID is a separate repository that another pack must not take over.
+    /// </summary>
+    public IReadOnlyList<string> ConfirmedReplaces { get; init; } = [];
+
+    public IReadOnlyList<string> EffectiveReplaces =>
+        OciSource is null ? Manifest.Replaces ?? [] : ConfirmedReplaces;
+
     public CatalogPack(
         string sourcePath,
         string packDirectory,

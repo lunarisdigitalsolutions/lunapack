@@ -1,4 +1,5 @@
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Trust;
 
@@ -15,10 +16,53 @@ internal sealed class LifecycleHookAuthorizer(
     private readonly ScriptPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
         ?? new ScriptPolicyEvaluator(userSettingsStore);
 
-    public Task<ManifestOperationResult<ScriptPolicyEvaluation>> EvaluateScriptPolicyAsync(
+    public async Task<ManifestOperationResult<ScriptPolicyEvaluation>> EvaluateScriptPolicyAsync(
         string projectDirectory,
-        ProjectConfiguration configuration
-    ) => _policyEvaluator.EvaluateAsync(projectDirectory, configuration);
+        ProjectConfiguration configuration,
+        IReadOnlyList<PackRename>? renames = null
+    )
+    {
+        var evaluation = await _policyEvaluator.EvaluateAsync(projectDirectory, configuration);
+        return evaluation.Value is { } value && renames is { Count: > 0 }
+            ? ManifestOperationResult<ScriptPolicyEvaluation>.Success(
+                value with
+                {
+                    Settings = trustPolicy.CarryRenamedPacks(
+                        projectDirectory,
+                        value.ProjectKey,
+                        value.Settings,
+                        renames
+                    ),
+                }
+            )
+            : evaluation;
+    }
+
+    /// <summary>Persists user approvals for renamed packs after the project was saved.</summary>
+    public async Task<ManifestOperationResult<bool>> SaveRenamedTrustAsync(
+        string projectDirectory,
+        IReadOnlyList<PackRename> renames
+    )
+    {
+        if (renames.Count == 0)
+        {
+            return ManifestOperationResult<bool>.Success(false);
+        }
+
+        var loaded = await userSettingsStore.LoadAsync();
+        var projectKey = userSettingsStore.GetProjectKey(projectDirectory);
+        if (loaded.Value is not { } settings || projectKey.Value is not { } key)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                loaded.Error ?? projectKey.Error ?? "Unable to load user settings."
+            );
+        }
+
+        var carried = trustPolicy.CarryRenamedPacks(projectDirectory, key, settings, renames);
+        return ReferenceEquals(carried, settings)
+            ? ManifestOperationResult<bool>.Success(false)
+            : await userSettingsStore.SaveAsync(carried);
+    }
 
     public IReadOnlyList<TrustScope> GetTrustScopes(
         string projectDirectory,
@@ -68,14 +112,15 @@ internal sealed class LifecycleHookAuthorizer(
         string projectDirectory,
         ProjectConfiguration configuration,
         ScriptExecutionMode scriptMode,
-        IReadOnlyList<LifecycleHookInvocation> invocations
+        IReadOnlyList<LifecycleHookInvocation> invocations,
+        IReadOnlyList<PackRename>? renames = null
     )
     {
         var scripts = invocations.Where(static invocation => invocation.IsScript).ToArray();
         ScriptPolicyEvaluation? evaluation = null;
         if (scripts.Length > 0)
         {
-            var policy = await _policyEvaluator.EvaluateAsync(projectDirectory, configuration);
+            var policy = await EvaluateScriptPolicyAsync(projectDirectory, configuration, renames);
             if (policy.Value is not { } value)
             {
                 return ManifestOperationResult<LifecycleHookAuthorization>.Failure(

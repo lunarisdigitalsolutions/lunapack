@@ -63,6 +63,21 @@ internal sealed class OciPackCatalogSourceProvider(OciPackSource sourceAdapter)
             requireComplete: false
         );
 
+    public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseRedirectsAsync(
+        string projectDirectory,
+        ProjectConfiguration.Source source,
+        int sourceOrder,
+        IReadOnlyList<PackRedirectRequest> requests,
+        ResourceLimits resourceLimits
+    ) =>
+        sourceAdapter.BrowseRedirectsAsync(
+            projectDirectory,
+            RequireOci(source),
+            sourceOrder,
+            requests,
+            resourceLimits
+        );
+
     public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> ResolveCandidatesAsync(
         string projectDirectory,
         ProjectConfiguration.Source source,

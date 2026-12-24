@@ -22,7 +22,7 @@ using Lunapack.Cli.UnitTests.TestSupport;
 namespace Lunapack.Cli.UnitTests.Sources.Oci;
 
 [NotInParallel]
-public sealed class OciPackPublisherTests
+public sealed partial class OciPackPublisherTests
 {
     private static readonly string _projectDirectory = OperatingSystem.IsWindows()
         ? @"C:\project"
@@ -506,7 +506,8 @@ public sealed class OciPackPublisherTests
             fileSystem,
             stateStore,
             new LocalPackDiscovery(fileSystem, TestConsole.Create()),
-            catalog
+            catalog,
+            new PackRenameValidator(new PackReleaseHistory(new StubGitProcessRunner()))
         );
 
         var result = await service.ValidateAsync(_projectDirectory, "backend", "1.0.0");
@@ -1453,6 +1454,10 @@ public sealed class OciPackPublisherTests
 
         public string? CompletionDigestOverride { get; init; }
 
+        public Func<string, string, OciRegistryFailure?>? FindFetchFailure { get; set; }
+
+        public Func<string, string, OciRegistryFailure?>? FindPushFailure { get; set; }
+
         public int RequestCalls { get; private set; }
 
         public int PushedBlobCount { get; private set; }
@@ -1482,6 +1487,14 @@ public sealed class OciPackPublisherTests
             lock (_stateLock)
             {
                 _blobs[$"{repository}:{digest}"] = bytes;
+            }
+        }
+
+        public OciRegistryManifest? FindManifest(string repository, string tag)
+        {
+            lock (_stateLock)
+            {
+                return _publishedManifests.GetValueOrDefault($"{repository}:{tag}");
             }
         }
 
@@ -1571,6 +1584,11 @@ public sealed class OciPackPublisherTests
         )
         {
             RequestCalls++;
+            if (FindFetchFailure?.Invoke(repository, reference) is { } fetchFailure)
+            {
+                return Task.FromResult(OciRegistryResult<OciRegistryManifest>.Failed(fetchFailure));
+            }
+
             lock (_stateLock)
             {
                 if (!_publishedManifests.TryGetValue($"{repository}:{reference}", out var manifest))
@@ -1666,7 +1684,8 @@ public sealed class OciPackPublisherTests
         )
         {
             RequestCalls++;
-            if (GetPushFailure(credential) is { } failure)
+            var failure = GetPushFailure(credential) ?? FindPushFailure?.Invoke(repository, tag);
+            if (failure is not null)
             {
                 return OciRegistryResult<OciRegistryUnit>.Failed(failure);
             }

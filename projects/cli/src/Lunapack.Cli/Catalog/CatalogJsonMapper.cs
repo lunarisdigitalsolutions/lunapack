@@ -37,6 +37,7 @@ internal static class CatalogJsonMapper
             [.. pack.Manifest.Tags],
             pack.Manifest.Draft,
             pack.Manifest.Packs.Count > 0,
-            pack.SourceName
+            pack.SourceName,
+            pack.EffectiveReplaces is { Count: > 0 } replaces ? replaces : null
         );
 }

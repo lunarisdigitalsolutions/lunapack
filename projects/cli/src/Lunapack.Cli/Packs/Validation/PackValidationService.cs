@@ -11,7 +11,8 @@ internal sealed class PackValidationService(
     IFileSystem fileSystem,
     ProjectStateStore projectStateStore,
     LocalPackDiscovery localPackDiscovery,
-    PackCatalog packCatalog
+    PackCatalog packCatalog,
+    PackRenameValidator renameValidator
 )
 {
     public async Task<ManifestOperationResult<LocalPackValidationResult>> ValidateAsync(
@@ -29,89 +30,122 @@ internal sealed class PackValidationService(
             );
         }
 
-        var foundCandidates = await FindCandidatesAsync(
+        var resourceLimits = state.EffectiveResourceLimits;
+        var localPacks = await ReadLocalPacksAsync(
             projectDirectory,
             state.Configuration,
+            resourceLimits
+        );
+        if (localPacks.Value is not { } localResults)
+        {
+            return Failure(localPacks.Error, localPacks.ErrorKind);
+        }
+
+        var browsed = await BrowseCatalogAsync(
+            projectDirectory,
+            state.Configuration,
+            localResults,
+            resourceLimits
+        );
+        if (browsed.Value is not { } catalog)
+        {
+            return Failure(browsed.Error, browsed.ErrorKind);
+        }
+
+        var redirect = new PackRedirectIndex(catalog).FindForRequest(
             packId,
             version,
-            state.EffectiveResourceLimits
+            source: null,
+            directlyInstallableOnly: false
+        );
+        if (!redirect.IsSuccess)
+        {
+            return Failure(redirect.Error, redirect.ErrorKind);
+        }
+
+        var target = redirect.Value;
+        var foundCandidates = FindCandidates(
+            localResults,
+            catalog,
+            target?.Rename.NewId ?? packId,
+            version,
+            target?.Pack.SourceOrder,
+            new CatalogManifestBudget(resourceLimits)
         );
         if (foundCandidates.Value is not { } candidates)
         {
-            return ManifestOperationResult<LocalPackValidationResult>.Failure(
-                foundCandidates.Error ?? "Unable to validate local pack source.",
-                foundCandidates.ErrorKind
-            );
+            return Failure(foundCandidates.Error, foundCandidates.ErrorKind);
         }
 
         if (candidates.Count == 0)
         {
-            return ManifestOperationResult<LocalPackValidationResult>.Failure(
+            return Failure(
                 version is null
                     ? $"Pack '{packId}' is unavailable in configured sources."
                     : $"Pack '{packId}@{version}' is unavailable in configured sources."
             );
         }
 
+        var validated = await ValidateRenameAsync(
+            projectDirectory,
+            state.Configuration,
+            catalog,
+            SelectCandidate(candidates, version)
+        );
         return ManifestOperationResult<LocalPackValidationResult>.Success(
-            SelectCandidate(candidates, version).Result
+            validated with
+            {
+                Rename = target?.Rename,
+            }
         );
     }
 
-    private async Task<ManifestOperationResult<List<PackValidationCandidate>>> FindCandidatesAsync(
+    private async Task<LocalPackValidationResult> ValidateRenameAsync(
         string projectDirectory,
         ProjectConfiguration configuration,
-        string packId,
-        string? version,
+        IReadOnlyList<CatalogPack> catalog,
+        PackValidationCandidate candidate
+    )
+    {
+        var result = candidate.Result;
+        if (!result.IsValid || result.Manifest?.Replaces is not { Count: > 0 })
+        {
+            return result;
+        }
+
+        var sourceCatalog = catalog
+            .Where(pack => pack.SourceOrder == candidate.SourceOrder)
+            .ToList();
+        var pack = sourceCatalog.Find(pack =>
+            string.Equals(pack.Manifest.Id, result.Manifest.Id, StringComparison.Ordinal)
+            && string.Equals(
+                pack.Manifest.Version,
+                result.Manifest.Version,
+                StringComparison.Ordinal
+            )
+        );
+        if (pack is null)
+        {
+            return result;
+        }
+
+        var rename = await renameValidator.ValidateAsync(
+            pack,
+            sourceCatalog,
+            configuration.Sources[candidate.SourceOrder] is ProjectConfiguration.LocalSource source
+                ? fileSystem.Path.GetFullPath(source.Path, projectDirectory)
+                : null
+        );
+        return result with { Issues = rename.Issues, Warnings = rename.Warnings };
+    }
+
+    private async Task<ManifestOperationResult<List<LocalPack>>> ReadLocalPacksAsync(
+        string projectDirectory,
+        ProjectConfiguration configuration,
         ResourceLimits resourceLimits
     )
     {
-        var candidates = new List<PackValidationCandidate>();
-        var manifestBudget = new CatalogManifestBudget(resourceLimits);
-        var localCandidates = await AddLocalCandidatesAsync(
-            projectDirectory,
-            configuration,
-            packId,
-            version,
-            resourceLimits,
-            manifestBudget,
-            candidates
-        );
-        if (!localCandidates.IsSuccess)
-        {
-            return ManifestOperationResult<List<PackValidationCandidate>>.Failure(
-                localCandidates.Error!,
-                localCandidates.ErrorKind
-            );
-        }
-
-        var remoteCandidates = await AddRemoteCandidatesAsync(
-            projectDirectory,
-            configuration,
-            packId,
-            version,
-            resourceLimits,
-            manifestBudget,
-            candidates
-        );
-        return remoteCandidates.IsSuccess
-            ? ManifestOperationResult<List<PackValidationCandidate>>.Success(candidates)
-            : ManifestOperationResult<List<PackValidationCandidate>>.Failure(
-                remoteCandidates.Error!,
-                remoteCandidates.ErrorKind
-            );
-    }
-
-    private async Task<ManifestOperationResult<bool>> AddLocalCandidatesAsync(
-        string projectDirectory,
-        ProjectConfiguration configuration,
-        string packId,
-        string? version,
-        ResourceLimits resourceLimits,
-        CatalogManifestBudget manifestBudget,
-        List<PackValidationCandidate> candidates
-    )
-    {
+        var packs = new List<LocalPack>();
         for (var sourceOrder = 0; sourceOrder < configuration.Sources.Count; sourceOrder++)
         {
             if (configuration.Sources[sourceOrder] is not ProjectConfiguration.LocalSource source)
@@ -123,50 +157,34 @@ internal sealed class PackValidationService(
             var validated = await localPackDiscovery.ValidateAsync(sourcePath, resourceLimits);
             if (validated.Value is not { } results)
             {
-                return ManifestOperationResult<bool>.Failure(
+                return ManifestOperationResult<List<LocalPack>>.Failure(
                     validated.Error ?? "Unable to validate local pack source.",
                     validated.ErrorKind
                 );
             }
 
-            foreach (var result in results)
-            {
-                if (TryCreateCandidate(sourceOrder, result, packId, version, out var candidate))
-                {
-                    var observed = manifestBudget.Observe(result.ManifestByteCount);
-                    if (!observed.IsSuccess)
-                    {
-                        return ManifestOperationResult<bool>.Failure(
-                            observed.Error!,
-                            observed.ErrorKind
-                        );
-                    }
-
-                    candidates.Add(candidate);
-                }
-            }
+            packs.AddRange(results.Select(result => new LocalPack(sourceOrder, result)));
         }
 
-        return ManifestOperationResult<bool>.Success(true);
+        return ManifestOperationResult<List<LocalPack>>.Success(packs);
     }
 
-    private async Task<ManifestOperationResult<bool>> AddRemoteCandidatesAsync(
+    private async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCatalogAsync(
         string projectDirectory,
         ProjectConfiguration configuration,
-        string packId,
-        string? version,
-        ResourceLimits resourceLimits,
-        CatalogManifestBudget manifestBudget,
-        List<PackValidationCandidate> candidates
+        List<LocalPack> localPacks,
+        ResourceLimits resourceLimits
     )
     {
-        if (
-            !configuration.Sources.Any(source =>
-                source is ProjectConfiguration.GitSource or ProjectConfiguration.OciSource
-            )
-        )
+        var hasRemoteSources = configuration.Sources.Exists(source =>
+            source is ProjectConfiguration.GitSource or ProjectConfiguration.OciSource
+        );
+        var hasLocalRenames = localPacks.Exists(pack =>
+            pack.Result.Manifest?.Replaces is { Count: > 0 }
+        );
+        if (!hasRemoteSources && !hasLocalRenames)
         {
-            return ManifestOperationResult<bool>.Success(true);
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success([]);
         }
 
         var browsed = await packCatalog.BrowseAsync(
@@ -174,55 +192,81 @@ internal sealed class PackValidationService(
             configuration,
             resourceLimits
         );
-        if (browsed.Value is not { } catalog)
-        {
-            return ManifestOperationResult<bool>.Failure(
+        return browsed.IsSuccess
+            ? browsed
+            : ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
                 browsed.Error ?? "Unable to validate remote pack sources.",
                 browsed.ErrorKind
             );
+    }
+
+    private static ManifestOperationResult<List<PackValidationCandidate>> FindCandidates(
+        List<LocalPack> localPacks,
+        IReadOnlyList<CatalogPack> catalog,
+        string packId,
+        string? version,
+        int? onlySourceOrder,
+        CatalogManifestBudget manifestBudget
+    )
+    {
+        var candidates = new List<PackValidationCandidate>();
+        foreach (var (sourceOrder, result) in localPacks)
+        {
+            if (TryCreateCandidate(sourceOrder, result, packId, version, out var candidate))
+            {
+                candidates.Add(candidate);
+            }
         }
 
-        foreach (
-            var pack in catalog.Where(pack =>
-                pack.GitSource is not null || pack.OciSource is not null
-            )
-        )
-        {
-            if (
-                string.Equals(pack.Manifest.Id, packId, StringComparison.Ordinal)
-                && (
-                    version is null
-                    || string.Equals(pack.Manifest.Version, version, StringComparison.Ordinal)
-                )
-            )
-            {
-                var observed = manifestBudget.Observe(pack.ManifestByteCount);
-                if (!observed.IsSuccess)
-                {
-                    return ManifestOperationResult<bool>.Failure(
-                        observed.Error!,
-                        observed.ErrorKind
-                    );
-                }
-
-                candidates.Add(
-                    new PackValidationCandidate(
-                        pack.SourceOrder,
-                        new LocalPackValidationResult(
-                            pack.RepositoryPath is { Length: > 0 } repositoryPath
-                                ? $"{repositoryPath}/pack.yml"
-                                : "pack.yml",
-                            pack.Manifest,
-                            []
-                        ),
-                        pack.Version
+        candidates.AddRange(
+            catalog
+                .Where(pack => pack.GitSource is not null || pack.OciSource is not null)
+                .Where(pack =>
+                    string.Equals(pack.Manifest.Id, packId, StringComparison.Ordinal)
+                    && (
+                        version is null
+                        || string.Equals(pack.Manifest.Version, version, StringComparison.Ordinal)
                     )
+                )
+                .Select(pack => new PackValidationCandidate(
+                    pack.SourceOrder,
+                    new LocalPackValidationResult(
+                        pack.RepositoryPath is { Length: > 0 } repositoryPath
+                            ? $"{repositoryPath}/pack.yml"
+                            : "pack.yml",
+                        pack.Manifest,
+                        [],
+                        pack.ManifestByteCount
+                    ),
+                    pack.Version
+                ))
+        );
+        candidates.RemoveAll(candidate =>
+            onlySourceOrder is { } sourceOrder && candidate.SourceOrder != sourceOrder
+        );
+        foreach (var candidate in candidates)
+        {
+            var observed = manifestBudget.Observe(candidate.Result.ManifestByteCount);
+            if (!observed.IsSuccess)
+            {
+                return ManifestOperationResult<List<PackValidationCandidate>>.Failure(
+                    observed.Error!,
+                    observed.ErrorKind
                 );
             }
         }
 
-        return ManifestOperationResult<bool>.Success(true);
+        return ManifestOperationResult<List<PackValidationCandidate>>.Success(candidates);
     }
+
+    private static ManifestOperationResult<LocalPackValidationResult> Failure(
+        string? error,
+        ManifestOperationErrorKind errorKind = ManifestOperationErrorKind.General
+    ) =>
+        ManifestOperationResult<LocalPackValidationResult>.Failure(
+            error ?? "Unable to validate pack sources.",
+            errorKind
+        );
 
     private static bool TryCreateCandidate(
         int sourceOrder,
@@ -266,6 +310,8 @@ internal sealed class PackValidationService(
                 .ThenBy(candidate => candidate.SourceOrder)
                 .First()
             : candidates.OrderBy(candidate => candidate.SourceOrder).First();
+
+    private sealed record LocalPack(int SourceOrder, LocalPackValidationResult Result);
 
     private sealed record PackValidationCandidate(
         int SourceOrder,

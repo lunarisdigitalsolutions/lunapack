@@ -15,6 +15,14 @@ internal sealed record DiscoveredPack(
     OciSourceProvenance? OciSource = null
 )
 {
+    /// <summary>
+    /// The manifest as published, when <see cref="Manifest"/> has references to renamed packs rewritten.
+    /// </summary>
+    public PackManifest? DeclaredManifest { get; init; }
+
+    /// <summary>The redirect that led to this pack, when it was requested by an earlier ID.</summary>
+    public PackRename? Rename { get; init; }
+
     public PackSourceSelection? SourceSelection { get; init; }
 
     public DiscoveredPack(

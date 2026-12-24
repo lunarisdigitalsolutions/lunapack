@@ -1,4 +1,4 @@
-﻿using System.IO.Abstractions;
+using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Catalog;
@@ -100,18 +100,30 @@ internal sealed class PackUpdateService(
             return UpdateResult.Failure("No sources are configured.");
         }
 
-        var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
-        if (policy.Value is not { } policyEvaluation)
+        if (FindPolicyError(state, scriptMode) is { } policyError)
         {
-            return UpdateResult.Failure(policy.Error ?? "Unable to evaluate project policy.");
+            return UpdateResult.Failure(policyError);
         }
 
-        var enforced = ProjectPolicyReporter.Enforce(console, policyEvaluation);
-        if (!enforced.IsSuccess)
+        var migration = await new PackRenameMigrator(packCatalog, console).MigrateAsync(
+            projectDirectory,
+            state,
+            requireRegistryChecks: true
+        );
+        if (migration.Value is not { } migratedState)
         {
-            return UpdateResult.Failure(enforced.Error ?? "Project policy blocked the update.");
+            return UpdateResult.Failure(migration.Error ?? "Unable to check for renamed packs.");
         }
 
+        state = migratedState;
+        packReference = packReference is null
+            ? null
+            : PackRenameMigrator.Translate(packReference, state.Renames);
+        selectedUpdateIds = selectedUpdateIds
+            ?.Select(id =>
+                PackRenameMigrator.Translate(new PackReference(id, null), state.Renames).Id
+            )
+            .ToHashSet(StringComparer.Ordinal);
         var catalog = await BrowseUpdateCatalogAsync(
             projectDirectory,
             state,
@@ -152,6 +164,18 @@ internal sealed class PackUpdateService(
                 options,
                 cancellationToken
             );
+    }
+
+    private string? FindPolicyError(ProjectState state, ScriptExecutionMode scriptMode)
+    {
+        var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
+        if (policy.Value is not { } policyEvaluation)
+        {
+            return policy.Error ?? "Unable to evaluate project policy.";
+        }
+
+        var enforced = ProjectPolicyReporter.Enforce(console, policyEvaluation);
+        return enforced.IsSuccess ? null : enforced.Error ?? "Project policy blocked the update.";
     }
 
     private Task<string?> GetNamedIntegrityErrorAsync(
@@ -288,7 +312,9 @@ internal sealed class PackUpdateService(
         if (selectedUpdate.Value is not { } update)
         {
             return UpdateResult.Failure(
-                selectedUpdate.Error ?? $"Pack '{packReference.Id}' is unavailable."
+                DescribeUncoveredRename(state, catalog, packReference.Id)
+                    ?? selectedUpdate.Error
+                    ?? $"Pack '{packReference.Id}' is unavailable."
             );
         }
 
@@ -304,27 +330,29 @@ internal sealed class PackUpdateService(
             }
         }
 
-        var terminalResult = GetTerminalNamedUpdateResult(update, dryRun);
-        if (terminalResult is not null)
+        var renamedFrom = FindRenamedFrom(state, update.RequestedRoot.Id);
+        var isRenameOnly = update.IsCurrent && state.Renames.Count > 0;
+        if (isRenameOnly && packReference.Version is null)
+        {
+            // A rename is not a version change, so an existing pin stays.
+            update = update with { NextRequestedRoot = update.RequestedRoot };
+        }
+
+        if (GetTerminalNamedUpdateResult(update, isRenameOnly, dryRun) is { } terminalResult)
         {
             return terminalResult;
         }
 
-        var nextRequestedRoots = state
-            .Configuration.Packs.Select(root =>
-                string.Equals(root.Id, packReference.Id, StringComparison.Ordinal)
-                    ? update.NextRequestedRoot
-                    : root
-            )
-            .ToList();
+        var nextRequestedRoots = ReplaceRoot(state, update.NextRequestedRoot);
         var outcome = new UpdateOutcome(
             update.RequestedRoot.Id,
             update.CurrentPack.Version,
             update.SelectedPack.Manifest.Version,
             IsCurrent: false,
-            update.SourceSelection
+            update.SourceSelection,
+            renamedFrom
         );
-        if (update.IsCurrent)
+        if (update.IsCurrent && !isRenameOnly)
         {
             var previewResult = await PreviewCurrentExternalUpdateAsync(
                 projectDirectory,
@@ -361,9 +389,67 @@ internal sealed class PackUpdateService(
         );
     }
 
-    private UpdateResult? GetTerminalNamedUpdateResult(NamedPackUpdate update, bool dryRun)
+    private static List<ProjectConfiguration.RequestedPack> ReplaceRoot(
+        ProjectState state,
+        ProjectConfiguration.RequestedPack nextRoot
+    ) =>
+        [
+            .. state.Configuration.Packs.Select(root =>
+                string.Equals(root.Id, nextRoot.Id, StringComparison.Ordinal) ? nextRoot : root
+            ),
+        ];
+
+    private static List<ProjectConfiguration.RequestedPack> UnpinRoots(
+        ProjectState state,
+        HashSet<string> packIds
+    ) =>
+        [
+            .. state.Configuration.Packs.Select(root =>
+                packIds.Contains(root.Id) ? root with { Version = null } : root
+            ),
+        ];
+
+    private static IEnumerable<UpdateOutcome> CreateRenameOutcomes(
+        ProjectState state,
+        HashSet<string> versionUpdateIds,
+        Dictionary<string, ProjectLockFile.ResolvedPack> currentPacks
+    ) =>
+        state
+            .Configuration.Packs.Where(root => !versionUpdateIds.Contains(root.Id))
+            .Select(root => (Pack: currentPacks[root.Id], From: FindRenamedFrom(state, root.Id)))
+            .Where(renamed => renamed.From is not null)
+            .Select(renamed => new UpdateOutcome(
+                renamed.Pack.Id,
+                renamed.Pack.Version,
+                renamed.Pack.Version,
+                IsCurrent: false,
+                RenamedFrom: renamed.From
+            ));
+
+    private static string? FindRenamedFrom(ProjectState state, string packId) =>
+        state
+            .Renames.FirstOrDefault(rename =>
+                string.Equals(rename.NewId, packId, StringComparison.Ordinal)
+            )
+            ?.OldId;
+
+    private static string? DescribeUncoveredRename(
+        ProjectState state,
+        IReadOnlyList<CatalogPack> catalog,
+        string packId
+    ) =>
+        state.LockFile.Packs.Find(pack => string.Equals(pack.Id, packId, StringComparison.Ordinal))
+            is { } current
+            ? new PackRedirectIndex(catalog).DescribeUncoveredVersion(current.Id, current.Version)
+            : null;
+
+    private UpdateResult? GetTerminalNamedUpdateResult(
+        NamedPackUpdate update,
+        bool isRenameOnly,
+        bool dryRun
+    )
     {
-        if (update.IsCurrent && update.CurrentPack.ExternalSources.Count == 0)
+        if (update.IsCurrent && !isRenameOnly && update.CurrentPack.ExternalSources.Count == 0)
         {
             return UpdateResult.Success(
                 [
@@ -563,17 +649,18 @@ internal sealed class PackUpdateService(
             versionUpdateIds,
             currentPacks
         );
-        if (updates.Count == 0 && externalRefreshRoots.Count == 0)
+        if (
+            updates.Count == 0
+            && externalRefreshRoots.Count == 0
+            && (state.Renames.Count == 0 || state.Configuration.Packs.Count == 0)
+        )
         {
             return UpdateResult.Success([], dryRun ? new PackUpdatePlan([]) : null);
         }
 
-        var nextRequestedRoots = state
-            .Configuration.Packs.Select(root =>
-                versionUpdateIds.Contains(root.Id) ? root with { Version = null } : root
-            )
-            .ToList();
-        var outcomes = CreateUpdateOutcomes(updates, catalog);
+        var nextRequestedRoots = UnpinRoots(state, versionUpdateIds);
+        var outcomes = CreateUpdateOutcomes(state, updates, catalog);
+        outcomes.AddRange(CreateRenameOutcomes(state, versionUpdateIds, currentPacks));
         if (externalRefreshRoots.Count > 0)
         {
             var previewResult = await PreviewExternalRefreshAsync(
@@ -581,7 +668,7 @@ internal sealed class PackUpdateService(
                 nextRequestedRoots,
                 externalRefreshRoots,
                 currentPacks,
-                updates.Count,
+                updates.Count + state.Renames.Count,
                 outcomes,
                 dryRun,
                 scriptMode,
@@ -701,6 +788,7 @@ internal sealed class PackUpdateService(
     }
 
     private static List<UpdateOutcome> CreateUpdateOutcomes(
+        ProjectState state,
         IEnumerable<AvailablePackUpdate> updates,
         IReadOnlyList<CatalogPack> catalog
     ) =>
@@ -710,7 +798,8 @@ internal sealed class PackUpdateService(
                 update.Current.Version,
                 update.Latest.Manifest.Version,
                 IsCurrent: false,
-                PackCatalog.GetSourceSelection(catalog, update.Latest)
+                PackCatalog.GetSourceSelection(catalog, update.Latest),
+                FindRenamedFrom(state, update.RequestedRoot.Id)
             )),
         ];
 
@@ -946,7 +1035,8 @@ internal sealed class PackUpdateService(
         string CurrentVersion,
         string SelectedVersion,
         bool IsCurrent,
-        PackSourceSelection? SourceSelection = null
+        PackSourceSelection? SourceSelection = null,
+        string? RenamedFrom = null
     );
 
     private sealed record NamedPackUpdate(
