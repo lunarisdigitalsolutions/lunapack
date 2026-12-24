@@ -7,6 +7,8 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+## Version 1.13.0 - 2026-12-24
+
 ### Fixed
 
 - On Linux and macOS, `luna` installed with npm now starts Luna. Before, every
