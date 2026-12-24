@@ -53,6 +53,85 @@ public sealed partial class OciPackPublisherTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Publish_WhenOldPackWasNeverPublished_PublishesWithoutRedirect(
+        bool reportUnknownRepository
+    )
+    {
+        // A registry answers the tag list of an unknown repository with 404 or with no tags.
+        var registry = new FakeOciRegistryClient
+        {
+            FindTagListFailure = reportUnknownRepository ? FindUnknownRepository : null,
+        };
+
+        var result = await TryPublishAsync(registry, "new", "1.0.0", "old");
+        var repeated = await TryPublishAsync(registry, "new", "1.0.0", "old");
+
+        var publication = result.RequireValue();
+        await Assert.That(publication.RedirectedIds).IsEmpty();
+        await Assert.That(publication.Warnings).IsEmpty();
+        await Assert
+            .That(publication.Notes.Single())
+            .IsEqualTo("'old' was never published in source 'private', so no redirect was added.");
+        await Assert.That(repeated.RequireValue().Notes).IsEquivalentTo(publication.Notes);
+        await Assert.That(registry.FindManifest(NewRepository, "1.0.0")).IsNotNull();
+        await Assert.That(registry.FindManifest(OldRepository, RedirectTag)).IsNull();
+    }
+
+    [Test]
+    public async Task Publish_WhenOnlySomeOldPacksWerePublished_RedirectsThose()
+    {
+        var registry = new FakeOciRegistryClient { FindTagListFailure = FindUnknownRepository };
+        await PublishAsync(registry, "old-published", "1.0.0");
+
+        var result = await TryPublishAsync(registry, "new", "1.0.0", "old", "old-published");
+
+        var publication = result.RequireValue();
+        await Assert.That(publication.RedirectedIds).IsEquivalentTo(["old-published"]);
+        await Assert.That(publication.Warnings).IsEmpty();
+        await Assert.That(publication.Notes.Single()).Contains("'old' was never published");
+        await Assert
+            .That(registry.FindManifest("team/packs/old-published", RedirectTag))
+            .IsNotNull();
+        await Assert.That(registry.FindManifest(OldRepository, RedirectTag)).IsNull();
+    }
+
+    [Test]
+    public async Task Publish_WhenOldPackIsPublishedLater_AddsRedirectOnRepeatedRun()
+    {
+        var registry = new FakeOciRegistryClient();
+        await PublishAsync(registry, "new", "1.0.0", "old");
+        await PublishAsync(registry, "old", "1.0.0");
+
+        var result = await TryPublishAsync(registry, "new", "1.0.0", "old");
+
+        await Assert.That(result.RequireValue().RedirectedIds).IsEquivalentTo(["old"]);
+        await Assert.That(result.RequireValue().Notes).IsEmpty();
+        await Assert.That(registry.FindManifest(OldRepository, RedirectTag)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Publish_WhenOldRepositoryCannotBeListed_KeepsVersionError()
+    {
+        var registry = new FakeOciRegistryClient
+        {
+            FindTagListFailure = _ => new(OciRegistryFailureKind.AuthorizationDenied, "denied"),
+        };
+
+        var result = await TryPublishAsync(registry, "new", "1.0.0", "old");
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("'old@1.0.0' is not published");
+        await Assert.That(registry.FindManifest(NewRepository, "1.0.0")).IsNull();
+    }
+
+    private static OciRegistryFailure? FindUnknownRepository(string repository) =>
+        repository is "team/packs/old-published"
+            ? null
+            : new(OciRegistryFailureKind.NotFound, "not found");
+
+    [Test]
     public async Task Publish_WhenRedirectFails_ReportsItAndCompletesOnRetry()
     {
         var registry = new FakeOciRegistryClient();

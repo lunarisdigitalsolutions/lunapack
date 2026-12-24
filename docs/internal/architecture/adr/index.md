@@ -126,6 +126,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0120](0120-pin-the-exact-dotnet-sdk-for-locked-restores.md)                | Target .NET 11, pin the exact SDK and check lock alignment before locked restore.       |
 | [ADR-0121](0121-flatten-maintained-packs-and-name-them-by-family.md)            | Keep maintained packs flat and name them `{family}-{capability}[-{variant}]`.           |
 | [ADR-0122](0122-report-cli-benchmarks-before-gating-them.md)                    | Keep sanity timing gates and add report-only CLI benchmarks with counter baselines.     |
+| [ADR-0123](0123-skip-redirects-for-packs-a-registry-never-contained.md)         | Publish a renamed pack without a redirect when the registry has no earlier repository.  |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

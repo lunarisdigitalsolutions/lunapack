@@ -15,11 +15,25 @@ internal sealed class OciPackRedirectPublisher(
 {
     private readonly OciPackRedirectStore _store = new(registryClient, credentialCoordinator);
 
+    /// <param name="MissingIds">Earlier IDs that still need a redirect.</param>
+    /// <param name="NeverPublishedIds">Earlier IDs that have no repository in the source.</param>
+    internal sealed record Plan(
+        IReadOnlyList<string> MissingIds,
+        IReadOnlyList<string> NeverPublishedIds
+    );
+
+    private enum ReplacedRelease
+    {
+        Redirected,
+        NeedsRedirect,
+        NeverPublished,
+    }
+
     /// <summary>
     /// Checks every replaced release before anything is published and returns the IDs that still
     /// need a redirect.
     /// </summary>
-    public async Task<ManifestOperationResult<IReadOnlyList<string>>> PlanAsync(
+    public async Task<ManifestOperationResult<Plan>> PlanAsync(
         string projectDirectory,
         ProjectConfiguration.OciSource source,
         OciPackRedirectStore.Location location,
@@ -31,7 +45,7 @@ internal sealed class OciPackRedirectPublisher(
         var replacedIds = pack.Replaces ?? [];
         if (replacedIds.Count == 0)
         {
-            return ManifestOperationResult<IReadOnlyList<string>>.Success([]);
+            return ManifestOperationResult<Plan>.Success(new([], []));
         }
 
         if (pack.Draft)
@@ -68,9 +82,10 @@ internal sealed class OciPackRedirectPublisher(
         }
 
         var missing = new List<string>();
+        var neverPublished = new List<string>();
         foreach (var replacedId in replacedIds)
         {
-            var needsRedirect = await NeedsRedirectAsync(
+            var release = await FindReplacedReleaseAsync(
                 projectDirectory,
                 source,
                 location,
@@ -79,18 +94,22 @@ internal sealed class OciPackRedirectPublisher(
                 versionTag,
                 cancellationToken
             );
-            if (!needsRedirect.IsSuccess)
+            if (!release.IsSuccess)
             {
-                return Failure(needsRedirect.Error!);
+                return Failure(release.Error!);
             }
 
-            if (needsRedirect.Value)
+            if (release.Value == ReplacedRelease.NeedsRedirect)
             {
                 missing.Add(replacedId);
             }
+            else if (release.Value == ReplacedRelease.NeverPublished)
+            {
+                neverPublished.Add(replacedId);
+            }
         }
 
-        return await PrepareRedirectsAsync(
+        var prepared = await PrepareRedirectsAsync(
             projectDirectory,
             source,
             location,
@@ -98,9 +117,12 @@ internal sealed class OciPackRedirectPublisher(
             missing,
             cancellationToken
         );
+        return prepared.IsSuccess
+            ? ManifestOperationResult<Plan>.Success(new(missing, neverPublished))
+            : Failure(prepared.Error!);
     }
 
-    private async Task<ManifestOperationResult<IReadOnlyList<string>>> PrepareRedirectsAsync(
+    private async Task<ManifestOperationResult<bool>> PrepareRedirectsAsync(
         string projectDirectory,
         ProjectConfiguration.OciSource source,
         OciPackRedirectStore.Location location,
@@ -122,11 +144,11 @@ internal sealed class OciPackRedirectPublisher(
             );
             if (!prepared.IsSuccess)
             {
-                return Failure(prepared.Error!);
+                return ManifestOperationResult<bool>.Failure(prepared.Error!);
             }
         }
 
-        return ManifestOperationResult<IReadOnlyList<string>>.Success(replacedIds);
+        return ManifestOperationResult<bool>.Success(true);
     }
 
     /// <summary>Publishes the planned redirects after the new pack is available.</summary>
@@ -135,14 +157,14 @@ internal sealed class OciPackRedirectPublisher(
         ProjectConfiguration.OciSource source,
         OciPackRedirectStore.Location location,
         PackManifest pack,
-        IReadOnlyList<string> plannedIds,
+        Plan plan,
         PackPublicationResult publication,
         CancellationToken cancellationToken
     )
     {
         var completed = new List<string>();
         var failures = new List<string>();
-        foreach (var replacedId in plannedIds)
+        foreach (var replacedId in plan.MissingIds)
         {
             var redirect = await _store.PublishAsync(
                 projectDirectory,
@@ -174,8 +196,13 @@ internal sealed class OciPackRedirectPublisher(
             );
         }
 
+        // An ID without a repository has no release to redirect and no other versions to report.
+        IReadOnlyList<string> redirectedIds =
+        [
+            .. (pack.Replaces ?? []).Except(plan.NeverPublishedIds, StringComparer.Ordinal),
+        ];
         var warnings = new List<string>();
-        foreach (var replacedId in pack.Replaces ?? [])
+        foreach (var replacedId in redirectedIds)
         {
             var warning = await DescribeRemainingReleasesAsync(
                 projectDirectory,
@@ -194,13 +221,19 @@ internal sealed class OciPackRedirectPublisher(
         return ManifestOperationResult<PackPublicationResult>.Success(
             publication with
             {
-                RedirectedIds = [.. pack.Replaces ?? []],
+                RedirectedIds = redirectedIds,
+                Notes =
+                [
+                    .. plan.NeverPublishedIds.Select(replacedId =>
+                        $"'{replacedId}' was never published in source '{source.Name}', so no redirect was added."
+                    ),
+                ],
                 Warnings = warnings,
             }
         );
     }
 
-    private async Task<ManifestOperationResult<bool>> NeedsRedirectAsync(
+    private async Task<ManifestOperationResult<ReplacedRelease>> FindReplacedReleaseAsync(
         string projectDirectory,
         ProjectConfiguration.OciSource source,
         OciPackRedirectStore.Location location,
@@ -220,7 +253,7 @@ internal sealed class OciPackRedirectPublisher(
         );
         if (existing.Value is not { } redirect)
         {
-            return ManifestOperationResult<bool>.Failure(existing.Error!);
+            return ManifestOperationResult<ReplacedRelease>.Failure(existing.Error!);
         }
 
         if (redirect.ReplacedBy is { } replacedBy)
@@ -229,8 +262,8 @@ internal sealed class OciPackRedirectPublisher(
             return
                 string.Equals(replacedBy, pack.Id, StringComparison.Ordinal)
                 || pack.Replaces!.Contains(replacedBy, StringComparer.Ordinal)
-                ? ManifestOperationResult<bool>.Success(false)
-                : ManifestOperationResult<bool>.Failure(
+                ? ManifestOperationResult<ReplacedRelease>.Success(ReplacedRelease.Redirected)
+                : ManifestOperationResult<ReplacedRelease>.Failure(
                     $"Pack '{replacedId}@{pack.Version}' already redirects to '{replacedBy}' in source '{source.Name}'. Add '{replacedBy}' to 'replaces' when '{pack.Id}' replaces it too."
                 );
         }
@@ -238,7 +271,7 @@ internal sealed class OciPackRedirectPublisher(
         var repository = OciRepositoryTagMapper.CreateRepository(source, replacedId);
         if (repository.Value is not { } repositoryName)
         {
-            return ManifestOperationResult<bool>.Failure(repository.Error!);
+            return ManifestOperationResult<ReplacedRelease>.Failure(repository.Error!);
         }
 
         var release = await credentialCoordinator.ExecuteAsync(
@@ -257,14 +290,63 @@ internal sealed class OciPackRedirectPublisher(
         );
         if (release.IsSuccess)
         {
-            return ManifestOperationResult<bool>.Success(true);
+            return ManifestOperationResult<ReplacedRelease>.Success(ReplacedRelease.NeedsRedirect);
         }
 
-        return ManifestOperationResult<bool>.Failure(
-            release.Failure?.Kind == OciRegistryFailureKind.NotFound
+        var isNotFound = release.Failure?.Kind == OciRegistryFailureKind.NotFound;
+        if (
+            isNotFound
+            && await HasNoRepositoryAsync(
+                projectDirectory,
+                source,
+                location,
+                repositoryName,
+                cancellationToken
+            )
+        )
+        {
+            return ManifestOperationResult<ReplacedRelease>.Success(ReplacedRelease.NeverPublished);
+        }
+
+        return ManifestOperationResult<ReplacedRelease>.Failure(
+            isNotFound
                 ? $"Pack '{pack.Id}@{pack.Version}' replaces '{replacedId}', but '{replacedId}@{pack.Version}' is not published in source '{source.Name}'. A rename applies to the same version only."
                 : $"OCI source '{source.Name}' repository '{repositoryName}': Unable to check the replaced release '{versionTag}'. {release.Failure?.Message}"
         );
+    }
+
+    /// <summary>
+    /// Returns true only when the registry reports that the repository is unknown or has no tags.
+    /// A missing manifest alone does not show this, because registries answer it the same way for
+    /// a missing tag and for a missing repository. Any other answer counts as an existing
+    /// repository, so that a wrong version is still reported.
+    /// </summary>
+    private async Task<bool> HasNoRepositoryAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        OciPackRedirectStore.Location location,
+        string repository,
+        CancellationToken cancellationToken
+    )
+    {
+        var listed = await credentialCoordinator.ExecuteAsync(
+            projectDirectory,
+            source,
+            credential =>
+                registryClient.ListTagsAsync(
+                    location.Registry,
+                    repository,
+                    credential,
+                    location.PartitionId,
+                    ResourceLimits.Default.FilesPerGraph,
+                    CatalogManifestBudget.MaximumManifestBytes,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+        return listed.Value is { } tags
+            ? tags.Count == 0
+            : listed.Failure?.Kind == OciRegistryFailureKind.NotFound;
     }
 
     private async Task<string?> DescribeRemainingReleasesAsync(
@@ -314,6 +396,6 @@ internal sealed class OciPackRedirectPublisher(
             : $"These versions of '{replacedId}' are not renamed: {string.Join(", ", remaining)}. Publish the same versions of '{packId}' with 'replaces' to redirect them.";
     }
 
-    private static ManifestOperationResult<IReadOnlyList<string>> Failure(string error) =>
-        ManifestOperationResult<IReadOnlyList<string>>.Failure(error);
+    private static ManifestOperationResult<Plan> Failure(string error) =>
+        ManifestOperationResult<Plan>.Failure(error);
 }

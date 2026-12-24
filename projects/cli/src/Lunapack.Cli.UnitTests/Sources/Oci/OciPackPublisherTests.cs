@@ -1460,6 +1460,8 @@ public sealed partial class OciPackPublisherTests
 
         public Func<string, OciRegistryFailure?>? FindBlobPushFailure { get; set; }
 
+        public Func<string, OciRegistryFailure?>? FindTagListFailure { get; set; }
+
         public int RequestCalls { get; private set; }
 
         public int PushedBlobCount { get; private set; }
@@ -1560,6 +1562,13 @@ public sealed partial class OciPackPublisherTests
         )
         {
             RequestCalls++;
+            if (FindTagListFailure?.Invoke(repository) is { } tagListFailure)
+            {
+                return Task.FromResult(
+                    OciRegistryResult<IReadOnlyList<string>>.Failed(tagListFailure)
+                );
+            }
+
             var prefix = $"{repository}:";
             IReadOnlyList<string> tags;
             lock (_stateLock)

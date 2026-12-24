@@ -9,6 +9,18 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
+  `luna publish` now work with a pack whose external Git source holds many
+  files under its source path, also with `--dry-run`. Before, they failed as
+  soon as the file listing of that path was longer than 65,536 characters, at
+  about 770 files, with "External source snapshot enumeration exceeds its
+  67108864 byte limit (at least 65536 bytes read)". Luna now reports that
+  limit only for a listing that really is longer than 64 MiB.
+
+## Version 1.13.0 - 2026-12-24
+
+### Fixed
+
 - On Linux and macOS, `luna` installed with npm now starts Luna. Before, every
   command printed nothing and exited with code 0.
 - `luna install` and `luna update` no longer crash when a pack parameter needs a
@@ -27,13 +39,11 @@ Update this section before creating a release tag.
   not managed by LunaPack". Luna reports the target as skipped and does not
   record it in `lunapack-lock.yml`, so later updates and `luna uninstall` leave
   the file unchanged.
-- `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
-  `luna publish` now work with a pack whose external Git source holds many
-  files under its source path, also with `--dry-run`. Before, they failed as
-  soon as the file listing of that path was longer than 65,536 characters, at
-  about 770 files, with "External source snapshot enumeration exceeds its
-  67108864 byte limit (at least 65536 bytes read)". Luna now reports that
-  limit only for a listing that really is longer than 64 MiB.
+- `luna publish` now publishes a pack that declares `replaces` to an OCI source
+  that never contained the earlier ID, for example a new registry. Before, the
+  command failed with "is not published in source". Luna adds no redirect for
+  that ID and reports it. The command still fails when the source contains the
+  earlier ID but not the same version.
 
 ## Version 1.12.0 - 2026-12-24
 

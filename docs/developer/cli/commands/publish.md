@@ -45,6 +45,20 @@ When `pack.yml` declares `replaces`, Luna also redirects each earlier ID:
 3. It adds a redirect to the repository of each earlier ID. The earlier release
    is not changed or deleted.
 
+An earlier ID that was never published in the target source needs no redirect,
+for example when you publish to a new registry. Luna skips that ID, publishes
+the pack, and reports:
+
+```text
+'old' was never published in source 'registry', so no redirect was added.
+```
+
+Luna skips an earlier ID only when the registry reports that its repository is
+unknown or has no tags. If the repository has tags but not this version, the
+command fails, because a rename applies to the same version only. If you publish
+the earlier release to this source later, run the command again with unchanged
+content to add the redirect.
+
 The credentials need push access to all of these repositories. Luna warns about
 versions of an earlier ID that are not renamed yet. Draft packs cannot replace
 published packs. Enable
