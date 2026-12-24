@@ -110,6 +110,11 @@ if [[ "$os" == "win" && "$platform" != "x64" ]]; then
 	exit 1
 fi
 
+# The locked restore below stays authoritative when PowerShell is unavailable.
+if command -v pwsh >/dev/null 2>&1; then
+	pwsh -NoLogo -NoProfile -NonInteractive -File "$script_dir/scripts/Test-DotnetSdkAlignment.ps1"
+fi
+
 dotnet restore "$project_path" --locked-mode
 
 publish_arguments=(

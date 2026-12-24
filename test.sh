@@ -43,6 +43,11 @@ esac
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# The locked restore below stays authoritative when PowerShell is unavailable.
+if command -v pwsh >/dev/null 2>&1; then
+	pwsh -NoLogo -NoProfile -NonInteractive -File "$script_dir/scripts/Test-DotnetSdkAlignment.ps1"
+fi
+
 if ((${#suites[@]} == 0)); then
 	solution_path="$script_dir/projects/cli/src/Lunapack.slnx"
 	dotnet restore "$solution_path" --locked-mode

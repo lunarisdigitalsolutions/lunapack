@@ -8,6 +8,11 @@ param(
 	[string]$Configuration = 'Debug'
 )
 
+& (Join-Path $PSScriptRoot 'scripts/Test-DotnetSdkAlignment.ps1')
+if ($LASTEXITCODE -ne 0) {
+	exit $LASTEXITCODE
+}
+
 if (-not $PSBoundParameters.ContainsKey('Suite')) {
 	$solutionPath = Join-Path $PSScriptRoot 'projects/cli/src/Lunapack.slnx'
 	& dotnet restore $solutionPath --locked-mode

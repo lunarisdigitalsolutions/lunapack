@@ -60,6 +60,11 @@ $commonArguments = @(
 	$runtime
 )
 
+& (Join-Path $PSScriptRoot 'scripts/Test-DotnetSdkAlignment.ps1')
+if ($LASTEXITCODE -ne 0) {
+	exit $LASTEXITCODE
+}
+
 $restoreArguments = @(
 	'restore'
 	$projectPath
