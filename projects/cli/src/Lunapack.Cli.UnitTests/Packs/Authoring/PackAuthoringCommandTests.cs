@@ -820,13 +820,11 @@ public sealed class PackAuthoringCommandTests
 
         await Assert.That(commandExit).IsEqualTo(0);
         await Assert.That(fileExit).IsEqualTo(0);
-        var hooks =
-            manifest.Hooks ?? throw new InvalidOperationException("Hooks were not persisted.");
-        var postInstall =
-            hooks.PostInstall
+        var hooks = manifest.Hooks
+            ?? throw new InvalidOperationException("Hooks were not persisted.");
+        var postInstall = hooks.PostInstall
             ?? throw new InvalidOperationException("Post-install hooks were not persisted.");
-        var preInstall =
-            hooks.PreInstall
+        var preInstall = hooks.PreInstall
             ?? throw new InvalidOperationException("Pre-install hooks were not persisted.");
         await Assert.That(postInstall.Single().Command).IsEqualTo("npm");
         await Assert.That(postInstall.Single().Arguments).IsEquivalentTo(["install"]);
@@ -932,10 +930,9 @@ public sealed class PackAuthoringCommandTests
 
         await Assert.That(instructionExit).IsEqualTo(0);
         await Assert.That(replaceExit).IsEqualTo(0);
-        var hooks =
-            manifest.Hooks ?? throw new InvalidOperationException("Hooks were not persisted.");
-        var preInstall =
-            hooks.PreInstall
+        var hooks = manifest.Hooks
+            ?? throw new InvalidOperationException("Hooks were not persisted.");
+        var preInstall = hooks.PreInstall
             ?? throw new InvalidOperationException("Pre-install hooks were not persisted.");
         await Assert.That(preInstall).Count().IsEqualTo(2);
         await Assert.That(preInstall[0].File).IsEqualTo("scripts/setup.ps1");

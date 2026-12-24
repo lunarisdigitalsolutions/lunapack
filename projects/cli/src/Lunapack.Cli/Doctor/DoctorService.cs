@@ -22,10 +22,10 @@ internal sealed class DoctorService(
     public const int NetworkSourceTimeoutSeconds = 5;
     private const int GitVersionTimeoutSeconds = 3;
     private const int OverallNetworkTimeoutSeconds = 20;
-    private readonly TimeSpan _networkSourceTimeout =
-        networkSourceTimeout ?? TimeSpan.FromSeconds(NetworkSourceTimeoutSeconds);
-    private readonly TimeSpan _overallNetworkTimeout =
-        overallNetworkTimeout ?? TimeSpan.FromSeconds(OverallNetworkTimeoutSeconds);
+    private readonly TimeSpan _networkSourceTimeout = networkSourceTimeout
+        ?? TimeSpan.FromSeconds(NetworkSourceTimeoutSeconds);
+    private readonly TimeSpan _overallNetworkTimeout = overallNetworkTimeout
+        ?? TimeSpan.FromSeconds(OverallNetworkTimeoutSeconds);
 
     public async Task<DoctorReport> InspectAsync(
         string projectDirectory,
@@ -110,9 +110,10 @@ internal sealed class DoctorService(
             return new ProjectInspection(false, null);
         }
 
-        var pathError =
-            ValidateStatePath(configurationPath, ProjectStateStore.ConfigurationFileName)
-            ?? ValidateStatePath(lockPath, ProjectStateStore.LockFileName);
+        var pathError = ValidateStatePath(
+            configurationPath,
+            ProjectStateStore.ConfigurationFileName
+        ) ?? ValidateStatePath(lockPath, ProjectStateStore.LockFileName);
         if (pathError is not null)
         {
             checks.Add(

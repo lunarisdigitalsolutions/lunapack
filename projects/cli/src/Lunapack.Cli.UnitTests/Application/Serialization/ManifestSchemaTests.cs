@@ -903,12 +903,11 @@ public sealed class ManifestSchemaTests
         using var schema = JsonDocument.Parse(
             File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "pack.schema.json"))
         );
-        var pattern =
-            schema
-                .RootElement.GetProperty("properties")
-                .GetProperty("id")
-                .GetProperty("pattern")
-                .GetString()
+        var pattern = schema
+            .RootElement.GetProperty("properties")
+            .GetProperty("id")
+            .GetProperty("pattern")
+            .GetString()
             ?? throw new InvalidOperationException("Pack ID schema pattern is missing.");
         await Assert
             .That(
@@ -972,12 +971,11 @@ public sealed class ManifestSchemaTests
         using var schema = JsonDocument.Parse(
             File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "pack.schema.json"))
         );
-        var pattern =
-            schema
-                .RootElement.GetProperty("properties")
-                .GetProperty("homepage")
-                .GetProperty("pattern")
-                .GetString()
+        var pattern = schema
+            .RootElement.GetProperty("properties")
+            .GetProperty("homepage")
+            .GetProperty("pattern")
+            .GetString()
             ?? throw new InvalidOperationException("Pack homepage schema pattern is missing.");
         await Assert
             .That(
@@ -2072,10 +2070,10 @@ public sealed class ManifestSchemaTests
     {
         using var schema = LoadOciSchema(schemaFileName);
         return schema
-                .RootElement.GetProperty("definitions")
-                .GetProperty(definitionName)
-                .GetProperty("format")
-                .GetString()
+            .RootElement.GetProperty("definitions")
+            .GetProperty(definitionName)
+            .GetProperty("format")
+            .GetString()
             ?? throw new InvalidOperationException(
                 $"Schema format for '{definitionName}' is missing."
             );
@@ -2099,12 +2097,12 @@ public sealed class ManifestSchemaTests
     {
         using var schema = LoadOciSchema(schemaFileName);
         return schema
-                .RootElement.GetProperty("definitions")
-                .GetProperty(definitionName)
-                .GetProperty("properties")
-                .GetProperty(propertyName)
-                .GetProperty("$ref")
-                .GetString()
+            .RootElement.GetProperty("definitions")
+            .GetProperty(definitionName)
+            .GetProperty("properties")
+            .GetProperty(propertyName)
+            .GetProperty("$ref")
+            .GetString()
             ?? throw new InvalidOperationException(
                 $"Schema reference for '{definitionName}.{propertyName}' is missing."
             );
@@ -2218,12 +2216,11 @@ public sealed class ManifestSchemaTests
     )
     {
         using var schema = LoadOciSchema(schemaFileName);
-        var pattern =
-            schema
-                .RootElement.GetProperty("definitions")
-                .GetProperty(definitionName)
-                .GetProperty("pattern")
-                .GetString()
+        var pattern = schema
+            .RootElement.GetProperty("definitions")
+            .GetProperty(definitionName)
+            .GetProperty("pattern")
+            .GetString()
             ?? throw new InvalidOperationException(
                 $"Schema pattern for '{definitionName}' is missing."
             );

@@ -3,6 +3,6 @@
     "*.{md,mdx}": "markdownlint --fix"
   },
   "devDependencies": {
-    "markdownlint-cli": "0.49.1"
+    "markdownlint-cli": "0.50.1"
   }
 }

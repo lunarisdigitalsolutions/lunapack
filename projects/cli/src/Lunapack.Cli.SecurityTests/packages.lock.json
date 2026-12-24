@@ -4,15 +4,15 @@
     "net11.0": {
       "CSharpier.MsBuild": {
         "type": "Direct",
-        "requested": "[1.3.0, )",
-        "resolved": "1.3.0",
-        "contentHash": "jzzLpmz7F6LyBh5FTZy8/4dEYVcAG9VjBPKryZ82LIoUuupcBkCSXzaeS/4oYcp/rBC8yVLcDstJ8CIv9n2IFw=="
+        "requested": "[1.4.3, )",
+        "resolved": "1.4.3",
+        "contentHash": "FUmR/ixFBiWVGQzUKket6dPPR40MK1CINg0XhvPSStalhpCm7JMTMCHM0Wwla5dK0tw+BuKdAMFF+5i1gNBQgQ=="
       },
       "Meziantou.Analyzer": {
         "type": "Direct",
-        "requested": "[3.0.344, )",
-        "resolved": "3.0.344",
-        "contentHash": "SoujFQ4sDV+tx0NzVKq6mfjpguPJHySmylKoSJvh/FlHc38Dd4R43a9kNF1zH8inxtB40pzkbgUuk5Sk2l3PWA=="
+        "requested": "[3.0.358, )",
+        "resolved": "3.0.358",
+        "contentHash": "pq9MYKWHnFsV3qX7/jBMbKVqyoPrJA7OcFcWoo6WSKj5cO04F9tB0KV0iemm65PsIcuH9Ljilwi9l7yFkEFhFw=="
       },
       "Spectre.Console.Testing": {
         "type": "Direct",
@@ -25,24 +25,24 @@
       },
       "System.IO.Abstractions.TestingHelpers": {
         "type": "Direct",
-        "requested": "[23.1.0, )",
-        "resolved": "23.1.0",
-        "contentHash": "e03Q/r4YHGAnA8TOPO3+u627dRPUbFcHG/XkIgneEKKdvv7tC6zIKfj+fd6r1IcEgcRkvdWQKHXhNfwh1A8lOA==",
+        "requested": "[23.1.1, )",
+        "resolved": "23.1.1",
+        "contentHash": "n3Mw6udtGpoCvdWQYCFifsudhCZeFFA2QCeHD/KjqhB+QwALlLAMO0Ohw78ccofwhCft65LEIwyV06hptBXAsQ==",
         "dependencies": {
-          "TestableIO.System.IO.Abstractions.TestingHelpers": "23.1.0"
+          "TestableIO.System.IO.Abstractions.TestingHelpers": "23.1.1"
         }
       },
       "TUnit": {
         "type": "Direct",
-        "requested": "[1.90.5, )",
-        "resolved": "1.90.5",
-        "contentHash": "FheTqC8qd4CGaND0omIm4uivp9aUsmQcjAFgMDclrYFWe2DMrWDsJtF583//q3kJ/Y1c5I2UAHBk49Bet2vp8A==",
+        "requested": "[1.95.6, )",
+        "resolved": "1.95.6",
+        "contentHash": "/ULBXbLD9qJ9pP0W21Jr5nHso7Ogs1gBE2/ZdCO7Gl+Nn950BIXqiXCN2zx/zoisKx11NreXTxPqFYmrRta4BA==",
         "dependencies": {
           "Microsoft.Testing.Extensions.CodeCoverage": "18.12.0",
           "Microsoft.Testing.Extensions.Telemetry": "2.5.3",
           "Microsoft.Testing.Extensions.TrxReport": "2.5.3",
-          "TUnit.Assertions": "1.90.5",
-          "TUnit.Engine": "1.90.5"
+          "TUnit.Assertions": "1.95.6",
+          "TUnit.Engine": "1.95.6"
         }
       },
       "Azure.Core": {
@@ -179,25 +179,25 @@
       },
       "TestableIO.System.IO.Abstractions": {
         "type": "Transitive",
-        "resolved": "23.1.0",
-        "contentHash": "qjFP81HmvWUknpayYKNrwssB9OOaFjZlURL3pXuuAkRJ7ppmlGMX3M4Gj/MOcfHivi+LYoGk83dchqTecyK8Nw==",
+        "resolved": "23.1.1",
+        "contentHash": "Ott70FvlLUs7TShQNxMnRQuoeg6FDHzAj+xDYz/qkXRyqJfbJSg+ztwOsoYY2NeTd0cRGt/wv+Gjuz1SY+Loxw==",
         "dependencies": {
           "Testably.Abstractions.FileSystem.Interface": "11.1.0"
         }
       },
       "TestableIO.System.IO.Abstractions.TestingHelpers": {
         "type": "Transitive",
-        "resolved": "23.1.0",
-        "contentHash": "VEUGfp8BvWTbqIz2wKuijEsOwYW9mdAgDmvByjIZVuYv9Po/acEETFax6svxa+0/aPw//yYbDOiBeH4xlmoDYw==",
+        "resolved": "23.1.1",
+        "contentHash": "QuWLpmMyeWlgVTfGNRyVSB1hrdp/Ck5WqI4vyRNkX77x95kxVkRjHVelq3yGi8No6HKZLzMxx/8qiWqlWfynDw==",
         "dependencies": {
-          "TestableIO.System.IO.Abstractions.Wrappers": "23.1.0",
+          "TestableIO.System.IO.Abstractions.Wrappers": "23.1.1",
           "Testably.Abstractions.FileSystem.Interface": "11.1.0"
         }
       },
       "TestableIO.System.IO.Abstractions.Wrappers": {
         "type": "Transitive",
-        "resolved": "23.1.0",
-        "contentHash": "GQLGGQQ11UPcP2dKmmNqRtynom5i7TLI+gJosfxAazuH4KObUQv19DxCugO9YFxvTCRk6QCm02Tb/EYYg8oJkw==",
+        "resolved": "23.1.1",
+        "contentHash": "JxCzAnfAUxLcv+D2sQmuhXlgTffEDrGhL+nUW6jiduvHTzdtAvv5oT4fH/8t9xc6JqGGj9WcF+Uj7OTNuxGyGQ==",
         "dependencies": {
           "Testably.Abstractions.FileSystem.Interface": "11.1.0"
         }
@@ -209,23 +209,23 @@
       },
       "TUnit.Assertions": {
         "type": "Transitive",
-        "resolved": "1.90.5",
-        "contentHash": "A3QcnkC0RBk58vvcqHbYzMaVdwwH0Art3RUFmQzmHq0/RScjCBjqoNWlF1ys0idpJr4pWmytt5z/PJV9f1wsoA=="
+        "resolved": "1.95.6",
+        "contentHash": "vaIUENVxLGx0q28xkg9ycocQa/7ZYf3R6piS7esp4zZ3gVP6c9QgNtgWpHGyYXFLS/vTwzFBK6f7xOz3NQCutA=="
       },
       "TUnit.Core": {
         "type": "Transitive",
-        "resolved": "1.90.5",
-        "contentHash": "U6hrPsbYdmAGOdip4qBjSqmvKkSu7X44X5vYv8uSh25icBC1+LuUIfU2j3hd4vvoaigySGb9b+ILMFJmpZ8Ehw=="
+        "resolved": "1.95.6",
+        "contentHash": "DJkiCe550Py4Ivl+Y+i1wwRZRVOPR4L1UdKHiVaw2XTUI+0rfKLX84WsTZKY2nGiD2aUuh5vqoZ1dz7Bm8L58g=="
       },
       "TUnit.Engine": {
         "type": "Transitive",
-        "resolved": "1.90.5",
-        "contentHash": "umCQ7zH5vBE2spcjXpiYoEb39zz/tOBhbKXnY6kgPUpaDsD/l2C0lB491ScliXEro98Y6h4z0SOvUphLQyPZKw==",
+        "resolved": "1.95.6",
+        "contentHash": "VWwh/UpbFiDoXLyfgNEcsWup/UKYrmAmp1Que4XzyGN/rxLGiILEtWreP7yijfGdfu0IJEL9ep2BVukwAUQplQ==",
         "dependencies": {
           "Microsoft.Testing.Extensions.TrxReport.Abstractions": "2.5.3",
           "Microsoft.Testing.Platform": "2.5.3",
           "Microsoft.Testing.Platform.MSBuild": "2.5.3",
-          "TUnit.Core": "1.90.5"
+          "TUnit.Core": "1.95.6"
         }
       },
       "luna": {
@@ -233,12 +233,12 @@
         "dependencies": {
           "Azure.Containers.ContainerRegistry": "[1.4.0, )",
           "Azure.Identity": "[1.21.0, )",
-          "Microsoft.Extensions.FileSystemGlobbing": "[11.0.0, )",
-          "NuGet.Versioning": "[8.0.0, )",
-          "Scriban": "[7.6.1, )",
+          "Microsoft.Extensions.FileSystemGlobbing": "[11.0.1, )",
+          "NuGet.Versioning": "[8.0.1, )",
+          "Scriban": "[7.7.0, )",
           "Spectre.Console": "[0.57.2, )",
-          "System.CommandLine": "[3.0.0, )",
-          "System.IO.Abstractions": "[23.1.0, )",
+          "System.CommandLine": "[3.0.1, )",
+          "System.IO.Abstractions": "[23.1.1, )",
           "YamlDotNet": "[18.1.2, )"
         }
       },
@@ -262,21 +262,21 @@
       },
       "Microsoft.Extensions.FileSystemGlobbing": {
         "type": "CentralTransitive",
-        "requested": "[11.0.0, )",
-        "resolved": "11.0.0",
-        "contentHash": "Ycwu/y22NK/ZyJpaFRJc4FB88mjOnsttk2AVHaKgEeShq0vodXZ4FJErpMM2Jju3r3t/2VYWrcHuIxj3ZT/aow=="
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "7PcrseiFGDHt8LAGL1gq8CcGvHH/64/UByj8chrbg1UpI11nIg1vxG03UgbWtMZRA36OPbHd1tft/YaN5CXbWg=="
       },
       "NuGet.Versioning": {
         "type": "CentralTransitive",
-        "requested": "[8.0.0, )",
-        "resolved": "8.0.0",
-        "contentHash": "BvQniE/cRs8wpEhR3iVWMab3LUgz7QStiVVzlOairH1a7VtqA8Wwsbf4HarVYq6gjoZ2max1U4XeaG/IAdAWIw=="
+        "requested": "[8.0.1, )",
+        "resolved": "8.0.1",
+        "contentHash": "wZgNkIgvMznTQ4LCD9CA8+XjvovmvgoqNzAGpacj8jX5MLRFHnrbtIht87dbecGgQLt/uCZ2FjT4hMSVuFpUcA=="
       },
       "Scriban": {
         "type": "CentralTransitive",
-        "requested": "[7.6.1, )",
-        "resolved": "7.6.1",
-        "contentHash": "EHEiHXenLu4qbPE+pplWzPKX937juMGW5BPVCHF8pyllWvQP0H57BAtWxiyMTk4G+aKH8iHLKgcoYSHemP6DJg=="
+        "requested": "[7.7.0, )",
+        "resolved": "7.7.0",
+        "contentHash": "xmTqRfXPH2VXY5Go2oQSbfyvy38+c9eIgyyKNZTlYgbx1+4YGLPJ0Q4xNOD0BwQwxRtyafgFT7J214kY5ZpTtg=="
       },
       "Spectre.Console": {
         "type": "CentralTransitive",
@@ -289,18 +289,18 @@
       },
       "System.CommandLine": {
         "type": "CentralTransitive",
-        "requested": "[3.0.0, )",
-        "resolved": "3.0.0",
-        "contentHash": "swNpSTl0iYJeBuvYYfaY+VxzZ5YC8wklwkqDCNOq2aTQqJzjauJfh/O3Zw93nwxspWrxvZTjT45f8VPR0ParEA=="
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "lkqtQZGPFAeKvizrKh+j8VXebU3eKAPLx/Va1mgWuljZ5960DzoaqSoX6rSLxANFAboA0J2Le0Y0We1gXh1Lyw=="
       },
       "System.IO.Abstractions": {
         "type": "CentralTransitive",
-        "requested": "[23.1.0, )",
-        "resolved": "23.1.0",
-        "contentHash": "QsO1BbLR5TLX6TaNj9PaazubbgcxKEQCjGNGQJmH078wdJZJTlhCQ4ymDVaCcuy+emjq/1HK44PM54Bcw+GgFg==",
+        "requested": "[23.1.1, )",
+        "resolved": "23.1.1",
+        "contentHash": "/VPOsO7AtJc3Gxyvy9XS9XL0F3sZZ+jIwkcVtqWugzDQLCKeI3yJbXbZsKniN2N2TC2cYUQLTTaXNE8s0kKUhg==",
         "dependencies": {
-          "TestableIO.System.IO.Abstractions": "23.1.0",
-          "TestableIO.System.IO.Abstractions.Wrappers": "23.1.0"
+          "TestableIO.System.IO.Abstractions": "23.1.1",
+          "TestableIO.System.IO.Abstractions.Wrappers": "23.1.1"
         }
       },
       "YamlDotNet": {

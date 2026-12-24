@@ -11,8 +11,8 @@ internal sealed class OciDoctorRemoteSourceProvider(
     bool? canReadStoredCredentials = null
 ) : IDoctorRemoteSourceProvider
 {
-    private readonly bool _canReadStoredCredentials =
-        canReadStoredCredentials ?? OperatingSystem.IsWindows();
+    private readonly bool _canReadStoredCredentials = canReadStoredCredentials
+        ?? OperatingSystem.IsWindows();
 
     public ProjectSourceKind Kind => ProjectSourceKind.Oci;
 

@@ -15,11 +15,18 @@
     "@docusaurus/core": "3.10.2",
     "@docusaurus/preset-classic": "3.10.2",
     "@easyops-cn/docusaurus-search-local": "0.55.3",
-    "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@fontsource-variable/space-grotesk": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/space-grotesk": "5.3.1",
     "@mdx-js/react": "3.1.1",
-    "lucide-react": "1.74.0",
+    "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
+  },
+  "overrides": {
+    "parse5": "8.1.1",
+    "serialize-javascript": "7.1.5",
+    "tinypool": "2.2.0",
+    "uuid": "11.1.1",
+    "websocket-driver": "0.8.3"
   }
 }

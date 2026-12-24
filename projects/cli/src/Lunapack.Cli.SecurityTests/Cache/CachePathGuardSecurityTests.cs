@@ -493,8 +493,7 @@ public sealed class CachePathGuardSecurityTests
                 createIfMissing: true
             );
             using var identity = WindowsIdentity.GetCurrent();
-            var userSid =
-                identity.User
+            var userSid = identity.User
                 ?? throw new InvalidOperationException("The current Windows user has no SID.");
 
             await Assert.That(save.IsSuccess).IsTrue();
@@ -570,8 +569,7 @@ public sealed class CachePathGuardSecurityTests
                 .FullName;
             var inheritedSecurity = new DirectoryInfo(inheritedDirectory).GetAccessControl();
             using var windowsIdentity = WindowsIdentity.GetCurrent();
-            var userSid =
-                windowsIdentity.User
+            var userSid = windowsIdentity.User
                 ?? throw new InvalidOperationException("The current Windows user has no SID.");
             inheritedSecurity.SetOwner(userSid);
             inheritedSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: true);
@@ -658,8 +656,7 @@ public sealed class CachePathGuardSecurityTests
         {
             var scenario = CreateInheritingLeaseScenario(temporaryRoot);
             Directory.Delete(scenario.InheritedDirectory);
-            var parent =
-                Path.GetDirectoryName(scenario.InheritedDirectory)
+            var parent = Path.GetDirectoryName(scenario.InheritedDirectory)
                 ?? throw new InvalidOperationException("The inherited directory has no parent.");
             var parentSecurity = new DirectoryInfo(parent).GetAccessControl();
             parentSecurity.AddAccessRule(
@@ -861,8 +858,7 @@ public sealed class CachePathGuardSecurityTests
         var identity = ConfiguredSourceIdentity.Create(source);
         var cache = new GitLinkCache(new FileSystem(), baseRoot);
         var entryPath = cache.GetCommitDirectory(identity, commit);
-        var sourceKey =
-            Path.GetFileName(Path.GetDirectoryName(entryPath))
+        var sourceKey = Path.GetFileName(Path.GetDirectoryName(entryPath))
             ?? throw new InvalidOperationException("The Git link entry has no source key.");
         var legacyMetadataPath = Path.Combine(baseRoot, sourceKey, commit, "metadata.json");
         Directory.CreateDirectory(Path.GetDirectoryName(legacyMetadataPath)!);
@@ -930,8 +926,7 @@ public sealed class CachePathGuardSecurityTests
             scenario.Location,
             scenario.EntryPath
         );
-        var bucketDirectory =
-            fileSystem.Path.GetDirectoryName(bucketPath)
+        var bucketDirectory = fileSystem.Path.GetDirectoryName(bucketPath)
             ?? throw new InvalidOperationException("The bucket path has no parent directory.");
         Directory.CreateDirectory(bucketDirectory);
         UserSettingsPathSecurity.Apply(bucketDirectory, directory: true);
@@ -964,8 +959,7 @@ public sealed class CachePathGuardSecurityTests
         Directory.CreateDirectory(entryRoot);
         Directory.CreateDirectory(inheritedDirectory);
         using var windowsIdentity = WindowsIdentity.GetCurrent();
-        var userSid =
-            windowsIdentity.User
+        var userSid = windowsIdentity.User
             ?? throw new InvalidOperationException("The current Windows user has no SID.");
         return new(
             new CacheLocation(

@@ -21,10 +21,10 @@ internal sealed class PackUpdateService(
     ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
-    private readonly ProjectPolicyEvaluator _policyEvaluator =
-        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
-    private readonly ISourceSwitchConfirmer _sourceSwitchConfirmer =
-        configuredSourceSwitchConfirmer ?? new DenySourceSwitchConfirmer();
+    private readonly ProjectPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
+        ?? new ProjectPolicyEvaluator();
+    private readonly ISourceSwitchConfirmer _sourceSwitchConfirmer = configuredSourceSwitchConfirmer
+        ?? new DenySourceSwitchConfirmer();
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
         configuredSourceIgnoreService;
 

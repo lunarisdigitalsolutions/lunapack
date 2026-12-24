@@ -39,20 +39,16 @@ internal static class ProjectPolicyYamlValidator
                 return sourceError;
             }
 
-            var gitError = ValidateOptionalMapping(
-                policy,
-                "git",
-                git => ValidateScalarValues(git, "requireCommitPin")
+            var gitError = ValidateOptionalMapping(policy, "git", git =>
+                ValidateScalarValues(git, "requireCommitPin")
             );
             if (gitError is not null)
             {
                 return gitError;
             }
 
-            var scriptError = ValidateOptionalMapping(
-                policy,
-                "scripts",
-                scripts => ValidateOptionalSequence(scripts, "allowedModes", ValidateScalarSequence)
+            var scriptError = ValidateOptionalMapping(policy, "scripts", scripts =>
+                ValidateOptionalSequence(scripts, "allowedModes", ValidateScalarSequence)
             );
             if (scriptError is not null)
             {
@@ -71,10 +67,8 @@ internal static class ProjectPolicyYamlValidator
     {
         foreach (var collection in new[] { "allow", "deny" })
         {
-            var error = ValidateOptionalSequence(
-                sources,
-                collection,
-                selectors => ValidateSelectors(collection, selectors)
+            var error = ValidateOptionalSequence(sources, collection, selectors =>
+                ValidateSelectors(collection, selectors)
             );
             if (error is not null)
             {

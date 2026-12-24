@@ -181,8 +181,8 @@ public sealed class CacheCleanupServiceTests : IDisposable
         );
         Directory.CreateDirectory(root);
         var validatedRoot = CachePathGuard.ValidateRoot(new FileSystem(), root);
-        var canonicalRoot =
-            validatedRoot.Value ?? throw new InvalidOperationException(validatedRoot.Error);
+        var canonicalRoot = validatedRoot.Value
+            ?? throw new InvalidOperationException(validatedRoot.Error);
         _realRoots.Add(canonicalRoot);
         return canonicalRoot;
     }

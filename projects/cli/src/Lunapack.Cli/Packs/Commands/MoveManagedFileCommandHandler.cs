@@ -36,15 +36,13 @@ internal sealed class MoveManagedFileCommandHandler(
                 projectDirectory,
                 parseResult.GetValue(workspaceOption)
             );
-            return await console.RunWithStatusAsync(
-                "Moving managed file...",
-                () =>
-                    packLifecycleService.MoveManagedFileAsync(
-                        workspaceDirectory,
-                        parseResult.GetValue(sourceArgument) ?? string.Empty,
-                        parseResult.GetValue(targetArgument) ?? string.Empty,
-                        parseResult.GetValue(saveRemapOption)
-                    )
+            return await console.RunWithStatusAsync("Moving managed file...", () =>
+                packLifecycleService.MoveManagedFileAsync(
+                    workspaceDirectory,
+                    parseResult.GetValue(sourceArgument) ?? string.Empty,
+                    parseResult.GetValue(targetArgument) ?? string.Empty,
+                    parseResult.GetValue(saveRemapOption)
+                )
             );
         });
 

@@ -161,8 +161,7 @@ internal sealed class PackAuthoringValidationService(
     {
         try
         {
-            var displayPath =
-                managedFile.ExternalSource?.SourcePath
+            var displayPath = managedFile.ExternalSource?.SourcePath
                 ?? ProjectPath.Normalize(
                     fileSystem.Path.GetRelativePath(
                         managedFile.Pack.PackDirectory,

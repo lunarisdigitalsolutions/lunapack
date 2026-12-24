@@ -20,8 +20,8 @@ internal sealed class ExternalSourceMaterializer(
 )
 {
     private const int DefaultTimeoutSeconds = 300;
-    private readonly IOperationSnapshotSecurity _snapshotSecurity =
-        snapshotSecurity ?? new OperationSnapshotSecurity();
+    private readonly IOperationSnapshotSecurity _snapshotSecurity = snapshotSecurity
+        ?? new OperationSnapshotSecurity();
 
     public async Task<ManifestOperationResult<ExternalSourceMaterialization>> MaterializeAsync(
         string projectDirectory,

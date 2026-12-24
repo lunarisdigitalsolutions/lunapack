@@ -87,8 +87,7 @@ internal static class CanonicalProjectPath
 
     private static string ResolveLinkPass(IFileSystem fileSystem, string fullPath)
     {
-        var root =
-            fileSystem.Path.GetPathRoot(fullPath)
+        var root = fileSystem.Path.GetPathRoot(fullPath)
             ?? throw new IOException("Project directory has no filesystem root.");
         var currentPath = root;
         var relativePath = fileSystem.Path.GetRelativePath(root, fullPath);
@@ -104,8 +103,7 @@ internal static class CanonicalProjectPath
                 continue;
             }
 
-            var target =
-                Directory.ResolveLinkTarget(currentPath, returnFinalTarget: true)
+            var target = Directory.ResolveLinkTarget(currentPath, returnFinalTarget: true)
                 ?? throw new IOException($"Unable to resolve directory link '{currentPath}'.");
             currentPath = target.FullName;
         }

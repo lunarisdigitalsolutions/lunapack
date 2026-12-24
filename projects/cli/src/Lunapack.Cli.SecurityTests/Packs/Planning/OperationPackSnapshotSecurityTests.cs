@@ -30,8 +30,7 @@ public sealed class OperationPackSnapshotSecurityTests
                 security,
                 CreateConsole()
             ).Snapshot(CreateDiscoveredPack(root, packDirectory), snapshotRoot);
-            var snapshot =
-                result.Value
+            var snapshot = result.Value
                 ?? throw new InvalidOperationException(result.Error ?? "Snapshot failed.");
 
             await Assert.That(result.IsSuccess).IsTrue();
@@ -67,8 +66,7 @@ public sealed class OperationPackSnapshotSecurityTests
                 security,
                 CreateConsole()
             ).Snapshot(CreateDiscoveredPack(root, packDirectory), snapshotRoot);
-            var snapshot =
-                result.Value
+            var snapshot = result.Value
                 ?? throw new InvalidOperationException(result.Error ?? "Snapshot failed.");
 
             await Assert.That(result.IsSuccess).IsTrue();

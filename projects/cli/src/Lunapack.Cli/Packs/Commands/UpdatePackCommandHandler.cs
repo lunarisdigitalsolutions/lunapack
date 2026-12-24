@@ -517,20 +517,18 @@ internal sealed class UpdatePackCommandHandler(
                 updateOptions,
                 cancellationToken
             )
-            : console.RunWithStatusAsync(
-                status,
-                () =>
-                    packUpdateService.UpdateAsync(
-                        projectDirectory,
-                        reference,
-                        dryRun,
-                        scriptMode,
-                        skipInstructions,
-                        acceptSources,
-                        promptParameters,
-                        updateOptions,
-                        cancellationToken
-                    )
+            : console.RunWithStatusAsync(status, () =>
+                packUpdateService.UpdateAsync(
+                    projectDirectory,
+                    reference,
+                    dryRun,
+                    scriptMode,
+                    skipInstructions,
+                    acceptSources,
+                    promptParameters,
+                    updateOptions,
+                    cancellationToken
+                )
             );
 
     private async Task<PackUpdateService.UpdateResult> PromptAndUpdateAsync(

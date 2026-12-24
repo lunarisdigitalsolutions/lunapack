@@ -43,8 +43,7 @@ internal sealed class LinkTargetMapper(IFileSystem fileSystem)
             }
 
             var invocationTarget = targetRemapping?.TryResolve(effectiveTarget);
-            var configuredTarget =
-                invocationTarget
+            var configuredTarget = invocationTarget
                 ?? configuredRemapping?.Resolve(effectiveTarget)
                 ?? effectiveTarget;
             var targetIsIgnored = string.Equals(
@@ -57,8 +56,7 @@ internal sealed class LinkTargetMapper(IFileSystem fileSystem)
                 continue;
             }
 
-            var remappedTarget =
-                invocationTarget
+            var remappedTarget = invocationTarget
                 ?? retainedTargets?.GetValueOrDefault(sourcePath)
                 ?? configuredTarget;
             if (claimedTargets.TryGetValue(remappedTarget, out var claimingSourcePath))

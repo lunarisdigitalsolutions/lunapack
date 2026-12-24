@@ -276,8 +276,7 @@ internal sealed class OciPackDiscovery(
             resourceLimits,
             cancellationToken
         );
-        var enumerationError =
-            repositories.Error
+        var enumerationError = repositories.Error
             ?? $"Unable to enumerate OCI repositories for source '{source.Name}'.";
         console.Warning(
             $"{enumerationError}; catalog enumeration is unavailable; directly queried {requestedPacks.Count} requested pack ID(s), so discovery remains incomplete."

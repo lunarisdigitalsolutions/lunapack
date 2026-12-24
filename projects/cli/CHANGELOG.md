@@ -7,13 +7,18 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+### Changed
+
+- The container image now uses the .NET 11 runtime dependencies on Ubuntu 26.04.
+
 ### Fixed
 
-- External Git sources with many files materialize faster and report their progress in debug logs.
-
-### Security
-
-- Updated YamlDotNet to 18.1.2, which fixes a high-severity stack exhaustion vulnerability.
+- External Git sources with many files materialize faster and report their
+  progress in debug logs.
+- On Windows, Luna now deletes Git link cache files that fail their integrity
+  check instead of leaving them in the cache.
+- Update YamlDotNet to 18.1.2, which fixes a crash caused by crafted,
+  self-referencing YAML (GHSA-r5w3-c3gf-w53h).
 
 ## Version 1.11.0 - 2026-12-05
 

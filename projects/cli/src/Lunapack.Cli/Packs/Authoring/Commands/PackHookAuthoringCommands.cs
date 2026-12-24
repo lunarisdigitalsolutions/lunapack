@@ -260,33 +260,30 @@ internal sealed class PackHookAuthoringCommands(PackAuthoringCommandContext cont
         int? replacePosition
     )
     {
-        var result = await context.UpdateManifestAsync(
-            workspace,
-            manifest =>
+        var result = await context.UpdateManifestAsync(workspace, manifest =>
+        {
+            manifest.Hooks ??= new PackManifest.PackHooks();
+            var declarations = PackHookAuthoringRules.Get(manifest.Hooks, hook);
+            if (declarations is null)
             {
-                manifest.Hooks ??= new PackManifest.PackHooks();
-                var declarations = PackHookAuthoringRules.Get(manifest.Hooks, hook);
-                if (declarations is null)
-                {
-                    declarations = [];
-                    PackHookAuthoringRules.Set(manifest.Hooks, hook, declarations);
-                }
+                declarations = [];
+                PackHookAuthoringRules.Set(manifest.Hooks, hook, declarations);
+            }
 
-                if (replacePosition is not { } position)
-                {
-                    declarations.Add(declaration);
-                    return null;
-                }
-
-                if (position <= 0 || position > declarations.Count)
-                {
-                    return $"Lifecycle hook position '{position}' does not exist in '{hook}'.";
-                }
-
-                declarations[position - 1] = declaration;
+            if (replacePosition is not { } position)
+            {
+                declarations.Add(declaration);
                 return null;
             }
-        );
+
+            if (position <= 0 || position > declarations.Count)
+            {
+                return $"Lifecycle hook position '{position}' does not exist in '{hook}'.";
+            }
+
+            declarations[position - 1] = declaration;
+            return null;
+        });
         return context.ReportMutation(result, $"Set lifecycle hook '{hook}'.");
     }
 

@@ -43,26 +43,24 @@ internal sealed class PackLifecycleService(
     ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
-    private readonly GitPackMaterializer _gitPackMaterializer =
-        configuredGitPackMaterializer
+    private readonly GitPackMaterializer _gitPackMaterializer = configuredGitPackMaterializer
         ?? new GitPackMaterializer(fileSystem, new GitProcessRunner(), console, transportPolicy);
     private readonly CliConsole _console = console;
-    private readonly ProjectPolicyEvaluator _policyEvaluator =
-        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator();
+    private readonly ProjectPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
+        ?? new ProjectPolicyEvaluator();
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
         configuredSourceIgnoreService;
     private readonly LifecycleHookPolicyStore _hookPolicyStore = configuredHookPolicyStore;
     private readonly LifecycleHookPlanner _hookPlanner = configuredHookPlanner ?? new(fileSystem);
-    private readonly LifecycleHookAuthorizer _hookAuthorizer =
-        configuredHookAuthorizer
+    private readonly LifecycleHookAuthorizer _hookAuthorizer = configuredHookAuthorizer
         ?? new(
             new UserSettingsStore(fileSystem),
             new TrustPolicy(fileSystem),
             new LifecycleCommandResolver(fileSystem),
             new ConsoleLifecycleHookConfirmer(console)
         );
-    private readonly LifecycleHookExecutor _hookExecutor =
-        configuredHookExecutor ?? new(fileSystem, console);
+    private readonly LifecycleHookExecutor _hookExecutor = configuredHookExecutor
+        ?? new(fileSystem, console);
     private readonly ExternalSourceRequirementPlanner _externalSourceRequirementPlanner =
         configuredExternalSourceRequirementPlanner
         ?? new(
@@ -2793,8 +2791,7 @@ internal sealed class PackLifecycleService(
             return ManifestOperationResult<bool>.Success(true);
         }
 
-        var projectDirectory =
-            fileSystem.Path.GetDirectoryName(snapshot.Path)
+        var projectDirectory = fileSystem.Path.GetDirectoryName(snapshot.Path)
             ?? throw new IOException("Project manifest has no parent directory.");
         ProjectMutationPathSecurity.ReplaceFile(
             fileSystem,
