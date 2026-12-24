@@ -120,8 +120,15 @@ selects, the Native AOT package versions that SDK implies, and the versions
 recorded for each target in
 `projects/cli/src/Lunapack.Cli/packages.lock.json`. It changes no files. It
 exits with `0` when everything agrees and with `1` when the SDK is missing,
-another SDK is selected, roll-forward is enabled, or a lock entry differs. On
-failure it prints the installation and refresh steps.
+another SDK is selected, roll-forward is enabled, or a lock entry differs. It
+also exits with `1` when it cannot read `global.json`, the lock file, or the
+project evaluation, and when the lock file records a package whose ID contains
+`ILCompiler` or `ILLink` but is none of the packages above. On failure it
+prints each problem on one line, followed by the installation and refresh
+steps.
+
+The script requires PowerShell 7.4 or later. It compares package IDs and the
+`rollForward` value without regard to case, as NuGet and the dotnet host do.
 
 CI actions run the check before every locked restore. `build.ps1` and
 `test.ps1` run it first. `build.sh` and `test.sh` run it when `pwsh` is on
