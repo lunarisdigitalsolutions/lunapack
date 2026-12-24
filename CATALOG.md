@@ -113,9 +113,9 @@ A part has no dependencies. Parts are grouped by family.
 
 ### Family `husky`
 
-| Pack    | Latest version | Description                                       | Role | Directly installable | Dependencies |
-| ------- | -------------- | ------------------------------------------------- | ---- | -------------------- | ------------ |
-| `husky` | 1.0.0          | Add Husky as a repository-local Git hook manager. | Part | Yes                  | -            |
+| Pack    | Latest version | Description                                                                                         | Role | Directly installable | Dependencies |
+| ------- | -------------- | --------------------------------------------------------------------------------------------------- | ---- | -------------------- | ------------ |
+| `husky` | 1.0.0          | Add Husky as a repository-local Git hook manager with a pre-commit hook that runs fragment scripts. | Part | Yes                  | -            |
 
 ### Family `lunapack`
 

@@ -22,18 +22,6 @@
         "reason": "dotnet-build-config copies Directory.Build.props, so the install stops when the file already exists",
         "match": "Directory.Build.props"
       }
-    },
-    "husky-lint-staged": {
-      "existing": {
-        "reason": "husky-lint-staged copies .husky/pre-commit, so the install stops when a hook already exists",
-        "match": ".husky/pre-commit"
-      }
-    },
-    "husky-lint-staged-dotnet-quality": {
-      "existing": {
-        "reason": "husky-lint-staged copies .husky/pre-commit, so the install stops when a hook already exists",
-        "match": ".husky/pre-commit"
-      }
     }
   }
 }

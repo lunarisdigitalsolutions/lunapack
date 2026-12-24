@@ -2,7 +2,7 @@ id: husky
 version: 1.0.0
 license: MIT
 author: Lunaris Digital Solutions <info@lunaris.digital>
-description: Add Husky as a repository-local Git hook manager.
+description: Add Husky as a repository-local Git hook manager with a pre-commit hook that runs fragment scripts.
 tags: [git, hooks, node]
 parameters:
   prepareCommand:
@@ -16,6 +16,11 @@ managedFiles:
     strategy:
       type: merge
       method: json
+  - source: fragments/.husky/pre-commit/husky.sh
+    target: .husky/pre-commit
+    strategy:
+      type: merge
+      method: section
 hooks:
   postInstall:
     - type: instruction
