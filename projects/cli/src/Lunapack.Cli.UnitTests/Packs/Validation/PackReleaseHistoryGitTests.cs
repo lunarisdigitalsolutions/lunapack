@@ -12,37 +12,47 @@ namespace Lunapack.Cli.UnitTests.Packs.Validation;
 public sealed class PackReleaseHistoryGitTests
 {
     private const int DiagnosticCaptureCharacters = 64 * 1024;
-    private const int ManifestCount = 20;
+    private const int LaterReleases = 45;
+
+    // Four components of 200 characters keep each path below the 1,024 bytes macOS accepts and
+    // each component below 255 bytes.
     private static readonly string _longDirectory = string.Join(
         '/',
-        Enumerable.Range(0, 14).Select(index => new string((char)('a' + index), 250))
+        Enumerable.Range(0, 4).Select(index => new string((char)('a' + index), 200))
     );
 
     [Test]
     public async Task FindVersions_WhenChangedPathsExceedDiagnosticCapture_FindsEveryVersion()
     {
-        var manifests = Enumerable
-            .Range(0, ManifestCount)
-            .Select(index =>
-                (
-                    Path: $"packs/{index:000}/{_longDirectory}/pack.yml",
-                    Content: $"id: old\nversion: 1.{index}.0\n"
-                )
-            )
-            .ToList();
-        using var repository = await GitRepository.CreateAsync(manifests);
+        // Git lists the newest commit first, so the path of the first release follows more than
+        // 65,536 characters: one line for each commit that added or deleted the later manifest.
+        var firstPath = $"first/{_longDirectory}/pack.yml";
+        var laterPath = $"later/{_longDirectory}/pack.yml";
+        List<IReadOnlyList<(string Path, string? Content)>> commits =
+        [
+            [(firstPath, "id: old\nversion: 1.0.0\n")],
+        ];
+        for (var index = 0; index < LaterReleases; index++)
+        {
+            commits.Add([(laterPath, $"id: old\nversion: 2.{index}.0\n")]);
+            commits.Add([(laterPath, null)]);
+        }
+
+        using var repository = await GitRepository.CreateAsync(commits);
 
         var history = await FindAsync(repository.Path, ResourceLimits.Default.PackManifestBytes);
 
+        await Assert.That(firstPath.Length).IsLessThan(1024);
         await Assert
-            .That(manifests.Sum(manifest => manifest.Path.Length + 1))
+            .That(2 * LaterReleases * (laterPath.Length + 1))
             .IsGreaterThan(DiagnosticCaptureCharacters);
         await Assert
             .That(history.Versions.Order(StringComparer.Ordinal))
             .IsEquivalentTo(
                 Enumerable
-                    .Range(0, ManifestCount)
-                    .Select(index => $"1.{index}.0")
+                    .Range(0, LaterReleases)
+                    .Select(index => $"2.{index}.0")
+                    .Append("1.0.0")
                     .Order(StringComparer.Ordinal)
             );
         await Assert.That(history.IsComplete).IsTrue();
@@ -52,7 +62,7 @@ public sealed class PackReleaseHistoryGitTests
     public async Task FindVersions_WhenManifestExceedsDiagnosticCapture_ReadsWholeManifest()
     {
         using var repository = await GitRepository.CreateAsync([
-            ("old/pack.yml", CreateLargeManifest()),
+            [("old/pack.yml", CreateLargeManifest())],
         ]);
 
         var history = await FindAsync(repository.Path, ResourceLimits.Default.PackManifestBytes);
@@ -65,7 +75,9 @@ public sealed class PackReleaseHistoryGitTests
     public async Task FindVersions_WhenManifestExceedsManifestLimit_IsIncomplete()
     {
         var manifest = CreateLargeManifest();
-        using var repository = await GitRepository.CreateAsync([("old/pack.yml", manifest)]);
+        using var repository = await GitRepository.CreateAsync([
+            [("old/pack.yml", manifest)],
+        ]);
 
         var history = await FindAsync(repository.Path, manifest.Length - 1);
 
@@ -89,20 +101,25 @@ public sealed class PackReleaseHistoryGitTests
         string sourceDirectory,
         long manifestByteLimit
     ) =>
-        new PackReleaseHistory(new GitProcessRunner()).FindVersionsAsync(
+        // Like the CLI, runs Git without the system and user configuration.
+        new PackReleaseHistory(new GitProcessRunner(nonInteractive: true)).FindVersionsAsync(
             sourceDirectory,
             "old",
             manifestByteLimit,
             CancellationToken.None
         );
 
-    /// <summary>A repository with one commit and no checked-out files.</summary>
+    /// <summary>A repository with no checked-out files.</summary>
     private sealed class GitRepository(string path) : IDisposable
     {
         public string Path { get; } = path;
 
+        /// <param name="commits">
+        /// The manifests each commit writes, oldest commit first. A manifest without content is
+        /// deleted.
+        /// </param>
         public static async Task<GitRepository> CreateAsync(
-            IReadOnlyList<(string Path, string Content)> manifests
+            List<IReadOnlyList<(string Path, string? Content)>> commits
         )
         {
             var repository = new GitRepository(
@@ -118,15 +135,27 @@ public sealed class PackReleaseHistoryGitTests
 
                 // fast-import writes the long paths to the object store only, so the test does
                 // not depend on the path length the file system accepts.
-                var stream = new StringBuilder(
-                    "commit refs/heads/main\ncommitter Lunapack Test <lunapack@example.test> 1700000000 +0000\ndata 4\nAdd\n\n"
-                );
-                foreach (var (manifestPath, content) in manifests)
+                var stream = new StringBuilder();
+                for (var index = 0; index < commits.Count; index++)
                 {
+                    // A commit without "from" follows the earlier commit of its branch.
                     stream.Append(
                         CultureInfo.InvariantCulture,
-                        $"M 100644 inline {manifestPath}\ndata {Encoding.UTF8.GetByteCount(content)}\n{content}\n"
+                        $"commit refs/heads/main\ncommitter Lunapack Test <lunapack@example.test> {1_700_000_000 + index} +0000\ndata 7\nRelease\n"
                     );
+                    foreach (var (manifestPath, content) in commits[index])
+                    {
+                        stream.Append(
+                            content is null
+                                ? $"D {manifestPath}\n"
+                                : string.Create(
+                                    CultureInfo.InvariantCulture,
+                                    $"M 100644 inline {manifestPath}\ndata {Encoding.UTF8.GetByteCount(content)}\n{content}\n"
+                                )
+                        );
+                    }
+
+                    stream.Append('\n');
                 }
 
                 await RunGitAsync(repository.Path, stream.ToString(), "fast-import", "--quiet");
@@ -175,6 +204,24 @@ public sealed class PackReleaseHistoryGitTests
             {
                 startInfo.ArgumentList.Add(argument);
             }
+
+            // The repository must not depend on the Git configuration or environment of the
+            // machine, such as a template directory or the GIT_DIR of a running Git hook.
+            foreach (
+                var variable in startInfo
+                    .Environment.Keys.Where(name =>
+                        name.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)
+                    )
+                    .ToArray()
+            )
+            {
+                startInfo.Environment.Remove(variable);
+            }
+
+            startInfo.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+            startInfo.Environment["GIT_CONFIG_GLOBAL"] = OperatingSystem.IsWindows()
+                ? "NUL"
+                : "/dev/null";
 
             using var process = Process.Start(startInfo)
                 ?? throw new InvalidOperationException("Unable to start Git.");
