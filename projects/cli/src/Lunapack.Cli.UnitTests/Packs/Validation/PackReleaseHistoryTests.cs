@@ -74,9 +74,28 @@ public sealed class PackReleaseHistoryTests
     }
 
     [Test]
+    [Arguments(70_000, true)]
+    [Arguments(69_999, false)]
+    public async Task FindVersions_WhenManifestIsAtManifestLimit_IsCompleteOnlyWithinLimit(
+        int manifestByteLimit,
+        bool isComplete
+    )
+    {
+        const string start = "id: old\nversion: 1.0.0\n# ";
+        var manifest = $"{start}{new string('x', 70_000 - start.Length - 1)}\n";
+
+        var history = await FindAsync(arguments => Respond(arguments, manifest), manifestByteLimit);
+
+        await Assert.That(manifest.Length).IsEqualTo(70_000);
+        string[] versions = isComplete ? ["1.0.0"] : [];
+        await Assert.That(history.Versions).IsEquivalentTo(versions);
+        await Assert.That(history.IsComplete).IsEqualTo(isComplete);
+    }
+
+    [Test]
     public async Task FindVersions_WhenPathHasMoreRevisionsThanCap_ReadsCapAndIsIncomplete()
     {
-        var revisionLimits = new List<string>();
+        var revisionLimits = new List<int>();
         var manifests = 0;
         var history = await FindAsync(arguments =>
         {
@@ -90,26 +109,98 @@ public sealed class PackReleaseHistoryTests
                 return Respond(arguments, string.Empty);
             }
 
-            // Like Git, writes no more revisions than --max-count allows.
-            const string option = "--max-count=";
-            var limit = arguments.Single(argument =>
-                argument.StartsWith(option, StringComparison.Ordinal)
-            )[option.Length..];
+            var limit = ReadRevisionLimit(arguments);
             revisionLimits.Add(limit);
-            return new GitProcessOutput(
-                string.Concat(
-                    Enumerable
-                        .Range(0, Math.Min(1_000, int.Parse(limit, CultureInfo.InvariantCulture)))
-                        .Select(index => $"{index:x40}\n")
-                ),
-                string.Empty
-            );
+            return ListRevisions(1_000, limit, 40);
         });
 
-        await Assert.That(revisionLimits).IsEquivalentTo(["201"]);
+        await Assert.That(revisionLimits).IsEquivalentTo([201]);
         await Assert.That(history.Versions.Count).IsEqualTo(200);
         await Assert.That(history.IsComplete).IsFalse();
     }
+
+    [Test]
+    [Arguments(200, 0, "201,1", true)]
+    [Arguments(150, 50, "201,51", true)]
+    [Arguments(200, 1, "201,1", false)]
+    [Arguments(150, 51, "201,51", false)]
+    [Arguments(201, 0, "201", false)]
+    public async Task FindVersions_WhenRevisionsOfTwoPathsAreAtCap_IsCompleteOnlyWithinCap(
+        int firstPathRevisions,
+        int secondPathRevisions,
+        string expectedRevisionLimits,
+        bool isComplete
+    )
+    {
+        var revisionLimits = new List<int>();
+        var manifests = 0;
+        var history = await FindAsync(arguments =>
+        {
+            if (arguments.Contains("rev-parse", StringComparer.Ordinal))
+            {
+                return Respond(arguments, string.Empty);
+            }
+
+            if (arguments.Contains("--name-only", StringComparer.Ordinal))
+            {
+                return new GitProcessOutput("first/pack.yml\nsecond/pack.yml\n", string.Empty);
+            }
+
+            if (arguments.Contains("show", StringComparer.Ordinal))
+            {
+                return new GitProcessOutput($"id: old\nversion: 1.{manifests++}.0\n", string.Empty);
+            }
+
+            var limit = ReadRevisionLimit(arguments);
+            revisionLimits.Add(limit);
+            return ListRevisions(
+                string.Equals(arguments[^1], "first/pack.yml", StringComparison.Ordinal)
+                    ? firstPathRevisions
+                    : secondPathRevisions,
+                limit,
+                64
+            );
+        });
+
+        await Assert
+            .That(
+                string.Join(
+                    ',',
+                    revisionLimits.Select(limit => limit.ToString(CultureInfo.InvariantCulture))
+                )
+            )
+            .IsEqualTo(expectedRevisionLimits);
+        await Assert.That(history.Versions.Count).IsEqualTo(200);
+        await Assert.That(manifests).IsEqualTo(200);
+        await Assert.That(history.IsComplete).IsEqualTo(isComplete);
+    }
+
+    private static int ReadRevisionLimit(IReadOnlyList<string> arguments)
+    {
+        const string option = "--max-count=";
+        return int.Parse(
+            arguments.Single(argument => argument.StartsWith(option, StringComparison.Ordinal))[
+                option.Length..
+            ],
+            CultureInfo.InvariantCulture
+        );
+    }
+
+    /// <summary>Like Git, writes no more revisions than <c>--max-count</c> allows.</summary>
+    /// <param name="objectNameLength">40 for a SHA-1 object name, 64 for SHA-256.</param>
+    private static GitProcessOutput ListRevisions(int revisions, int limit, int objectNameLength) =>
+        new(
+            string.Concat(
+                Enumerable
+                    .Range(0, Math.Min(revisions, limit))
+                    .Select(index =>
+                        index
+                            .ToString("x", CultureInfo.InvariantCulture)
+                            .PadLeft(objectNameLength, '0') + "\n"
+                    )
+            ),
+            string.Empty
+        );
 
     private static Task<PackReleaseHistory.History> FindAsync(string manifest) =>
         FindAsync(arguments => Respond(arguments, manifest));
