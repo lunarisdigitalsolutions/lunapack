@@ -57,6 +57,11 @@ luna outdated [options]
 | `--offline`         | Compare cached metadata without remote checks.   |
 | `--format <format>` | Select `text` or `json` machine-readable output. |
 
+Renamed packs appear as `old@1.0.0 -> new@1.0.0`, even without a newer version. In
+JSON, a renamed update has `renamedFrom` with the earlier ID, and `result.renames`
+lists each rename with `oldId`, `newId`, `version`, and `sourceName`. Both fields
+are omitted when no pack was renamed.
+
 ## Preview and failure behavior
 
 Dry runs do not write files or project state and do not execute lifecycle

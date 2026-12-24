@@ -27,6 +27,12 @@ precedence, then configured source order for ties. OCI registry-wide discovery
 may be incomplete when catalog enumeration is denied. Explicit and locked IDs
 resolve directly to known repositories without requiring a global catalog.
 
+A release can replace the same version of earlier pack IDs through `replaces`.
+Resolution follows these redirects within one source identity and never reads a
+failed OCI redirect lookup as "no redirect". State-saving commands persist the new
+ID in the project transaction; browsing hides replaced releases. See
+[ADR-0119](adr/0119-redirect-renamed-packs-from-the-new-release.md).
+
 Every configured source normalizes into a source fingerprint: a Git
 fingerprint combines a sanitized repository identity, a canonical ref, and a
 normalized base path; an OCI fingerprint combines its normalized registry

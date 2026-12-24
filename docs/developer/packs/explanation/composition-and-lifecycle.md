@@ -15,6 +15,10 @@ discover or search. It does not limit dependency resolution: an installable
 composite can reference a pack marked `directInstallable: false`. The full
 catalog also remains available to `luna validate` and `luna inspect`.
 
+A reference to a renamed pack resolves to the pack that replaces the same version.
+Luna locks the new ID, so an older composite and a newer pack can share one
+dependency under different IDs. See [Rename a pack](../how-to/rename-a-pack.md).
+
 A shared dependency is one graph node. Luna resolves, locks, writes, and
 processes its lifecycle hooks once per graph, not once per incoming reference.
 Resolution visits requested roots in command or configuration order and walks

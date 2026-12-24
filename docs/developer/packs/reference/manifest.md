@@ -3,7 +3,8 @@
 `pack.yml` declares a pack. It requires a hyphen-separated alphanumeric `id`,
 non-empty `author` and `license` values, and a semantic `version`. Empty content
 collections remain valid during incremental authoring. `name`, `description`,
-`homepage`, `tags`, `draft`, and `directInstallable` are optional metadata.
+`homepage`, `tags`, `draft`, `directInstallable`, and `replaces` are optional
+metadata.
 Discovery and search exclude manifests missing author or license attribution.
 They also exclude draft packs unless the consumer passes `--allow-draft`.
 
@@ -63,6 +64,7 @@ selectors install content.
 | `parameters`           | Ordered identifier-named `string`, `bool`, or `enum` declarations. Enums require unique values and may set `multiple: true`; multi-select defaults are unique arrays of allowed values. |
 | Reference `parameters` | Literal string, Boolean, unique string-array, or exact `${{ expression }}` bindings for a referenced pack. Runtime validation checks the result against the target declaration.         |
 | `condition`            | Boolean, comparison, membership, and `isDefault(identifier)` expressions joined with logical operators.                                                                                 |
+| `replaces`             | Optional list of up to 16 unique earlier IDs of this pack. Redirects the same version of each ID to this release.                                                                       |
 | `strategy`             | `copy` with `overwrite`, `fail-if-exists`, `skip-if-exists`, or `backup-and-overwrite`; or `merge` with `lines`, `section`, or `json`.                                                  |
 | `tags`                 | Optional list of up to 15 unique, non-empty tags. Search matches tags; discover lists them, and inspect previews the first five.                                                        |
 | `template`             | Enables Scriban parsing. Defaults to `false`; set `true` only when this source uses parameters or Scriban functions.                                                                    |
@@ -78,6 +80,23 @@ older directly installable release.
 
 This metadata is a compatibility signal, not a security boundary: older Luna
 versions may ignore it and install the pack directly.
+
+## Earlier pack IDs
+
+Use `replaces` when a pack gets a new ID:
+
+```yml
+id: gitignore-baseline
+version: 1.0.0
+replaces:
+  - gitignore-general
+```
+
+This release redirects `gitignore-general@1.0.0` to `gitignore-baseline@1.0.0`.
+Other versions of the earlier ID are not affected, and later versions of the new
+pack do not repeat the list. An entry cannot be the pack's own ID. Redirects
+apply only within one configured source. See
+[Rename a pack](../how-to/rename-a-pack.md).
 
 ## Parameters
 

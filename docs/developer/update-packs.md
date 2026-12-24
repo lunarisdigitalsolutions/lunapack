@@ -50,6 +50,33 @@ are still resolved from the full catalog, even when they are not directly
 installable. See the
 [manifest reference](packs/reference/manifest.md#direct-installability).
 
+## Update renamed packs
+
+An author can give a pack a new ID. `luna outdated` shows the rename, and
+`luna update` applies it even when no newer version is available:
+
+```powershell
+luna outdated
+luna update --dry-run
+luna update
+```
+
+Luna replaces the earlier ID in `lunapack.yml` and `lunapack-lock.yml`, including
+references from composite packs. Version pins, destinations, remaps, and script
+trust move to the new ID. Unchanged files are not rewritten, and your local edits
+keep their normal protection. A rename without a version change runs no lifecycle
+hooks; a rename with a later version runs update hooks only.
+
+`luna install` also applies renames of packs that are already installed. You can
+use the earlier ID in commands, and Luna shows which pack replaced it. Read-only
+commands and dry runs report the rename without changing files.
+
+The update stops without changes when:
+
+- the installed version has no matching version under the new ID
+- both IDs are installed with different versions, destinations, or remaps
+- a Luna Link already uses the new ID
+
 ## Understand version intent
 
 An update without an explicit version selects the latest available release and

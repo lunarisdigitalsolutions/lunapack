@@ -12,6 +12,7 @@ Use this guide to author, compose, test, and release versioned LunaPack packs.
 - [Add managed content](how-to/add-managed-content.md)
 - [Add conditional files](how-to/add-conditional-files.md)
 - [Release a pack](how-to/release-a-pack.md)
+- [Rename a pack](how-to/rename-a-pack.md)
 
 ## Advanced authoring
 
