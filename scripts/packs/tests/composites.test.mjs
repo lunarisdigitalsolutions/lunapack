@@ -133,6 +133,15 @@ function snapshot(workspace, folder = '') {
   return files
 }
 
+function readState(workspace, name) {
+  const path = join(workspace, name)
+  return existsSync(path) ? readFileSync(path, 'utf8') : ''
+}
+
+function stateOf(workspace) {
+  return [...stateFiles].map((name) => [name, readState(workspace, name)])
+}
+
 function normalize(text) {
   return text.replaceAll('\r\n', '\n').replace(/\s+$/, '')
 }
@@ -298,6 +307,18 @@ function exercise(composite, existingFiles) {
     ...parameterArguments(graph)
   )
   const installed = snapshot(workspace)
+  // An install that does nothing would pass every later check.
+  assert.notDeepEqual(
+    [...installed],
+    [...before],
+    'The install changed no file.'
+  )
+  assert.match(
+    readState(workspace, 'lunapack.yml'),
+    new RegExp(`id: ${composite.id}$`, 'm'),
+    'lunapack.yml does not list the composite after install.'
+  )
+  const installedState = stateOf(workspace)
   for (const [path, original] of existingFiles) {
     assertContentSurvives(path, original, installed.get(path), 'by install')
   }
@@ -323,6 +344,11 @@ function exercise(composite, existingFiles) {
     [...snapshot(workspace)],
     [...installed],
     'A second install changed files.'
+  )
+  assert.deepEqual(
+    stateOf(workspace),
+    installedState,
+    'A second install changed lunapack.yml or lunapack-lock.yml.'
   )
 
   runOrFail(workspace, profile, 'uninstall', composite.id, ...lifecycle)
@@ -402,26 +428,48 @@ for (const composite of composites) {
       : needsNetwork
         ? 'the composite needs an external Git source'
         : false,
-    todo: known[scenario] ?? false
+    todo: known[scenario]?.reason ?? false
   })
+  // A known failure must still fail for the registered reason. When the pack
+  // is fixed, this check fails until the entry is removed from the config.
+  const stillFails = (scenario, existingFiles) => {
+    if (!known[scenario]) {
+      return
+    }
+    it(
+      `still fails for the known reason (${scenario})`,
+      { skip: options(scenario).skip },
+      () => {
+        assert.throws(
+          () => exercise(composite, existingFiles()),
+          (error) => String(error.message).includes(known[scenario].match),
+          `Expected a failure that mentions "${known[scenario].match}". Remove the knownFailures entry when the pack is fixed.`
+        )
+      }
+    )
+  }
+
+  const existingRepository = () => {
+    const existingFiles = existingFilesFor(targetsOf(graph))
+    // A file that no pack touches must stay unchanged too.
+    existingFiles.set(
+      'docs/existing-notes.md',
+      readFileSync(join(fixtureFolder, 'bystander.md'), 'utf8')
+    )
+    return existingFiles
+  }
 
   describe(`composite ${composite.id}@${composite.version}`, () => {
     it('installs into an empty repository', options('empty'), () => {
       exercise(composite, new Map())
     })
+    stillFails('empty', () => new Map())
 
     it(
       'installs into a repository that already has its shared files',
       options('existing'),
-      () => {
-        const existingFiles = existingFilesFor(targetsOf(graph))
-        // A file that no pack touches must stay unchanged too.
-        existingFiles.set(
-          'docs/existing-notes.md',
-          readFileSync(join(fixtureFolder, 'bystander.md'), 'utf8')
-        )
-        exercise(composite, existingFiles)
-      }
+      () => exercise(composite, existingRepository())
     )
+    stillFails('existing', existingRepository)
   })
 }
