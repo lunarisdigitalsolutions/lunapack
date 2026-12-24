@@ -13,6 +13,11 @@
       isolated state.
 - [x] 2.3 Count Git processes and OCI requests per measured command.
 - [x] 2.4 Write the versioned result with environment and fixture identity.
+- [x] 2.5 Reach external Git source fixtures over a local stand-in for SSH, so
+      that fetches Git starts on its own succeed and are counted.
+- [x] 2.6 Take every cold sample before the warm samples, bound each command
+      by a timeout and the time budget, and rewrite the result while running.
+- [x] 2.7 Record exit code, output and counters of failed commands.
 
 ## 3. Comparison
 
@@ -21,6 +26,9 @@
 - [x] 3.3 Compare counters with the committed baseline and timings with an
       earlier result.
 - [x] 3.4 Render the Markdown summary and the JSON comparison.
+- [x] 3.5 Report new failures apart from expected failures and from operations
+      the time budget cut short, with the counters of the failed command.
+- [x] 3.6 Escape result content in the summary.
 
 ## 4. CI
 
@@ -36,6 +44,8 @@
       workflow wiring with `node --test projects/cli/distribution/tests/*.test.mjs`.
 - [x] 5.2 Run the harness twice on Windows and once on Linux and compare the
       counters.
-- [x] 5.3 Compare Luna 1.11.0 with 1.12.0 to show that the per-file fetch of
-      issue #142 is detected.
+- [x] 5.3 Run Luna 1.11.0 and 1.12.0 against the local fixtures to show that
+      the per-file fetch of issue #142 is detected.
+- [x] 5.5 Simulate a hung command and a harness stopped from outside, and
+      check that a result is written in both cases.
 - [x] 5.4 Document usage, metric scopes, limits and gate criteria.

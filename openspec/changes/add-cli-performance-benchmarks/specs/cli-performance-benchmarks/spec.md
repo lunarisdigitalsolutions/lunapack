@@ -26,6 +26,13 @@ source for each requested tier, with 10, 100 and 1,000 targets by default. They
 SHALL contain a composite pack whose children repeat shared dependencies, and
 one OCI pack published under the requested number of tags, 25 by default.
 
+#### Scenario: Let Git fetch missing objects from an external source
+
+- **WHEN** a command makes Git fetch a missing object from an external Git
+  source fixture on its own
+- **THEN** the fetch succeeds over a local stand-in for the SSH transport and
+  is counted, without a server, a network or a change to the CLI
+
 #### Scenario: Generate the default fixtures
 
 - **WHEN** the harness runs without tier or tag options
@@ -49,14 +56,42 @@ SHALL repeat it there. Cold and warm samples SHALL be recorded separately.
 #### Scenario: Continue after a failed command
 
 - **WHEN** a measured command exits with a non-zero code
-- **THEN** the harness records the failure in the result, measures the remaining
-  operations, and does not change its own exit code
+- **THEN** the harness records the failure with the exit code, the output and
+  the counters of the failed command, measures the remaining operations, and
+  does not change its own exit code
 
-#### Scenario: Stop starting operations after the time budget
+### Requirement: Take the samples that counters need first
 
-- **WHEN** a time budget is set and used up
-- **THEN** the remaining operations are recorded as skipped and the result is
-  still written
+The harness SHALL take the cold sample of every operation before any warm
+sample, and SHALL then take warm samples one per operation in turn. It SHALL
+bound every command by a command timeout and by the remaining time budget, and
+SHALL rewrite the result file while it runs.
+
+#### Scenario: Stop a command that hangs
+
+- **WHEN** a command runs longer than the command timeout
+- **THEN** the harness stops it and its child processes, records the operation
+  as timed out with the counters collected so far, and measures the remaining
+  operations
+
+#### Scenario: Keep the counters when the time budget ends
+
+- **WHEN** a time budget is set and ends during the warm samples
+- **THEN** every operation has its cold sample and counters, the operations
+  with fewer warm samples than requested are recorded as partial, and no
+  failure is recorded for the command the budget stopped
+
+#### Scenario: Skip operations after the time budget
+
+- **WHEN** a time budget ends before an operation has a cold sample
+- **THEN** the operation is recorded as skipped, apart from failed ones, and
+  the result is still written
+
+#### Scenario: Leave a result when the harness is stopped
+
+- **WHEN** the harness is stopped from outside while it measures
+- **THEN** the result file holds the measurements taken so far and is marked
+  as not finished
 
 ### Requirement: Record timings and memory with their variance
 
@@ -123,10 +158,63 @@ use any timing.
 - **THEN** the comparison reports the counter as growing, whatever the measured
   wall times are
 
+#### Scenario: Detect per-target work in commands that fail
+
+- **WHEN** an install fails or times out at a larger tier after starting more
+  Git fetches than at a smaller tier
+- **THEN** the comparison reports the counter as growing and marks the tiers
+  whose command failed
+
 #### Scenario: Accept constant counters
 
 - **WHEN** every counter of an operation is equal at all tiers
 - **THEN** the comparison reports no scaling finding for that operation
+
+### Requirement: Name operations that newly fail
+
+The comparison SHALL report every failed or timed out operation that is not in
+the committed list of expected failures as a finding of its own, apart from
+operations that were skipped or sampled less because the time budget ended. For
+such an operation it SHALL show the line of output that names the error and the
+counters of the failed command that exceed the baseline.
+
+#### Scenario: Report a baseline operation that fails
+
+- **WHEN** an operation with baseline counters exits with an error
+- **THEN** the summary lists it under new failures with its error and with the
+  counters of the failed command that are above the baseline
+
+### Requirement: Keep known defects apart
+
+The comparison SHALL list each expected failure with its recorded reason. An
+entry SHALL cover only a failure whose output contains the text the entry
+names and that did not time out. An expected failure that passes SHALL be
+reported so that its entry gets removed.
+
+#### Scenario: Keep a known defect apart
+
+- **WHEN** an operation listed as an expected failure fails with the named
+  error
+- **THEN** the summary lists it under expected failures with the recorded
+  reason and does not count it as a new failure
+
+#### Scenario: Notice a different failure of the same operation
+
+- **WHEN** an operation listed as an expected failure times out or fails with
+  another error
+- **THEN** the summary lists it under new failures
+
+### Requirement: Treat result content as untrusted text
+
+The comparison SHALL escape Markdown and HTML in every string it copies from a
+result file into the summary, and SHALL remove control characters, because
+command output and an earlier result restored from a cache are not trusted.
+
+#### Scenario: Render command output that contains markup
+
+- **WHEN** a failure message contains HTML, Markdown or terminal escape
+  sequences
+- **THEN** the summary shows them as text
 
 ### Requirement: Compare results with baselines
 
@@ -169,3 +257,16 @@ tooling SHALL fail the job.
 - **WHEN** the comparison reports a growing counter or a slower median
 - **THEN** the finding appears in the job summary and artifact, and the job
   result is unchanged
+
+### Requirement: Keep the benchmark step clear of timeouts
+
+The harness SHALL stop itself at least three minutes before the timeout of its
+step. The job timeout SHALL leave the build and sanity steps the time they had
+without the benchmark step, because `continue-on-error` does not protect a job
+from its own timeout.
+
+#### Scenario: Finish on a slow runner
+
+- **WHEN** a runner is too slow to take every sample within the time budget
+- **THEN** the harness ends at the budget, the summary and artifact are
+  published with the samples taken, and the job continues

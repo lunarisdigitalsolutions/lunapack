@@ -15,9 +15,9 @@ Git processes or registry requests a command causes.
   startup, discovery, install, dry-run and audit.
 - Record wall time, peak memory, Git process counts and OCI requests, with cold
   and warm samples kept apart, in a versioned JSON result.
-- Add `projects/cli/benchmarks/compare-results.mjs`. It reports counter scaling
-  across fixture tiers, counters against a committed baseline, and timings
-  against the latest result from `main`.
+- Add `projects/cli/benchmarks/compare-results.mjs`. It reports operations
+  that newly fail, counter scaling across fixture tiers, counters against a
+  committed baseline, and timings against the latest result from `main`.
 - Run both after the sanity check in CLI verification, on `linux-x64` for pull
   requests and on every runtime identifier for pushes to `main`. Publish the
   JSON as an artifact and a table in the job summary.
