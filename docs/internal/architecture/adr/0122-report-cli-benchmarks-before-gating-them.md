@@ -69,7 +69,8 @@ Counters need one sample and timings several. The harness takes the cold sample
 of every operation before any warm sample, so a time budget costs warm samples
 instead of counters. Every command is bounded by a command timeout and by the
 remaining budget, and the result file is rewritten during the run. A command
-that fails keeps its counters in the result.
+that fails keeps its counters in the result, and a command that the budget
+stops is noted with the time it had been running.
 
 `projects/cli/benchmarks/compare-results.mjs` reports four things:
 
@@ -83,6 +84,13 @@ that fails keeps its counters in the result.
 4. Median timings and memory that moved against the latest `main` result for
    the same runtime identifier by more than three median absolute deviations
    and ten percent.
+
+A report is only called free of findings for what was checked. A result
+without a cold sample, a comparison without a compared counter, and baseline
+operations missing from a run that covers them are findings of their own.
+
+Command output is not trusted. The summary escapes it, and the step log gets
+one line per failure that cannot be read as a workflow command.
 
 CLI verification runs the harness after the sanity check, on `linux-x64` for
 pull requests and on every built runtime identifier for pushes to `main`. The
@@ -175,8 +183,11 @@ samples, the result schema, fixture determinism against the committed digests,
 the scaling detector with constant and growing counters under misleading
 timings and with counters of failed commands, the separation of new failures,
 expected failures and operations cut short by the time budget, the baseline and
-timing comparisons, escaping of result text, a hung command that is stopped
-while a result is still written, and the workflow wiring: the runtime
+timing comparisons, reports without samples or compared counters, baseline
+operations missing from a result, rejected expected failures, escaping of
+result text, a log free of workflow commands, a hung command that is stopped
+while a result is still written, a command the time budget stopped, result
+writes that fail, and the workflow wiring: the runtime
 identifier condition, `continue-on-error`, the margins between time budget,
 step timeout and job timeout, and that the comparison exits with zero for a
 regression.
