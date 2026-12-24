@@ -63,6 +63,11 @@ release stays unchanged, so existing lock files remain valid.
 If a redirect fails, run the same command again with unchanged content. Luna
 accepts the published release and adds the missing redirects.
 
+If the registry never contained the earlier ID, Luna publishes the new pack and
+reports that it added no redirect. Consumers of that registry cannot have
+installed the earlier ID from it, so they need none. If the registry contains
+the earlier ID but not this version, the command fails.
+
 ## Release new versions
 
 Release the next version under the new ID as usual. Do not repeat `replaces`,
