@@ -1134,9 +1134,41 @@ test('CLI verification runs benchmarks after sanity without gating the job', () 
     step,
     /save-baseline: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' \}\}/
   )
-  assert.match(step, /\n {8}timeout-minutes: 15\n/)
-  // The step timeout and the time budget must leave the job timeout untouched.
-  assert.match(buildJob, /\n {4}timeout-minutes: 45\n/)
+
+  // continue-on-error does not cover the job timeout: a job that runs into it
+  // is cancelled and blocks the release. The benchmark step must therefore
+  // leave the build and sanity steps the 45 minutes the job had without it,
+  // and the harness must stop itself well before the step is cut off.
+  const action = readFileSync(
+    '.github/actions/cli/benchmark/action.yml',
+    'utf8'
+  )
+  const minutes = (text) =>
+    Number(/\n\s+timeout-minutes: ([0-9]+)\n/.exec(text)[1])
+  const inputDefault = (name) =>
+    Number(
+      new RegExp(`\\n  ${name}:[\\s\\S]*?default: '([0-9]+)'`).exec(action)[1]
+    )
+  const jobTimeout = Number(
+    /\n {4}timeout-minutes: ([0-9]+)\n/.exec(buildJob)[1]
+  )
+  const stepTimeout = minutes(step)
+  const timeBudget = inputDefault('time-budget-seconds')
+  const commandTimeout = inputDefault('command-timeout-seconds')
+
+  assert.ok(jobTimeout - stepTimeout >= 45, `${jobTimeout} - ${stepTimeout}`)
+  assert.ok(stepTimeout <= 15, `${stepTimeout}`)
+  assert.ok(
+    stepTimeout * 60 - timeBudget >= 180,
+    `${stepTimeout}, ${timeBudget}`
+  )
+  assert.ok(timeBudget > 0 && commandTimeout > 0)
+  // A hung command must end by its own timeout, not by the budget, to be
+  // reported as a failure, and must leave time for the other operations.
+  assert.ok(
+    commandTimeout * 2 <= timeBudget,
+    `${commandTimeout}, ${timeBudget}`
+  )
 })
 
 test('benchmark action publishes results and stays report-only', () => {
