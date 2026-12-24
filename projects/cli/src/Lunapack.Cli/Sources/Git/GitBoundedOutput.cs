@@ -70,7 +70,9 @@ internal static class GitBoundedOutput
         }
 
         // A capture that stops below the limit is a defect of the process runner, not a limit
-        // the source exceeded, so it must not be reported as one.
+        // the source exceeded, so it must not be reported as one. GitProcessRunner cannot get
+        // here, because it captures more than the limit. The branch is for a runner that relies
+        // on the IGitProcessRunner defaults, which read through whatever RunAsync captured.
         return output.StandardOutputTruncated
             ? ManifestOperationResult<GitProcessOutput>.Failure(
                 $"{outputName} was truncated after {byteCount} bytes, below its {byteLimit} byte limit, because the Git process runner captured less output than the limit allows."

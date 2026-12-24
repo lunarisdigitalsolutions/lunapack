@@ -110,16 +110,31 @@ public sealed class GitProcessRunnerBoundedOutputTests
     }
 
     [Test]
-    public async Task ProcessRunner_ForEveryInterfaceMember_ProvidesItsOwnImplementation()
+    public async Task ProductionProcessRunners_ForEveryInterfaceMember_ProvideTheirOwnImplementation()
     {
-        // An interface default reads through the 65,536-character diagnostic capture, so a member
-        // the production runner does not implement would truncate larger output.
-        var inherited = typeof(GitProcessRunner)
-            .GetInterfaceMap(typeof(IGitProcessRunner))
-            .TargetMethods.Where(method => method.DeclaringType != typeof(GitProcessRunner))
-            .Select(DescribeMethod)
+        // An interface default reads through whatever RunAsync captured, for GitProcessRunner
+        // the 65,536-character diagnostic capture, so a member that a production runner or
+        // decorator does not implement would fail for larger output. Test fakes live in other
+        // assemblies and may rely on the defaults.
+        var runners = typeof(IGitProcessRunner)
+            .Assembly.GetTypes()
+            .Where(type =>
+                type is { IsClass: true, IsAbstract: false }
+                && typeof(IGitProcessRunner).IsAssignableFrom(type)
+            )
+            .ToArray();
+        var inherited = runners
+            .SelectMany(runner =>
+                runner
+                    .GetInterfaceMap(typeof(IGitProcessRunner))
+                    .TargetMethods.Where(method =>
+                        method.DeclaringType == typeof(IGitProcessRunner)
+                    )
+                    .Select(method => $"{runner.Name}.{DescribeMethod(method)}")
+            )
             .ToArray();
 
+        await Assert.That(runners).Contains(typeof(GitProcessRunner));
         await Assert.That(inherited).IsEmpty();
     }
 
