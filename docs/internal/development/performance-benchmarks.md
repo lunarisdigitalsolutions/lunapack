@@ -290,7 +290,11 @@ alone.
 therefore 60 minutes: the 45 minutes that build and sanity had before, plus
 the benchmark step. The harness stops itself at the time budget, four minutes
 before the step would be cut off, and those four minutes are for the report,
-the upload and the cleanup. A test checks both margins. Should the step be cut
+the upload and the cleanup. A test checks both margins. The budget also bounds
+the Git commands that build the fixtures and shortens the wait for the registry
+to answer. The download of the Zot binary by `Start-LocalOciRegistry.ps1` is
+the one part without a bound of its own; a download that stalls ends with the
+step timeout. Should the step be cut
 off anyway, the report and upload steps inside the action may not run. The
 result the harness had written is then lost with the runner, and the job
 continues.

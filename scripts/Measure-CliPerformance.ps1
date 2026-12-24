@@ -103,6 +103,16 @@ $isMacHost = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
     [System.Runtime.InteropServices.OSPlatform]::OSX
 )
 
+$totalTime = [System.Diagnostics.Stopwatch]::StartNew()
+
+# Seconds left of the time budget; infinite without one.
+function Get-RemainingSeconds {
+    if ($TimeBudgetSeconds -le 0) {
+        return [double]::PositiveInfinity
+    }
+    return $TimeBudgetSeconds - $totalTime.Elapsed.TotalSeconds
+}
+
 #region Statistics
 
 function Get-Median {
@@ -617,11 +627,43 @@ function Invoke-FixtureGit {
         [string[]]$Arguments
     )
 
-    $output = & git -C $Repository @Arguments 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "git $($Arguments -join ' ') failed in ${Repository}: $output"
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new('git')
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    foreach ($argument in @('-C', $Repository) + $Arguments) {
+        $startInfo.ArgumentList.Add($argument)
     }
-    return $output
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    try {
+        $standardOutput = $process.StandardOutput.ReadToEndAsync()
+        $standardError = $process.StandardError.ReadToEndAsync()
+        $process.StandardInput.Close()
+        # Like every command of the CLI, a Git command that hangs ends with the
+        # time budget instead of with the timeout of the step.
+        $remainingSeconds = Get-RemainingSeconds
+        $exited = if ([double]::IsPositiveInfinity($remainingSeconds)) {
+            $process.WaitForExit()
+            $true
+        }
+        else {
+            $process.WaitForExit([int][math]::Ceiling([math]::Max(0, $remainingSeconds) * 1000))
+        }
+        if (-not $exited) {
+            $process.Kill($true)
+            $process.WaitForExit()
+            throw "git $($Arguments -join ' ') in $Repository was stopped because the time budget is used up."
+        }
+        $output = $standardOutput.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0) {
+            throw "git $($Arguments -join ' ') failed in ${Repository}: $($standardError.GetAwaiter().GetResult())$output"
+        }
+        return $output
+    }
+    finally {
+        $process.Dispose()
+    }
 }
 
 # Author, committer and dates are fixed, so the commit id only depends on content.
@@ -995,7 +1037,6 @@ $lunaExecutable = (Get-Command $LunaPath -CommandType Application -ErrorAction S
 $startRegistryScript = Join-Path $PSScriptRoot 'Start-LocalOciRegistry.ps1'
 $stopRegistryScript = Join-Path $PSScriptRoot 'Stop-LocalOciRegistry.ps1'
 $operations = [System.Collections.Generic.List[object]]::new()
-$totalTime = [System.Diagnostics.Stopwatch]::StartNew()
 $environmentCounter = 0
 $markerCounter = 0
 $registry = $null
@@ -1155,12 +1196,6 @@ function Remove-Directory {
     }
 }
 
-function Get-RemainingSeconds {
-    if ($TimeBudgetSeconds -le 0) {
-        return [double]::PositiveInfinity
-    }
-    return $TimeBudgetSeconds - $totalTime.Elapsed.TotalSeconds
-}
 
 function Read-RegistryLog {
     param(
@@ -2009,7 +2044,11 @@ try {
 
     if ($Scenarios -contains 'oci-tags') {
         Write-Information "Starting the local OCI registry and publishing $OciTags tags." -InformationAction Continue
-        $registryState = & $startRegistryScript -FixtureDirectory (Join-Path $workspacePath 'oci-registry')
+        # The script waits twice for the registry to answer. With little of the
+        # budget left it gives up sooner, within the range the script accepts.
+        $readinessTimeout = [int][math]::Max(5, [math]::Min(60, [math]::Floor((Get-RemainingSeconds) / 2)))
+        $registryState = & $startRegistryScript -FixtureDirectory (Join-Path $workspacePath 'oci-registry') `
+            -ReadinessTimeoutSeconds $readinessTimeout
         $registryUri = [uri]$registryState.RegistryUrl
         if ($registryUri.Scheme -ne 'https' -or $registryUri.Host -ne '127.0.0.1') {
             throw "Local OCI registry must use generated HTTPS on IPv4 loopback: $($registryState.RegistryUrl)"
