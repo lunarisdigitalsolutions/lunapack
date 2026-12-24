@@ -325,8 +325,8 @@ LunaPack SHALL reject a composite graph that contains a dependency cycle, resolv
 ### Requirement: Discover and install bundled managed-file packs
 
 LunaPack SHALL provide versioned `dotnet-gitignore`, `dotnet-sdk-10`,
-`editorconfig-baseline`, `dotnet-csharp-editorconfig`, `csharpier`,
-`dotnet-build-config`, `dotnet-central-package-management`, and `madr-template`
+`repository-editorconfig`, `dotnet-csharp-editorconfig`, `dotnet-csharpier`,
+`dotnet-build-config`, `dotnet-central-package-management`, and `docs-madr-template`
 managed-file packs in the repository's local pack source. It SHALL also provide
 the `dotnet-editorconfig` and `dotnet-project` composite packs with exact
 references to their component packs.
@@ -345,7 +345,7 @@ The `luna install <pack-id>` command SHALL discover each bundled pack from confi
 
 #### Scenario: Install a documentation template into an existing directory
 
-- **WHEN** a user creates `docs/adr`, configures the repository local source, and runs `luna install madr-template`
+- **WHEN** a user creates `docs/adr`, configures the repository local source, and runs `luna install docs-madr-template`
 - **THEN** LunaPack creates `docs/adr/template.md` and records it as the pack's managed file
 
 #### Scenario: Refuse an unknown or unavailable pack
@@ -847,12 +847,12 @@ Every declared and effective target supplied by remapping SHALL be non-empty, pr
 
 #### Scenario: Remap a manifest target directory at installation
 
-- **WHEN** a consumer runs `luna install madr-template --remap-directory docs/adr=docs/internal/01-architecture/decisions`
-- **THEN** LunaPack writes `docs/internal/01-architecture/decisions/template.md` and records that effective target as managed by `madr-template`
+- **WHEN** a consumer runs `luna install docs-madr-template --remap-directory docs/adr=docs/internal/01-architecture/decisions`
+- **THEN** LunaPack writes `docs/internal/01-architecture/decisions/template.md` and records that effective target as managed by `docs-madr-template`
 
 #### Scenario: Rename a single managed file at installation
 
-- **WHEN** a consumer runs `luna install madr-template --remap-file docs/adr/template.md=docs/adr/_template.md`
+- **WHEN** a consumer runs `luna install docs-madr-template --remap-file docs/adr/template.md=docs/adr/_template.md`
 - **THEN** LunaPack writes and records `docs/adr/_template.md` as the managed target for the declared `docs/adr/template.md` file
 
 #### Scenario: Retain descendants under a mapped directory
@@ -1037,7 +1037,7 @@ remain eligible for prompting.
 
 #### Scenario: Supply a required string parameter
 
-- **WHEN** a user runs `luna install license-mit -p companyName=Lunaris`
+- **WHEN** a user runs `luna install repository-license-mit -p companyName=Lunaris`
 - **THEN** LunaPack resolves `companyName` as the string `Lunaris` for that
   installation
 

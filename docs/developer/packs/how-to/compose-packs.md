@@ -90,7 +90,7 @@ Disable selected lifecycle hooks for a transient dependency when the root pack
 already performs equivalent work:
 
 ```powershell
-luna pack add reference csharpier 1.0.0 `
+luna pack add reference dotnet-csharpier 1.0.0 `
   --disable-hook postInstall
 ```
 

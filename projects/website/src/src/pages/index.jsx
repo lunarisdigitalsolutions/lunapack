@@ -129,12 +129,12 @@ const featuredPacks = [
   {
     title: 'Repository basics',
     detail:
-      'Use gitignore-general and license-mit to establish clean, portable repository defaults.'
+      'Use repository-gitignore and repository-license-mit to establish clean, portable repository defaults.'
   },
   {
     title: 'Team standards',
     detail:
-      'Use clean-code-guidelines, C# guidance, and ADR templates to share engineering practices.'
+      'Use docs-clean-code-guidelines, C# guidance, and ADR templates to share engineering practices.'
   },
   {
     title: 'Pull request quality',

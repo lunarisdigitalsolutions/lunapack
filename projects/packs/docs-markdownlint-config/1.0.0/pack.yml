@@ -1,0 +1,14 @@
+id: docs-markdownlint-config
+version: 1.0.0
+replaces:
+  - markdownlint-config
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Apply a portable Markdownlint configuration without enforcing line length.
+tags:
+  - markdown
+  - linting
+  - documentation
+managedFiles:
+  - source: targets/.markdownlint.json
+    target: .markdownlint.json

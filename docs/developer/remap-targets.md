@@ -25,8 +25,8 @@ It does not move an installed file.
 Use repeatable command options for invocation-only mappings:
 
 ```powershell
-luna install madr-template --remap-directory docs/adr=docs/internal/architecture/decisions
-luna install madr-template --remap-file docs/adr/template.md=docs/adr/_template.md
+luna install docs-madr-template --remap-directory docs/adr=docs/internal/architecture/decisions
+luna install docs-madr-template --remap-file docs/adr/template.md=docs/adr/_template.md
 ```
 
 Command-line mappings take precedence over project mappings of the same type.
@@ -36,7 +36,7 @@ Add `--save-remap` to merge the command-line mappings into `lunapack.yml` after
 a successful installation:
 
 ```powershell
-luna install madr-template --remap-directory docs/adr=docs/internal/architecture/decisions --save-remap
+luna install docs-madr-template --remap-directory docs/adr=docs/internal/architecture/decisions --save-remap
 ```
 
 The saved mappings apply to later installs. A failed installation leaves the

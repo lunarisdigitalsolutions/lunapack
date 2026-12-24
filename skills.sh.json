@@ -1,6 +1,4 @@
 {
   "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
-  "paths": [
-    "./projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills"
-  ]
+  "paths": ["./projects/packs/lunapack-luna-cli/1.0.0/targets/.agents/skills"]
 }

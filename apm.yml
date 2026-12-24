@@ -4,4 +4,4 @@ description: Versioned reusable content and guidance for LunaPack.
 dependencies:
   apm:
     - git: parent
-      path: projects/packs/lunapack/guidance/luna-cli/1.0.0/targets/.agents/skills/luna-cli
+      path: projects/packs/lunapack-luna-cli/1.0.0/targets/.agents/skills/luna-cli

@@ -74,11 +74,11 @@ const pullRequestGateScript = readFileSync(
   'utf8'
 )
 const pullRequestGatePackWorkflow = readFileSync(
-  'projects/packs/platforms/github/actions/github-pull-request-gate-workflow/1.0.0/targets/.github/workflows/pull-request-check-gate.yml',
+  'projects/packs/github-pull-request-gate-workflow/1.0.0/targets/.github/workflows/pull-request-check-gate.yml',
   'utf8'
 )
 const pullRequestGatePackScript = readFileSync(
-  'projects/packs/platforms/github/actions/github-pull-request-gate-workflow/1.0.0/targets/.github/scripts/validate-external-checks.js',
+  'projects/packs/github-pull-request-gate-workflow/1.0.0/targets/.github/scripts/validate-external-checks.js',
   'utf8'
 )
 const require = createRequire(import.meta.url)
@@ -87,7 +87,7 @@ const {
 } = require('../../../../.github/scripts/validate-external-checks.js')
 const {
   collectCheckRunProblems: collectPackCheckRunProblems
-} = require('../../../packs/platforms/github/actions/github-pull-request-gate-workflow/1.0.0/targets/.github/scripts/validate-external-checks.js')
+} = require('../../../packs/github-pull-request-gate-workflow/1.0.0/targets/.github/scripts/validate-external-checks.js')
 
 test('Scenario_ReleaseWorkflow_Targets_AllSupportedRidsAreConfigured', () => {
   for (const runtimeIdentifier of [

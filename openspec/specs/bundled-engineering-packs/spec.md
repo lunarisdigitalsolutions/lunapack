@@ -9,10 +9,10 @@ Publish reusable engineering conventions from LunaPack's local source and let th
 ### Requirement: Publish bundled engineering convention packs
 
 The repository SHALL publish schema-valid versioned managed-file packs in its
-local pack source for `dotnet-gitignore`, `gitignore-baseline`,
-`dotnet-sdk-10`, `editorconfig-baseline`, `dotnet-csharp-editorconfig`,
-`csharpier`, `dotnet-build-config`, `dotnet-central-package-management`, and
-`madr-template`. It SHALL also publish the `dotnet-editorconfig` and
+local pack source for `dotnet-gitignore`, `repository-gitignore`,
+`dotnet-sdk-10`, `repository-editorconfig`, `dotnet-csharp-editorconfig`,
+`dotnet-csharpier`, `dotnet-build-config`, `dotnet-central-package-management`, and
+`docs-madr-template`. It SHALL also publish the `dotnet-editorconfig` and
 `dotnet-project` composite packs with exact references to their component
 packs. Each pack SHALL provide a concise description suitable for catalog
 discovery.
@@ -20,11 +20,11 @@ discovery.
 The managed-file packs SHALL target `.gitignore`, `global.json`,
 `.editorconfig`, `dotnet-tools.json`, `Directory.Build.props`,
 `Directory.Packages.props`, and `docs/adr/template.md` according to their
-declared concerns. The `dotnet-gitignore` and `gitignore-baseline` packs SHALL
+declared concerns. The `dotnet-gitignore` and `repository-gitignore` packs SHALL
 declare section merge strategies for their `.gitignore` targets.
-`editorconfig-baseline` and `dotnet-csharp-editorconfig` SHALL declare section
-merge strategies for `.editorconfig`. `dotnet-sdk-10` and `csharpier` SHALL
-declare JSON merge strategies. A consumer of `madr-template` SHALL create its
+`repository-editorconfig` and `dotnet-csharp-editorconfig` SHALL declare section
+merge strategies for `.editorconfig`. `dotnet-sdk-10` and `dotnet-csharpier` SHALL
+declare JSON merge strategies. A consumer of `docs-madr-template` SHALL create its
 `docs/adr` target directory before installation.
 
 #### Scenario: Discover the bundled catalog
@@ -39,7 +39,7 @@ declare JSON merge strategies. A consumer of `madr-template` SHALL create its
 
 #### Scenario: Merge generic and .NET ignore sections
 
-- **WHEN** a consumer installs both `gitignore-baseline` and `dotnet-gitignore`
+- **WHEN** a consumer installs both `repository-gitignore` and `dotnet-gitignore`
 - **THEN** each pack manages its marked `.gitignore` section without replacing
   the other pack's section
 
@@ -59,16 +59,16 @@ The repository SHALL contain a schema-valid `lunapack.yml` that configures its `
 
 ### Requirement: Publish and install the parameterized MIT license pack
 
-The repository SHALL publish a schema-valid `license-mit` pack that manages
+The repository SHALL publish a schema-valid `repository-license-mit` pack that manages
 `LICENSE.md` with a `copy/overwrite` strategy, declares a required `companyName`
 string parameter, and renders the MIT copyright holder and current calendar
 year into the installed file. The repository's `lunapack.yml` SHALL define
-`companyName` as `Lunaris Digital Solutions` and record `license-mit` as an
+`companyName` as `Lunaris Digital Solutions` and record `repository-license-mit` as an
 installed root pack.
 
 #### Scenario: Install the repository MIT license from its variable
 
-- **WHEN** the repository installs `license-mit` without an explicit
+- **WHEN** the repository installs `repository-license-mit` without an explicit
   `companyName` parameter
 - **THEN** its `LICENSE.md` contains `Lunaris Digital Solutions` and the
   current calendar year
@@ -76,6 +76,6 @@ installed root pack.
 #### Scenario: Install the MIT license for another consumer
 
 - **WHEN** a consumer supplies `companyName=Example Corporation` while
-  installing `license-mit`
+  installing `repository-license-mit`
 - **THEN** the installed `LICENSE.md` names `Example Corporation` as the
   copyright holder
