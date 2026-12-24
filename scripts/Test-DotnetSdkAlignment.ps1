@@ -1,4 +1,5 @@
 #Requires -PSEdition Core
+#Requires -Version 7.4
 
 <#
 .SYNOPSIS
@@ -16,6 +17,9 @@ selects, the package versions that SDK implies, and the versions recorded for
 every target in the lock file. It changes nothing. It exits with 1 and prints
 how to install the pinned SDK or refresh the locks deliberately when they
 diverge. It complements locked restore and does not replace it.
+
+Every failure, including unreadable input and an unexpected error, is reported
+as plain text and ends with exit code 1.
 #>
 [CmdletBinding()]
 param(
@@ -35,24 +39,29 @@ $PSNativeCommandUseErrorActionPreference = $false
 $compilerPackage = 'Microsoft.DotNet.ILCompiler'
 $linkerPackage = 'Microsoft.NET.ILLink.Tasks'
 $runtimeCompilerPattern = '\Aruntime\.[A-Za-z0-9_-]+\.Microsoft\.DotNet\.ILCompiler\z'
+$aotPackagePattern = 'ILCompiler|ILLink'
 $sdkVersionPattern = '\A\d+\.\d+\.\d+(-[0-9A-Za-z.+-]+)?\z'
 $evaluatedValuePattern = '\A[0-9A-Za-z.+-]+\z'
 $problems = [System.Collections.Generic.List[string]]::new()
+# Set once global.json names a valid SDK version. The recovery steps need it.
+$requestedSdk = ''
 
 # global.json, the lock file and the dotnet output are untrusted text. Control
-# characters are replaced so that one value stays on one line.
+# characters are replaced so that one value stays on one line. The GitHub
+# Actions runner accepts a legacy "##[command]" anywhere in a line, so every
+# occurrence is broken up.
 function ConvertTo-SafeText {
     param([AllowNull()][string]$Text)
 
-    "$Text".Replace("`t", ' ') -replace '[\p{Cc}\p{Cf}\u2028\u2029]', '?'
+    "$Text".Replace("`t", ' ') -replace '[\p{Cc}\p{Cf}\u2028\u2029]', '?' -replace '##\[', '# #['
 }
 
-# No line may start a GitHub Actions workflow command. The runner ignores
-# leading whitespace when it looks for one.
+# No line may start a "::command::" either. The runner ignores leading
+# whitespace when it looks for one.
 function Write-Line {
     param([AllowEmptyString()][string]$Text = '')
 
-    Write-Host ((ConvertTo-SafeText $Text) -replace '^(\s*)(::|##\[)', '$1| $2')
+    Write-Host ((ConvertTo-SafeText $Text) -replace '^(\s*)::', '$1| ::')
 }
 
 function Write-ErrorAnnotation {
@@ -132,6 +141,27 @@ function ConvertFrom-EvaluationOutput {
     $null
 }
 
+function Read-JsonObject {
+    param([string]$Path, [string]$Name)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Required file not found: $Name"
+    }
+
+    try {
+        $value = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+    }
+    catch {
+        throw "$Name is not valid JSON: $($_.Exception.Message)"
+    }
+
+    if ($value -isnot [System.Collections.IDictionary]) {
+        throw "$Name must contain a JSON object."
+    }
+
+    $value
+}
+
 function Get-MemberValue {
     param($Source, [string]$Name)
 
@@ -143,12 +173,17 @@ function Get-MemberValue {
 }
 
 function Write-Remediation {
-    param([string]$RequestedSdk)
+    # Without a valid pin there is no SDK to name in the steps below.
+    if (-not $requestedSdk) {
+        Write-Line
+        Write-Line 'Details: docs/internal/development/build-lock-files.md'
+        return
+    }
 
-    $channel = if ($RequestedSdk -match '^(\d+\.\d+)\.') { $Matches[1] } else { '' }
+    $channel = if ($requestedSdk -match '^(\d+\.\d+)\.') { $Matches[1] } else { '' }
     $lines = @(
         ''
-        "If you did not intend to change the SDK, install .NET SDK $RequestedSdk, the version pinned in global.json, and retry:"
+        "If you did not intend to change the SDK, install .NET SDK $requestedSdk, the version pinned in global.json, and retry:"
         "  Installers:       https://dotnet.microsoft.com/download/dotnet/$channel"
         '  Other ways:       docs/internal/development/build-lock-files.md#install-the-pinned-sdk'
         '  Installed SDKs:   dotnet --list-sdks'
@@ -166,8 +201,6 @@ function Write-Remediation {
 }
 
 function Complete-Check {
-    param([string]$RequestedSdk)
-
     if ($problems.Count -eq 0) {
         Write-Line
         Write-Line 'The selected .NET SDK, global.json and the Native AOT lock entries are aligned.'
@@ -175,42 +208,63 @@ function Complete-Check {
     }
 
     Write-Line
-    Write-Line 'The .NET SDK selection and the committed NuGet lock files diverge:'
+    Write-Line 'The .NET SDK alignment check failed:'
     foreach ($problem in $problems) {
         Write-Line "  - $problem"
         Write-ErrorAnnotation $problem
     }
-    Write-Remediation -RequestedSdk $RequestedSdk
+    Write-Remediation
     exit 1
 }
 
+# Every failure leaves through Complete-Check. A throw statement below states an
+# expected problem. Any other error is unexpected and names its line.
+trap {
+    $exception = $_.Exception
+    $expected = $exception -is [System.Management.Automation.RuntimeException] -and $exception.WasThrownFromThrowStatement
+    $problems.Add($(if ($expected) {
+                $exception.Message
+            }
+            else {
+                "Unexpected error at line $($_.InvocationInfo.ScriptLineNumber): $($exception.Message)"
+            }))
+    Complete-Check
+}
+
+if (-not (Test-Path -LiteralPath $RepositoryRoot -PathType Container)) {
+    throw "Repository root not found: $RepositoryRoot"
+}
 $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $globalJsonPath = Join-Path $RepositoryRoot 'global.json'
 $projectFullPath = Join-Path $RepositoryRoot $ProjectPath
 $lockRelativePath = (Join-Path (Split-Path -Parent $ProjectPath) 'packages.lock.json') -replace '\\', '/'
 $lockPath = Join-Path $RepositoryRoot $lockRelativePath
 
-foreach ($requiredPath in @($globalJsonPath, $projectFullPath, $lockPath)) {
-    if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
-        throw "Required file not found: $requiredPath"
-    }
-}
-
-$globalJson = Get-Content -LiteralPath $globalJsonPath -Raw | ConvertFrom-Json -AsHashtable
-$sdkSettings = Get-MemberValue $globalJson 'sdk'
-$requestedSdk = [string](Get-MemberValue $sdkSettings 'version')
+$sdkSettings = Get-MemberValue (Read-JsonObject -Path $globalJsonPath -Name 'global.json') 'sdk'
+$pinnedSdk = [string](Get-MemberValue $sdkSettings 'version')
 $rollForward = [string](Get-MemberValue $sdkSettings 'rollForward')
-if ([string]::IsNullOrWhiteSpace($requestedSdk)) {
-    throw "global.json does not set sdk.version: $globalJsonPath"
+if ([string]::IsNullOrWhiteSpace($pinnedSdk)) {
+    throw 'global.json does not set sdk.version.'
 }
-if ($requestedSdk -notmatch $sdkVersionPattern) {
-    throw "global.json sets sdk.version to '$(ConvertTo-SafeText $requestedSdk)', which is not an SDK version: $globalJsonPath"
+if ($pinnedSdk -notmatch $sdkVersionPattern) {
+    throw "global.json sets sdk.version to '$pinnedSdk', which is not an SDK version."
+}
+$requestedSdk = $pinnedSdk
+
+if (-not (Test-Path -LiteralPath $projectFullPath -PathType Leaf)) {
+    throw "Required file not found: $ProjectPath"
+}
+$lock = Read-JsonObject -Path $lockPath -Name $lockRelativePath
+$targets = Get-MemberValue $lock 'dependencies'
+if ($targets -isnot [System.Collections.IDictionary]) {
+    throw "$lockRelativePath has no 'dependencies' object."
 }
 
 Write-Line '.NET SDK alignment'
 Write-Line "  global.json SDK:    $requestedSdk (rollForward: $(if ($rollForward) { $rollForward } else { 'not set' }))"
 
-if ($rollForward -cne 'disable') {
+# The dotnet host reads the rollForward value without regard to case.
+if ($rollForward -ne 'disable') {
     $problems.Add('global.json must set sdk.rollForward to "disable" so that only the pinned SDK is selected.')
 }
 
@@ -227,7 +281,7 @@ try {
         Write-Line '  Selected SDK:       none'
         $versionResult.Output | ForEach-Object { Write-Line "    $_" }
         $problems.Add("The dotnet host did not select an SDK for this repository. global.json requires exactly $requestedSdk.")
-        Complete-Check -RequestedSdk $requestedSdk
+        Complete-Check
     }
 
     Write-Line "  Selected SDK:       $selectedSdk"
@@ -281,23 +335,34 @@ Write-Line "  SDK implies:        $compilerPackage $($impliedVersions[$compilerP
 Write-Line "                      $linkerPackage $($impliedVersions[$linkerPackage])"
 Write-Line "  Lock file:          $lockRelativePath"
 
-$lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json -AsHashtable
-$targets = Get-MemberValue $lock 'dependencies'
+# NuGet package IDs are case-insensitive, and so are these comparisons.
 $seenPackages = @{}
 $staleEntries = [System.Collections.Generic.List[string]]::new()
+$unknownEntries = [System.Collections.Generic.List[string]]::new()
 foreach ($target in @($targets.Keys | Sort-Object)) {
-    foreach ($package in @($targets[$target].Keys | Sort-Object)) {
-        $expected = if ($package -ceq $compilerPackage -or $package -cmatch $runtimeCompilerPattern) {
+    $targetText = ConvertTo-SafeText $target
+    $packages = $targets[$target]
+    if ($packages -isnot [System.Collections.IDictionary]) {
+        throw "$lockRelativePath does not record an object for the target '$targetText'."
+    }
+
+    foreach ($package in @($packages.Keys | Sort-Object)) {
+        $expected = if ($package -eq $compilerPackage -or $package -match $runtimeCompilerPattern) {
             $impliedVersions[$compilerPackage]
         }
-        elseif ($package -ceq $linkerPackage) {
+        elseif ($package -eq $linkerPackage) {
             $impliedVersions[$linkerPackage]
+        }
+        elseif ($package -match $aotPackagePattern) {
+            $unknownEntries.Add("$targetText $package")
+            Write-Line ("    {0,-22} {1,-48} {2}" -f $targetText, (ConvertTo-SafeText $package), 'not recognised')
+            continue
         }
         else {
             continue
         }
 
-        $entry = $targets[$target][$package]
+        $entry = $packages[$package]
         $requested = [string](Get-MemberValue $entry 'requested')
         $resolved = [string](Get-MemberValue $entry 'resolved')
         $seenPackages[$package] = $true
@@ -307,12 +372,15 @@ foreach ($target in @($targets.Keys | Sort-Object)) {
         )
         $state = if ($mismatches.Count -eq 0) { 'ok' } else { "expected $expected" }
         $recorded = if ($requested) { "$requested -> $resolved" } else { $resolved }
-        $targetText = ConvertTo-SafeText $target
         Write-Line ("    {0,-22} {1,-48} {2,-22} {3}" -f $targetText, $package, (ConvertTo-SafeText $recorded), $state)
         if ($mismatches.Count -gt 0) {
             $staleEntries.Add("$targetText $package")
         }
     }
+}
+
+if ($unknownEntries.Count -gt 0) {
+    $problems.Add("$lockRelativePath records $($unknownEntries.Count) package entries that look like Native AOT packages but have an ID this check does not know (marked 'not recognised' above; first: $($unknownEntries[0])).")
 }
 
 if ($staleEntries.Count -gt 0) {
@@ -325,4 +393,4 @@ foreach ($package in @($compilerPackage, $linkerPackage)) {
     }
 }
 
-Complete-Check -RequestedSdk $requestedSdk
+Complete-Check
