@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -27,11 +28,35 @@ if ($args[0] -eq '--version') {
     exit $config.versionExitCode
 }
 if ($args[0] -eq 'msbuild') {
+    $ErrorActionPreference = 'Continue'
+    $config.noiseBefore | Where-Object { $_ } | ForEach-Object { Write-Output $_ }
+    $config.errorNoise | Where-Object { $_ } | ForEach-Object { Write-Error $_ }
     Write-Output $config.evaluation
+    $config.noiseAfter | Where-Object { $_ } | ForEach-Object { Write-Output $_ }
     exit 0
 }
 exit 64
 `
+
+// A native executable that fails like a dotnet host without a matching SDK.
+function writeFailingNativeHost(directory) {
+  if (process.platform === 'win32') {
+    const path = join(directory, 'dotnet-native.cmd')
+    writeFileSync(
+      path,
+      '@echo A compatible .NET SDK was not found.>&2\r\n@exit /b 145\r\n'
+    )
+    return path
+  }
+
+  const path = join(directory, 'dotnet-native')
+  writeFileSync(
+    path,
+    "#!/bin/sh\necho 'A compatible .NET SDK was not found.' >&2\nexit 145\n"
+  )
+  chmodSync(path, 0o755)
+  return path
+}
 
 function createLock(version, overrides = {}) {
   const dependencies = {
@@ -78,7 +103,13 @@ function runCheck({
   versionOutput,
   impliedVersion = '11.0.1',
   lock = createLock('11.0.1'),
-  dotnetCommand
+  dotnetCommand,
+  noiseBefore = [],
+  errorNoise = [],
+  noiseAfter = [],
+  githubActions = 'false',
+  failingNativeHost = false,
+  inCallerSession = false
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'luna-sdk-alignment-'))
   try {
@@ -99,39 +130,61 @@ function runCheck({
       JSON.stringify({
         versionExitCode,
         versionOutput: versionOutput ?? selectedSdk,
-        evaluation: JSON.stringify({
-          Properties: { TargetFramework: 'net11.0' },
-          Items: {
-            KnownILCompilerPack: [
-              {
-                TargetFramework: 'net11.0',
-                ILCompilerPackVersion: impliedVersion
-              },
-              { TargetFramework: 'net10.0', ILCompilerPackVersion: '10.0.16' }
-            ],
-            KnownILLinkPack: [
-              { TargetFramework: 'net11.0', ILLinkPackVersion: impliedVersion },
-              { TargetFramework: 'net10.0', ILLinkPackVersion: '10.0.16' }
-            ]
-          }
-        })
+        noiseBefore,
+        errorNoise,
+        noiseAfter,
+        evaluation: JSON.stringify(
+          {
+            Properties: { TargetFramework: 'net11.0' },
+            Items: {
+              KnownILCompilerPack: [
+                {
+                  TargetFramework: 'net11.0',
+                  ILCompilerPackVersion: impliedVersion
+                },
+                { TargetFramework: 'net10.0', ILCompilerPackVersion: '10.0.16' }
+              ],
+              KnownILLinkPack: [
+                {
+                  TargetFramework: 'net11.0',
+                  ILLinkPackVersion: impliedVersion
+                },
+                { TargetFramework: 'net10.0', ILLinkPackVersion: '10.0.16' }
+              ]
+            }
+          },
+          null,
+          2
+        )
       })
     )
 
+    const host = failingNativeHost
+      ? writeFailingNativeHost(fakeDirectory)
+      : (dotnetCommand ?? join(fakeDirectory, 'dotnet.ps1'))
+    // build.ps1 and test.ps1 call the check from their own session, where a
+    // caller may turn native exit codes into terminating errors.
+    const invocation = inCallerSession
+      ? [
+          '-Command',
+          '$ErrorActionPreference = "Stop"; $PSNativeCommandUseErrorActionPreference = $true; ' +
+            '& $env:LUNA_CHECK_SCRIPT -RepositoryRoot $env:LUNA_CHECK_ROOT -DotnetCommand $env:LUNA_CHECK_HOST; ' +
+            'exit $LASTEXITCODE'
+        ]
+      : ['-File', checkScript, '-RepositoryRoot', root, '-DotnetCommand', host]
     const result = spawnSync(
       'pwsh',
-      [
-        '-NoLogo',
-        '-NoProfile',
-        '-NonInteractive',
-        '-File',
-        checkScript,
-        '-RepositoryRoot',
-        root,
-        '-DotnetCommand',
-        dotnetCommand ?? join(fakeDirectory, 'dotnet.ps1')
-      ],
-      { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'false' } }
+      ['-NoLogo', '-NoProfile', '-NonInteractive', ...invocation],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GITHUB_ACTIONS: githubActions,
+          LUNA_CHECK_SCRIPT: checkScript,
+          LUNA_CHECK_ROOT: root,
+          LUNA_CHECK_HOST: host
+        }
+      }
     )
     let calls = []
     try {
@@ -276,6 +329,111 @@ test('Scenario_SdkAlignment_DotnetHostMissing_FailsWithInstallGuidance', () => {
   assertExplainsRecovery(result.output)
 })
 
+test('Scenario_SdkAlignment_NativeHostFailsInStrictCallerSession_FailsWithInstallGuidance', () => {
+  const result = runCheck({ failingNativeHost: true, inCallerSession: true })
+
+  assert.equal(result.status, 1, result.output)
+  assert.match(result.output, /Selected SDK:\s+none/)
+  assert.match(result.output, /A compatible \.NET SDK was not found\./)
+  assert.doesNotMatch(result.output, /NativeCommandExitException/)
+  assertExplainsRecovery(result.output)
+})
+
+test('Scenario_SdkAlignment_EvaluationOutputHasNoise_ReadsVersionsAndPasses', () => {
+  const result = runCheck({
+    noiseBefore: [
+      'Welcome to .NET 11.0!',
+      '{ this banner line is not JSON }',
+      ''
+    ],
+    errorNoise: ['MSBUILD : warning MSB4011: "Sdk.props" cannot be imported.'],
+    noiseAfter: ['Build succeeded with 1 warning(s) {details}']
+  })
+
+  assert.equal(result.status, 0, result.output)
+  assert.match(
+    result.output,
+    /SDK implies:\s+Microsoft\.DotNet\.ILCompiler 11\.0\.1/
+  )
+  assert.match(result.output, /are aligned\./)
+})
+
+test('Scenario_SdkAlignment_VersionOutputHasNoise_SelectsReportedVersion', () => {
+  const result = runCheck({
+    versionOutput: ['Welcome to .NET 11.0!', '11.0.101', '']
+  })
+
+  assert.equal(result.status, 0, result.output)
+  assert.match(result.output, /Selected SDK:\s+11\.0\.101\r?\n/)
+})
+
+function assertNoForgedWorkflowCommand(output) {
+  const commands = output
+    .split(/\r\n|\r|\n/)
+    .filter((line) => /^\s*(::|##\[)/.test(line))
+
+  assert.ok(commands.length > 0, output)
+  for (const command of commands) {
+    assert.match(command, /^::error title=\.NET SDK alignment::/)
+  }
+}
+
+test('Scenario_SdkAlignment_LockKeysCarryWorkflowCommands_PrintsNoForgedCommand', () => {
+  const lock = createLock('11.0.1')
+  const stale = {
+    'Microsoft.DotNet.ILCompiler': {
+      type: 'Direct',
+      requested: '[11.0.0, )\n::warning::forged-requested',
+      resolved: '11.0.0\r::warning::forged-resolved'
+    },
+    'runtime.x\n::warning::forged-package\n.Microsoft.DotNet.ILCompiler': {
+      type: 'Transitive',
+      resolved: '11.0.0'
+    }
+  }
+  lock.dependencies['::warning title=Forged::forged%0Atarget'] = stale
+  lock.dependencies['net11.0\n::warning::forged-line'] = stale
+
+  const result = runCheck({ lock, githubActions: 'true' })
+
+  assert.equal(result.status, 1, result.output)
+  assert.match(result.output, /records 2 Native AOT package entries/)
+  assert.match(
+    result.output,
+    /^\s+\| ::warning title=Forged::forged%0Atarget /m
+  )
+  assert.match(
+    result.output,
+    /^::error title=\.NET SDK alignment::.*first: ::warning title=Forged::forged%250Atarget /m
+  )
+  assert.match(result.output, /^\s+net11\.0\?::warning::forged-line /m)
+  assert.doesNotMatch(result.output, /forged-package/)
+  assertNoForgedWorkflowCommand(result.output)
+})
+
+test('Scenario_SdkAlignment_HostOutputCarriesWorkflowCommand_PrintsNoForgedCommand', () => {
+  const result = runCheck({
+    versionExitCode: 145,
+    versionOutput: ['::warning::forged-host', '##[error]forged-legacy'],
+    rollForward: 'disable\n::warning::forged-roll-forward',
+    githubActions: 'true'
+  })
+
+  assert.equal(result.status, 1, result.output)
+  assert.match(result.output, /\| ::warning::forged-host/)
+  assert.match(result.output, /\| ##\[error\]forged-legacy/)
+  assertNoForgedWorkflowCommand(result.output)
+})
+
+test('Scenario_SdkAlignment_GlobalJsonVersionIsNotAVersion_FailsBeforeCallingHost', () => {
+  const result = runCheck({ requestedSdk: '11.0.101\n::warning::forged' })
+
+  assert.notEqual(result.status, 0, result.output)
+  assert.match(result.output, /is not an SDK version/)
+  assert.doesNotMatch(result.output, /^\s*::/m)
+  assert.deepEqual(result.calls, [])
+})
+
 test('Scenario_SdkAlignment_RollForwardAllowed_Fails', () => {
   for (const rollForward of ['latestPatch', '']) {
     const result = runCheck({ rollForward })
@@ -289,7 +447,11 @@ test('Scenario_SdkAlignment_RollForwardAllowed_Fails', () => {
 test('Scenario_GlobalJson_SdkSelection_PinsOneExactVersion', () => {
   const { sdk } = JSON.parse(readFileSync('global.json', 'utf8'))
 
-  assert.match(sdk.version, /^\d+\.\d+\.[1-9]\d{2}$/)
+  assert.match(sdk.version, /^\d+\.\d+\.[1-9]\d{2}(-[0-9A-Za-z.-]+)?$/)
+  assert.match(
+    '12.0.100-preview.1.25120.13',
+    /^\d+\.\d+\.[1-9]\d{2}(-[0-9A-Za-z.-]+)?$/
+  )
   assert.equal(sdk.rollForward, 'disable')
 })
 

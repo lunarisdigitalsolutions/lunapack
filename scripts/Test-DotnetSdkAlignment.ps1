@@ -27,24 +27,109 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# build.ps1 and test.ps1 run this script in their session. A failing dotnet call
+# must reach the checks below even when the caller turns native exit codes into
+# terminating errors.
+$PSNativeCommandUseErrorActionPreference = $false
 
 $compilerPackage = 'Microsoft.DotNet.ILCompiler'
 $linkerPackage = 'Microsoft.NET.ILLink.Tasks'
-$runtimeCompilerPattern = '^runtime\.[^.]+\.Microsoft\.DotNet\.ILCompiler$'
+$runtimeCompilerPattern = '\Aruntime\.[A-Za-z0-9_-]+\.Microsoft\.DotNet\.ILCompiler\z'
+$sdkVersionPattern = '\A\d+\.\d+\.\d+(-[0-9A-Za-z.+-]+)?\z'
+$evaluatedValuePattern = '\A[0-9A-Za-z.+-]+\z'
 $problems = [System.Collections.Generic.List[string]]::new()
+
+# global.json, the lock file and the dotnet output are untrusted text. Control
+# characters are replaced so that one value stays on one line.
+function ConvertTo-SafeText {
+    param([AllowNull()][string]$Text)
+
+    "$Text".Replace("`t", ' ') -replace '[\p{Cc}\p{Cf}\u2028\u2029]', '?'
+}
+
+# No line may start a GitHub Actions workflow command. The runner ignores
+# leading whitespace when it looks for one.
+function Write-Line {
+    param([AllowEmptyString()][string]$Text = '')
+
+    Write-Host ((ConvertTo-SafeText $Text) -replace '^(\s*)(::|##\[)', '$1| $2')
+}
+
+function Write-ErrorAnnotation {
+    param([string]$Message)
+
+    if ($env:GITHUB_ACTIONS -ne 'true') {
+        return
+    }
+
+    $data = (ConvertTo-SafeText $Message).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    Write-Host "::error title=.NET SDK alignment::$data"
+}
 
 function Invoke-Dotnet {
     param([string[]]$Arguments)
 
+    $standardOutput = [System.Collections.Generic.List[string]]::new()
+    $output = [System.Collections.Generic.List[string]]::new()
     $global:LASTEXITCODE = 0
     try {
-        $output = @(& $DotnetCommand @Arguments 2>&1 | ForEach-Object { "$_" })
+        & $DotnetCommand @Arguments 2>&1 | ForEach-Object {
+            $isError = $_ -is [System.Management.Automation.ErrorRecord]
+            foreach ($line in "$_" -split '\r?\n') {
+                $output.Add($line)
+                if (-not $isError) {
+                    $standardOutput.Add($line)
+                }
+            }
+        }
     }
     catch [System.Management.Automation.CommandNotFoundException] {
-        return [PSCustomObject]@{ ExitCode = 127; Output = @("The '$DotnetCommand' command was not found.") }
+        return [PSCustomObject]@{
+            ExitCode       = 127
+            Output         = @("The '$DotnetCommand' command was not found.")
+            StandardOutput = @()
+        }
     }
 
-    [PSCustomObject]@{ ExitCode = $LASTEXITCODE; Output = $output }
+    [PSCustomObject]@{
+        ExitCode       = $LASTEXITCODE
+        Output         = $output.ToArray()
+        StandardOutput = $standardOutput.ToArray()
+    }
+}
+
+# Reads the JSON object that dotnet msbuild -getProperty/-getItem prints, even
+# when a banner or a warning surrounds it.
+function ConvertFrom-EvaluationOutput {
+    param([string[]]$Lines)
+
+    $ends = @(for ($index = $Lines.Count - 1; $index -ge 0; $index--) {
+            if ($Lines[$index].TrimEnd().EndsWith('}')) { $index }
+        })
+    for ($start = 0; $start -lt $Lines.Count; $start++) {
+        if (-not $Lines[$start].TrimStart().StartsWith('{')) {
+            continue
+        }
+
+        foreach ($end in $ends) {
+            if ($end -lt $start) {
+                break
+            }
+
+            try {
+                $value = ($Lines[$start..$end] -join "`n") | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+            }
+            catch {
+                continue
+            }
+
+            if ($value -is [System.Collections.IDictionary]) {
+                return $value
+            }
+        }
+    }
+
+    $null
 }
 
 function Get-MemberValue {
@@ -77,25 +162,23 @@ function Write-Remediation {
         ''
         'Details: docs/internal/development/build-lock-files.md'
     )
-    $lines | ForEach-Object { Write-Host $_ }
+    $lines | ForEach-Object { Write-Line $_ }
 }
 
 function Complete-Check {
     param([string]$RequestedSdk)
 
     if ($problems.Count -eq 0) {
-        Write-Host ''
-        Write-Host 'The selected .NET SDK, global.json and the Native AOT lock entries are aligned.'
+        Write-Line
+        Write-Line 'The selected .NET SDK, global.json and the Native AOT lock entries are aligned.'
         exit 0
     }
 
-    Write-Host ''
-    Write-Host 'The .NET SDK selection and the committed NuGet lock files diverge:'
+    Write-Line
+    Write-Line 'The .NET SDK selection and the committed NuGet lock files diverge:'
     foreach ($problem in $problems) {
-        Write-Host "  - $problem"
-        if ($env:GITHUB_ACTIONS -eq 'true') {
-            Write-Host "::error title=.NET SDK alignment::$problem"
-        }
+        Write-Line "  - $problem"
+        Write-ErrorAnnotation $problem
     }
     Write-Remediation -RequestedSdk $RequestedSdk
     exit 1
@@ -120,9 +203,12 @@ $rollForward = [string](Get-MemberValue $sdkSettings 'rollForward')
 if ([string]::IsNullOrWhiteSpace($requestedSdk)) {
     throw "global.json does not set sdk.version: $globalJsonPath"
 }
+if ($requestedSdk -notmatch $sdkVersionPattern) {
+    throw "global.json sets sdk.version to '$(ConvertTo-SafeText $requestedSdk)', which is not an SDK version: $globalJsonPath"
+}
 
-Write-Host '.NET SDK alignment'
-Write-Host "  global.json SDK:    $requestedSdk (rollForward: $(if ($rollForward) { $rollForward } else { 'not set' }))"
+Write-Line '.NET SDK alignment'
+Write-Line "  global.json SDK:    $requestedSdk (rollForward: $(if ($rollForward) { $rollForward } else { 'not set' }))"
 
 if ($rollForward -cne 'disable') {
     $problems.Add('global.json must set sdk.rollForward to "disable" so that only the pinned SDK is selected.')
@@ -131,15 +217,20 @@ if ($rollForward -cne 'disable') {
 Push-Location -LiteralPath $RepositoryRoot
 try {
     $versionResult = Invoke-Dotnet -Arguments @('--version')
-    if ($versionResult.ExitCode -ne 0) {
-        Write-Host '  Selected SDK:       none'
-        $versionResult.Output | ForEach-Object { Write-Host "    $_" }
+    $selectedSdk = if ($versionResult.ExitCode -eq 0) {
+        $versionResult.StandardOutput |
+            ForEach-Object { $_.Trim() } |
+            Where-Object { $_ -match $sdkVersionPattern } |
+            Select-Object -Last 1
+    }
+    if (-not $selectedSdk) {
+        Write-Line '  Selected SDK:       none'
+        $versionResult.Output | ForEach-Object { Write-Line "    $_" }
         $problems.Add("The dotnet host did not select an SDK for this repository. global.json requires exactly $requestedSdk.")
         Complete-Check -RequestedSdk $requestedSdk
     }
 
-    $selectedSdk = "$($versionResult.Output | Select-Object -Last 1)".Trim()
-    Write-Host "  Selected SDK:       $selectedSdk"
+    Write-Line "  Selected SDK:       $selectedSdk"
     if ($selectedSdk -cne $requestedSdk) {
         $problems.Add("The selected SDK $selectedSdk differs from the SDK $requestedSdk pinned in global.json.")
     }
@@ -153,7 +244,7 @@ try {
         '-getItem:KnownILLinkPack'
     )
     if ($evaluation.ExitCode -ne 0) {
-        $evaluation.Output | ForEach-Object { Write-Host "    $_" }
+        $evaluation.Output | ForEach-Object { Write-Line "    $_" }
         throw "Could not evaluate $ProjectPath with SDK $selectedSdk (exit code $($evaluation.ExitCode))."
     }
 }
@@ -161,24 +252,34 @@ finally {
     Pop-Location
 }
 
-$project = ($evaluation.Output -join "`n") | ConvertFrom-Json -AsHashtable
-$targetFramework = [string]$project['Properties']['TargetFramework']
+$project = ConvertFrom-EvaluationOutput -Lines $evaluation.StandardOutput
+$targetFramework = [string](Get-MemberValue (Get-MemberValue $project 'Properties') 'TargetFramework')
+$knownPacks = Get-MemberValue $project 'Items'
+if ($targetFramework -notmatch $evaluatedValuePattern -or $knownPacks -isnot [System.Collections.IDictionary]) {
+    $evaluation.Output | Select-Object -First 20 | ForEach-Object { Write-Line "    $_" }
+    throw "Could not read the evaluation of $ProjectPath with SDK $selectedSdk. The first output lines are shown above."
+}
+
 $impliedVersions = @{}
 foreach ($pack in @(
         @{ Package = $compilerPackage; Item = 'KnownILCompilerPack'; Metadata = 'ILCompilerPackVersion' }
         @{ Package = $linkerPackage; Item = 'KnownILLinkPack'; Metadata = 'ILLinkPackVersion' }
     )) {
-    $known = @($project['Items'][$pack.Item] | Where-Object { $_['TargetFramework'] -eq $targetFramework })
-    if ($known.Count -ne 1 -or [string]::IsNullOrWhiteSpace($known[0][$pack.Metadata])) {
+    $known = @(
+        Get-MemberValue $knownPacks $pack.Item |
+            Where-Object { (Get-MemberValue $_ 'TargetFramework') -eq $targetFramework }
+    )
+    $version = if ($known.Count -eq 1) { [string](Get-MemberValue $known[0] $pack.Metadata) } else { '' }
+    if ($version -notmatch $evaluatedValuePattern) {
         throw "SDK $selectedSdk does not declare one $($pack.Item) version for $targetFramework."
     }
-    $impliedVersions[$pack.Package] = [string]$known[0][$pack.Metadata]
+    $impliedVersions[$pack.Package] = $version
 }
 
-Write-Host "  Target framework:   $targetFramework"
-Write-Host "  SDK implies:        $compilerPackage $($impliedVersions[$compilerPackage])"
-Write-Host "                      $linkerPackage $($impliedVersions[$linkerPackage])"
-Write-Host "  Lock file:          $lockRelativePath"
+Write-Line "  Target framework:   $targetFramework"
+Write-Line "  SDK implies:        $compilerPackage $($impliedVersions[$compilerPackage])"
+Write-Line "                      $linkerPackage $($impliedVersions[$linkerPackage])"
+Write-Line "  Lock file:          $lockRelativePath"
 
 $lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json -AsHashtable
 $targets = Get-MemberValue $lock 'dependencies'
@@ -206,9 +307,10 @@ foreach ($target in @($targets.Keys | Sort-Object)) {
         )
         $state = if ($mismatches.Count -eq 0) { 'ok' } else { "expected $expected" }
         $recorded = if ($requested) { "$requested -> $resolved" } else { $resolved }
-        Write-Host ("    {0,-22} {1,-48} {2,-22} {3}" -f $target, $package, $recorded, $state)
+        $targetText = ConvertTo-SafeText $target
+        Write-Line ("    {0,-22} {1,-48} {2,-22} {3}" -f $targetText, $package, (ConvertTo-SafeText $recorded), $state)
         if ($mismatches.Count -gt 0) {
-            $staleEntries.Add("$target $package")
+            $staleEntries.Add("$targetText $package")
         }
     }
 }
