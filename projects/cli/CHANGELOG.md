@@ -16,6 +16,16 @@ Update this section before creating a release tag.
   about 770 files, with "External source snapshot enumeration exceeds its
   67108864 byte limit (at least 65536 bytes read)". Luna now reports that
   limit only for a listing that really is longer than 64 MiB.
+- `luna validate` no longer fails with "never had version" for a renamed pack
+  in a local source when it read only part of the Git history. Before, Luna
+  cut each Git output after 65,536 characters and still treated the history
+  as searched in full, so an earlier version listed after the cut was missed.
+  That needed a long list of earlier `pack.yml` paths, for example many
+  deeply nested ones. Luna also could not read an earlier `pack.yml` longer
+  than 65,536 characters. Luna now reads the whole history, and an earlier
+  `pack.yml` up to `resource-limits.pack-manifest-bytes`. When the history
+  is larger than Luna reads, it warns "Unable to verify that ... existed"
+  instead of reporting an error.
 
 ## Version 1.13.0 - 2026-12-24
 

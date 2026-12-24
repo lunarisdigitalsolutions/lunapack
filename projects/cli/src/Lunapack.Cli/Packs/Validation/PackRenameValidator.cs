@@ -1,3 +1,4 @@
+using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Catalog;
 using NuGet.Versioning;
 
@@ -11,10 +12,12 @@ internal sealed class PackRenameValidator(PackReleaseHistory releaseHistory)
     /// <param name="pack">The release that declares <c>replaces</c>.</param>
     /// <param name="sourceCatalog">All releases of the source that contains the pack.</param>
     /// <param name="localSourcePath">The source directory, or null for a remote source.</param>
+    /// <param name="resourceLimits">The effective limits of the project.</param>
     public async Task<Result> ValidateAsync(
         CatalogPack pack,
         IReadOnlyList<CatalogPack> sourceCatalog,
         string? localSourcePath,
+        ResourceLimits resourceLimits,
         CancellationToken cancellationToken = default
     )
     {
@@ -54,6 +57,7 @@ internal sealed class PackRenameValidator(PackReleaseHistory releaseHistory)
                     replacedId,
                     releases,
                     localSourcePath,
+                    resourceLimits,
                     issues,
                     warnings,
                     cancellationToken
@@ -71,6 +75,7 @@ internal sealed class PackRenameValidator(PackReleaseHistory releaseHistory)
         string replacedId,
         List<CatalogPack> releases,
         string? localSourcePath,
+        ResourceLimits resourceLimits,
         List<string> issues,
         List<string> warnings,
         CancellationToken cancellationToken
@@ -81,6 +86,7 @@ internal sealed class PackRenameValidator(PackReleaseHistory releaseHistory)
             : await releaseHistory.FindVersionsAsync(
                 localSourcePath,
                 replacedId,
+                resourceLimits.PackManifestBytes,
                 cancellationToken
             );
         if (history.Versions.Any(version => IsVersion(version, pack.Version)))

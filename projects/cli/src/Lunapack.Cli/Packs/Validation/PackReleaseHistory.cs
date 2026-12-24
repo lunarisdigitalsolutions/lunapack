@@ -10,6 +10,12 @@ namespace Lunapack.Cli.Packs.Validation;
 internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
 {
     private const int MaximumRevisions = 200;
+
+    // The compiled safeguard for Git path enumeration output.
+    private const long MaximumChangedPathBytes = 64L * 1024 * 1024;
+
+    // One revision per line: a SHA-256 object name, the longest Git writes, and a line feed.
+    private const int RevisionLineBytes = 65;
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(10);
 
     /// <param name="Versions">Versions with evidence in the history.</param>
@@ -19,15 +25,24 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
     public static History Unavailable { get; } =
         new(new HashSet<string>(StringComparer.Ordinal), IsComplete: false);
 
+    /// <param name="sourceDirectory">The local source directory inside a Git work tree.</param>
+    /// <param name="packId">The pack ID to find.</param>
+    /// <param name="manifestByteLimit">
+    /// The pack manifest limit. A larger manifest in the history is not read, and the history is
+    /// then reported as incomplete.
+    /// </param>
     public async Task<History> FindVersionsAsync(
         string sourceDirectory,
         string packId,
+        long manifestByteLimit,
         CancellationToken cancellationToken
     )
     {
-        var shallow = await RunAsync(
+        var shallow = await ReadAsync(
             sourceDirectory,
             ["rev-parse", "--is-shallow-repository"],
+            null,
+            "Git shallow repository state",
             cancellationToken
         );
         if (shallow is null)
@@ -35,24 +50,7 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
             return Unavailable;
         }
 
-        // Finds manifests that ever contained the ID, then reads each version of those files.
-        var changedPaths = await RunAsync(
-            sourceDirectory,
-            [
-                "log",
-                "--no-renames",
-                "--no-textconv",
-                "--no-ext-diff",
-                "--relative",
-                "--name-only",
-                "--format=",
-                "-G",
-                $"^id:[[:space:]]*[\"']?{Regex.Escape(packId)}[\"']?[[:space:]]*(#.*)?$",
-                "--",
-                $":(glob)**/{PackManifestStore.FileName}",
-            ],
-            cancellationToken
-        );
+        var changedPaths = await ListChangedPathsAsync(sourceDirectory, packId, cancellationToken);
         if (changedPaths is null)
         {
             return Unavailable;
@@ -63,9 +61,10 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
         var remaining = MaximumRevisions;
         foreach (var path in SplitLines(changedPaths).Distinct(StringComparer.Ordinal))
         {
-            var log = await RunAsync(
+            var log = await ListRevisionsAsync(
                 sourceDirectory,
-                ["log", "--no-renames", "--diff-filter=AM", "--format=%H", "--", path],
+                path,
+                remaining + 1,
                 cancellationToken
             );
             if (log is null)
@@ -81,9 +80,11 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
                     return new History(versions, IsComplete: false);
                 }
 
-                var manifest = await RunAsync(
+                var manifest = await ReadAsync(
                     sourceDirectory,
                     ["show", $"{revision}:./{path}"],
+                    manifestByteLimit,
+                    "Pack release history manifest",
                     cancellationToken
                 );
                 if (manifest is null || ReadRelease(manifest) is not { } release)
@@ -100,19 +101,94 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
         return new History(versions, isComplete);
     }
 
-    private async Task<string?> RunAsync(
+    /// <summary>
+    /// Lists the manifests that ever contained the ID, one path per line for each commit that
+    /// added or removed it.
+    /// </summary>
+    private Task<string?> ListChangedPathsAsync(
+        string sourceDirectory,
+        string packId,
+        CancellationToken cancellationToken
+    ) =>
+        ReadAsync(
+            sourceDirectory,
+            [
+                "log",
+                "--no-renames",
+                "--no-textconv",
+                "--no-ext-diff",
+                "--relative",
+                "--name-only",
+                "--format=",
+                "-G",
+                $"^id:[[:space:]]*[\"']?{Regex.Escape(packId)}[\"']?[[:space:]]*(#.*)?$",
+                "--",
+                $":(glob)**/{PackManifestStore.FileName}",
+            ],
+            MaximumChangedPathBytes,
+            "Pack release history path enumeration",
+            cancellationToken
+        );
+
+    /// <summary>
+    /// Lists up to <paramref name="revisionLimit"/> revisions that added or changed the path, so
+    /// the output stays below its limit however long the history of the path is.
+    /// </summary>
+    private Task<string?> ListRevisionsAsync(
+        string sourceDirectory,
+        string path,
+        int revisionLimit,
+        CancellationToken cancellationToken
+    ) =>
+        ReadAsync(
+            sourceDirectory,
+            [
+                "log",
+                "--no-renames",
+                "--diff-filter=AM",
+                "--format=%H",
+                $"--max-count={revisionLimit}",
+                "--",
+                path,
+            ],
+            (long)revisionLimit * RevisionLineBytes,
+            "Pack release history revision enumeration",
+            cancellationToken
+        );
+
+    /// <summary>
+    /// Reads the complete standard output of a Git command, or null when the command failed or
+    /// its output is not complete.
+    /// </summary>
+    /// <param name="byteLimit">
+    /// The most output the command may write, or null for a command that writes a single word.
+    /// </param>
+    private async Task<string?> ReadAsync(
         string sourceDirectory,
         IReadOnlyList<string> arguments,
+        long? byteLimit,
+        string outputName,
         CancellationToken cancellationToken
     )
     {
         // core.quotePath keeps non-ASCII paths readable for the follow-up commands.
-        var result = await gitProcessRunner.RunAsync(
-            ["-C", sourceDirectory, "-c", "core.quotePath=false", .. arguments],
-            _timeout,
-            cancellationToken
-        );
-        return result.Value?.StandardOutput;
+        string[] command = ["-C", sourceDirectory, "-c", "core.quotePath=false", .. arguments];
+        var result = byteLimit is { } limit
+            ? await gitProcessRunner.RunBoundedAsync(
+                command,
+                _timeout,
+                limit,
+                outputName,
+                GitTransportMode.SecureOnly,
+                null,
+                cancellationToken
+            )
+            : await gitProcessRunner.RunAsync(command, _timeout, cancellationToken);
+
+        // A history that was read from cut output must never count as complete.
+        return result.Value is { StandardOutputTruncated: false } output
+            ? output.StandardOutput
+            : null;
     }
 
     /// <summary>Reads the ID and version of a manifest, or null when it is not usable.</summary>
