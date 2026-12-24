@@ -3,6 +3,7 @@ version: 1.0.0
 license: MIT
 author: Lunaris Digital Solutions <info@lunaris.digital>
 description: Format staged CSS files with Prettier.
+directInstallable: false
 tags: [lint-staged, css, formatting]
 packs:
   - id: lint-staged

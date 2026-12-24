@@ -1763,6 +1763,13 @@ public sealed class CliProcessTests
                 .Contains(packId[..Math.Min(packId.Length, 20)]);
             await Assert.That(discover.StandardOutput).Contains(version);
         }
+
+        foreach (var packId in GetDependencyOnlyPackIds())
+        {
+            await Assert
+                .That(discover.StandardOutput)
+                .DoesNotContain(packId[..Math.Min(packId.Length, 20)]);
+        }
     }
 
     [Test]
@@ -2935,7 +2942,6 @@ public sealed class CliProcessTests
             ("dotnet-build-config", "1.0.0"),
             ("dotnet-central-package-management", "1.0.0"),
             ("dotnet-coding-guidance", "1.0.0"),
-            ("dotnet-csharp-editorconfig", "1.0.0"),
             ("dotnet-csharpier", "1.0.0"),
             ("dotnet-editorconfig", "1.0.0"),
             ("dotnet-gitignore", "1.0.0"),
@@ -2959,16 +2965,8 @@ public sealed class CliProcessTests
             ("husky-lint-staged-dotnet-quality", "1.0.0"),
             ("repository-license-mit", "1.0.0"),
             ("lint-staged", "1.0.0"),
-            ("lint-staged-csharp", "1.0.0"),
-            ("lint-staged-css", "1.0.0"),
             ("lint-staged-dotnet-quality", "1.0.0"),
-            ("lint-staged-html", "1.0.0"),
-            ("lint-staged-json", "1.0.0"),
-            ("lint-staged-markdown", "1.0.0"),
-            ("lint-staged-markdownlint", "1.0.0"),
             ("lint-staged-quality", "1.0.0"),
-            ("lint-staged-scss", "1.0.0"),
-            ("lint-staged-yaml", "1.0.0"),
             ("lunapack-luna-cli", "1.0.0"),
             ("docs-madr-template", "1.0.0"),
             ("docs-markdownlint-config", "1.0.0"),
@@ -2976,6 +2974,20 @@ public sealed class CliProcessTests
             ("repository-prettier-config", "1.0.0"),
             ("repository-contribution-guide", "1.0.0"),
             ("repository-documentation-quality", "1.0.0"),
+        ];
+
+    private static IReadOnlyList<string> GetDependencyOnlyPackIds() =>
+        [
+            "dotnet-csharp-editorconfig",
+            "github-publish-changed-packs",
+            "lint-staged-csharp",
+            "lint-staged-css",
+            "lint-staged-html",
+            "lint-staged-json",
+            "lint-staged-markdown",
+            "lint-staged-markdownlint",
+            "lint-staged-scss",
+            "lint-staged-yaml",
         ];
 
     private static IReadOnlyList<string> GetConfiguredRootPackIds() =>

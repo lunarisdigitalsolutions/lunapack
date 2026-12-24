@@ -86,3 +86,14 @@ composite dependency. Discover and search always exclude these releases, but
 composite resolution, `luna validate`, and `luna inspect` still see them. See
 the [`directInstallable` manifest field](manifest.md#direct-installability) for
 its default and compatibility limits.
+
+The maintained catalog sets `directInstallable: false` on a part that nobody
+installs on its own, such as a single lint-staged task pack or a shared GitHub
+action that only the publishing workflows use. Follow these rules:
+
+- Hide a pack only when at least one directly installable pack depends on it.
+  A hidden pack without such a pack cannot be installed at all.
+- Keep every pack that is useful alone, and keep a pack installable when in
+  doubt.
+- Set the flag on every version of the pack. A newer hidden version does not
+  hide an older installable one.

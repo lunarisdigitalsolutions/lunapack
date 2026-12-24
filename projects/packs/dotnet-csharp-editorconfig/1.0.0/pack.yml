@@ -3,6 +3,7 @@ version: 1.0.0
 license: MIT
 author: Lunaris Digital Solutions <info@lunaris.digital>
 description: Apply opinionated C# EditorConfig conventions.
+directInstallable: false
 tags:
   - dotnet
   - csharp
