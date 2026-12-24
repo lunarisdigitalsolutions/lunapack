@@ -15,6 +15,8 @@ Update this section before creating a release tag.
 
 - On Windows, Luna now deletes Git link cache files that fail their integrity
   check instead of leaving them in the cache.
+- Update YamlDotNet to 18.1.2, which fixes a crash caused by crafted,
+  self-referencing YAML (GHSA-r5w3-c3gf-w53h).
 
 ## Version 1.11.0 - 2026-12-05
 
