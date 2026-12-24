@@ -56,12 +56,12 @@ valuable only when they preserve clear answers.
 
 Primitive, adapter, profile, and foundation remain useful authoring concepts:
 
-| Concept    | Typical responsibility                               | Example                        |
-| ---------- | ---------------------------------------------------- | ------------------------------ |
-| Primitive  | One independently useful capability                  | `husky`, `markdownlint-config` |
-| Adapter    | A connection between capabilities                    | `husky-lint-staged`            |
-| Profile    | A tested policy set for one concern or ecosystem     | `lint-staged-dotnet-quality`   |
-| Foundation | An opinionated repository baseline spanning concerns | `dotnet-repository`            |
+| Concept    | Typical responsibility                               | Example                             |
+| ---------- | ---------------------------------------------------- | ----------------------------------- |
+| Primitive  | One independently useful capability                  | `husky`, `docs-markdownlint-config` |
+| Adapter    | A connection between capabilities                    | `husky-lint-staged`                 |
+| Profile    | A tested policy set for one concern or ecosystem     | `lint-staged-dotnet-quality`        |
+| Foundation | An opinionated repository baseline spanning concerns | `dotnet-repository`                 |
 
 These are guidance, not mandatory manifest types. Reasonable authors may
 classify the same pack differently: `lint-staged-quality` can be read as a
@@ -79,26 +79,27 @@ requires different ownership or trust policy.
 
 ## Naming and scope control
 
-Use lowercase hyphen-separated IDs. Build names from stable concepts:
+Use lowercase hyphen-separated IDs with this shape:
 
 ```text
-<ecosystem>-<capability>[-<variant-or-scope>]
+{family}-{capability}[-{variant}]
 ```
 
-Apply these rules in order:
+Apply these rules:
 
-- Prefix ecosystem-specific packs with the ecosystem: `dotnet-*`, `github-*`,
-  `azure-*`, `node-*`, or `vscode-*`.
-- Start tool-owned packs with the canonical tool name when the capability is
-  portable: `husky`, `lint-staged`, `markdownlint-config`.
-- Name adapters `<producer>-<consumer>` or `<tool>-<tool>`:
-  `husky-lint-staged`.
-- Add a technology before a profile suffix: `lint-staged-dotnet-quality`, not
-  `dotnet-lint-staged` when lint-staged remains the primary discoverable tool.
-- Use `config` for one configuration contract, `instructions` for agent
-  guidance, `workflow` or `actions` for GitHub automation, `quality` for a
-  focused validation profile, `baseline` for a policy set, and `repository` for
-  a broad ecosystem foundation.
+- Take the family from the fixed list: `repository`, `docs`, `sdlc`, `dotnet`,
+  `web`, `github`, `azure-devops`, `azure`, `security`, `release`, `ops`,
+  `agent`, `lint-staged`, `husky`, `lunapack`. The base pack of a tool family
+  uses the family name alone: `husky`, `lint-staged`.
+- Give a pack that only works on one platform the platform family, even when
+  it wraps another tool: `github-commitlint-workflow`.
+- Give a pack that plugs into `lint-staged` or `husky` that tool family:
+  `lint-staged-dotnet-quality`, not `dotnet-lint-staged`.
+- Reserve `foundation-` (one engineering area), `starter-` (greenfield
+  scenario), and `adopt-` (brownfield step) for composites that people install
+  directly.
+- Do not use `baseline` for a single pack, and do not use implementation words
+  such as `primitive`, `adapter`, or `composite` in an ID.
 - Include compatibility facts that select tested behavior, such as
   `dotnet-sdk-10`. Do not parameterize a compatibility boundary merely to
   shorten the catalog.
@@ -106,6 +107,11 @@ Apply these rules in order:
   publisher authority.
 - Avoid vague suffixes such as `common`, `standard`, `default`, `utils`, and
   `all`. They do not describe ownership or scope.
+- Keep an ID that already fits. Rename a pack only with `replaces`, at its
+  existing versions.
+
+The public rule set is in
+[Pack scope, taxonomy, and naming](../developer/packs/explanation/scope-taxonomy-and-naming.md).
 
 Names should optimize search, not encode the entire dependency graph. Tags and
 inspection output should expose secondary concepts.
@@ -133,7 +139,7 @@ scripts, instructions, and examples. Prefer directories that describe purpose
 and target behavior:
 
 ```text
-projects/packs/tooling/lint-staged/integrations/lint-staged-css/
+projects/packs/lint-staged-css/
   1.0.0/
     pack.yml
     fragments/
@@ -171,29 +177,24 @@ directories.
 
 ### Catalog organization
 
-The maintained catalog groups packs first by stable family and then by role or
-concern:
+The maintained catalog is flat. Every release lives at
+`projects/packs/{pack-id}/{version}/`, with no category folders:
 
 ```text
 projects/packs/
-  ecosystems/dotnet/{components,profiles,foundations,integrations}/
-  platforms/github/{community,actions,copilot}/
-  tooling/lint-staged/{core,integrations,profiles}/
-  tooling/husky/{core,integrations,profiles}/
-  tooling/configuration/
-  repository/{baselines,guidance,documentation,legal}/
-  lunapack/authoring/
+  dotnet-sdk-10/1.0.0/
+  github-issue-forms/1.0.0/
+  husky-lint-staged/1.0.0/
+  lint-staged-css/1.0.0/
+  repository-gitignore/1.0.0/
 ```
 
-Cross-family packs live with their primary discoverable owner. For example,
-`husky-lint-staged` belongs to the Husky family, while
-`github-copilot-dotnet-instructions` belongs to GitHub Copilot. Tags,
-capabilities, and dependency inspection expose secondary relationships.
-
-These directories organize this maintained source; they do not namespace pack
-IDs or alter dependency resolution. Avoid speculative empty categories and add
-another classification level only when a family has enough packs to justify
-it.
+The family is the first part of the pack ID, so an alphabetical listing groups
+related packs. A cross-family pack takes the family of its primary discoverable
+owner. For example, `husky-lint-staged` belongs to the Husky family, while
+`github-copilot-dotnet-instructions` belongs to GitHub. Tags, capabilities, and
+dependency inspection expose secondary relationships. ADR-0121 records the
+decision.
 
 ### Version layout
 
