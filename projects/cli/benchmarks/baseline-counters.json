@@ -1,0 +1,719 @@
+{
+  "schemaVersion": 1,
+  "kind": "lunapack-cli-benchmark-counter-baseline",
+  "source": {
+    "lunaVersion": "1.12.0",
+    "gitVersion": "2.43.0",
+    "zotVersion": "v2.1.23",
+    "runtimeIdentifier": "linux-x64",
+    "commit": null
+  },
+  "fixtures": {
+    "composite": "sha256:03e3c400e23a47f85f03381cd2d1c157cbb7cc5caf3d71bfc111374914eb57a9",
+    "local-catalog-10": "sha256:1cb55d06c5166d7460bb7c158406c5f792d8d3926dead61f7be8230e58932718",
+    "git-catalog-10": "sha256:dedb161eb10cc9230023b2dfde0b7b3c13557845704953af9edb48cc7b03def2",
+    "git-external-10": "sha256:b6579cafeda1f83f6f5111cf87a86413f7fd10a4f2d5f705b81190d3643b8fb6",
+    "external-catalog-10": "sha256:bd3f3e10764a237b4d2ec694a312421f7c1ab61c90558bb90ce87216acb32358",
+    "local-catalog-100": "sha256:5d7b0be40c6898a4f47ac5afe95bace017113d062ab2621133aaafd13612e1f9",
+    "git-catalog-100": "sha256:80fd40808887a27f47705de5bde5f53d38e507423bfea486f07d17284e94538e",
+    "git-external-100": "sha256:16b81eb3b25c3d7b1529f5965b22ab356214a7958e8f252b797fbaa8af720ced",
+    "external-catalog-100": "sha256:65b9503ff6566508b9324af37944f7b15aaba84c676a42057ee0f0db2929fa0d",
+    "local-catalog-1000": "sha256:cfd213c5d24a93661156132449eefbf8edabef735f69243f1f73869f2b951d41",
+    "git-catalog-1000": "sha256:1065279ae784e01b487ba7507889f9494ee3ddc391892513d24210e03315cd0f",
+    "git-external-1000": "sha256:fbeaa6f5dd74a17ded91284ca2ea6b2f8c4fbb1631f938c1983102951fd79c16",
+    "external-catalog-1000": "sha256:e4de73724b266d7eda1389552b55eca218423215462d82e92e2f9d0545a86fa1",
+    "oci-tags": "sha256:69dcd4f2d8e6b45ae93cf3a87b163b7b0cf709060fcd24f6858759f4dc6e2a42"
+  },
+  "counters": {
+    "git-catalog/discover": {
+      "cold": {
+        "git.command.fetch": 2,
+        "git.direct.cat-file": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 6,
+        "git.direct.ls-tree": 1,
+        "git.direct.remote": 1,
+        "git.processes.direct": 12,
+        "git.provider.requests": 8
+      },
+      "warm": {
+        "git.direct.ls-remote": 2,
+        "git.processes.direct": 2,
+        "git.provider.requests": 2
+      }
+    },
+    "git-catalog/search": {
+      "cold": {
+        "git.command.fetch": 2,
+        "git.direct.cat-file": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 6,
+        "git.direct.ls-tree": 1,
+        "git.direct.remote": 1,
+        "git.processes.direct": 12,
+        "git.provider.requests": 8
+      },
+      "warm": {
+        "git.direct.ls-remote": 2,
+        "git.processes.direct": 2,
+        "git.provider.requests": 2
+      }
+    },
+    "oci-tags/discover": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.blobs": 20,
+        "oci.GET.catalog": 1,
+        "oci.GET.manifests": 10,
+        "oci.GET.tags": 1,
+        "oci.requests.total": 32,
+        "oci.status.200": 32
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.catalog": 1,
+        "oci.GET.manifests": 10,
+        "oci.GET.tags": 1,
+        "oci.requests.total": 12,
+        "oci.status.200": 12
+      }
+    },
+    "oci-tags/search": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.blobs": 20,
+        "oci.GET.catalog": 1,
+        "oci.GET.manifests": 10,
+        "oci.GET.tags": 1,
+        "oci.requests.total": 32,
+        "oci.status.200": 32
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.catalog": 1,
+        "oci.GET.manifests": 10,
+        "oci.GET.tags": 1,
+        "oci.requests.total": 12,
+        "oci.status.200": 12
+      }
+    },
+    "oci-tags/install-dry-run": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.blobs": 20,
+        "oci.GET.manifests": 21,
+        "oci.GET.tags": 2,
+        "oci.requests.total": 43,
+        "oci.status.200": 43
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.manifests": 21,
+        "oci.GET.tags": 2,
+        "oci.requests.total": 23,
+        "oci.status.200": 23
+      }
+    },
+    "oci-tags/install": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.blobs": 20,
+        "oci.GET.manifests": 21,
+        "oci.GET.tags": 2,
+        "oci.requests.total": 43,
+        "oci.status.200": 43
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.manifests": 21,
+        "oci.GET.tags": 2,
+        "oci.requests.total": 23,
+        "oci.status.200": 23
+      }
+    },
+    "oci-tags/audit": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.requests.total": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.requests.total": 0
+      }
+    },
+    "oci-tags/outdated": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.blobs": 20,
+        "oci.GET.catalog": 1,
+        "oci.GET.manifests": 12,
+        "oci.GET.tags": 1,
+        "oci.requests.total": 34,
+        "oci.status.200": 33,
+        "oci.status.404": 1
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.catalog": 1,
+        "oci.GET.manifests": 12,
+        "oci.GET.tags": 1,
+        "oci.requests.total": 14,
+        "oci.status.200": 13,
+        "oci.status.404": 1
+      }
+    },
+    "oci-tags/update-dry-run": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.blobs": 20,
+        "oci.GET.catalog": 1,
+        "oci.GET.manifests": 34,
+        "oci.GET.tags": 3,
+        "oci.requests.total": 58,
+        "oci.status.200": 55,
+        "oci.status.404": 3
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0,
+        "oci.GET.catalog": 1,
+        "oci.GET.manifests": 34,
+        "oci.GET.tags": 3,
+        "oci.requests.total": 38,
+        "oci.status.200": 35,
+        "oci.status.404": 3
+      }
+    },
+    "startup/version": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "composite/discover": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "composite/install-dry-run": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "composite/install": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "composite/audit": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "git-catalog/t10/install-dry-run": {
+      "cold": {
+        "git.command.fetch": 4,
+        "git.direct.cat-file": 1,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 3,
+        "git.direct.init": 2,
+        "git.direct.ls-remote": 8,
+        "git.direct.ls-tree": 2,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 2,
+        "git.direct.sparse-checkout": 1,
+        "git.processes.direct": 23,
+        "git.provider.requests": 12
+      },
+      "warm": {
+        "git.direct.ls-remote": 2,
+        "git.processes.direct": 2,
+        "git.provider.requests": 2
+      }
+    },
+    "git-catalog/t10/install": {
+      "cold": {
+        "git.command.fetch": 4,
+        "git.direct.cat-file": 1,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 3,
+        "git.direct.init": 2,
+        "git.direct.ls-remote": 8,
+        "git.direct.ls-tree": 2,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 2,
+        "git.direct.sparse-checkout": 1,
+        "git.processes.direct": 23,
+        "git.provider.requests": 12
+      },
+      "warm": {
+        "git.direct.ls-remote": 2,
+        "git.processes.direct": 2,
+        "git.provider.requests": 2
+      }
+    },
+    "git-external/t10/install-dry-run": {
+      "cold": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      },
+      "warm": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      }
+    },
+    "git-external/t10/install": {
+      "cold": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      },
+      "warm": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      }
+    },
+    "git-external/t10/audit": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t10/discover": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t10/search": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t10/install-dry-run": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t10/install": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t10/audit": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t10/update-dry-run": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "git-catalog/t100/install-dry-run": {
+      "cold": {
+        "git.command.fetch": 4,
+        "git.direct.cat-file": 1,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 3,
+        "git.direct.init": 2,
+        "git.direct.ls-remote": 8,
+        "git.direct.ls-tree": 2,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 2,
+        "git.direct.sparse-checkout": 1,
+        "git.processes.direct": 23,
+        "git.provider.requests": 12
+      },
+      "warm": {
+        "git.direct.ls-remote": 2,
+        "git.processes.direct": 2,
+        "git.provider.requests": 2
+      }
+    },
+    "git-catalog/t100/install": {
+      "cold": {
+        "git.command.fetch": 4,
+        "git.direct.cat-file": 1,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 3,
+        "git.direct.init": 2,
+        "git.direct.ls-remote": 8,
+        "git.direct.ls-tree": 2,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 2,
+        "git.direct.sparse-checkout": 1,
+        "git.processes.direct": 23,
+        "git.provider.requests": 12
+      },
+      "warm": {
+        "git.direct.ls-remote": 2,
+        "git.processes.direct": 2,
+        "git.provider.requests": 2
+      }
+    },
+    "git-external/t100/install-dry-run": {
+      "cold": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      },
+      "warm": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      }
+    },
+    "git-external/t100/install": {
+      "cold": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      },
+      "warm": {
+        "git.command.fetch": 2,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 2,
+        "git.direct.init": 1,
+        "git.direct.ls-remote": 7,
+        "git.direct.ls-tree": 3,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 1,
+        "git.direct.sparse-checkout": 2,
+        "git.processes.direct": 20,
+        "git.provider.requests": 9
+      }
+    },
+    "git-external/t100/audit": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t100/discover": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t100/search": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t100/install-dry-run": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t100/install": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t100/audit": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t100/update-dry-run": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "git-catalog/t1000/install-dry-run": {
+      "cold": {
+        "git.command.fetch": 4,
+        "git.direct.cat-file": 1,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 3,
+        "git.direct.init": 2,
+        "git.direct.ls-remote": 8,
+        "git.direct.ls-tree": 2,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 2,
+        "git.direct.sparse-checkout": 1,
+        "git.processes.direct": 23,
+        "git.provider.requests": 12
+      },
+      "warm": {
+        "git.direct.ls-remote": 2,
+        "git.processes.direct": 2,
+        "git.provider.requests": 2
+      }
+    },
+    "git-catalog/t1000/install": {
+      "cold": {
+        "git.command.fetch": 4,
+        "git.direct.cat-file": 1,
+        "git.direct.check-attr": 1,
+        "git.direct.checkout": 1,
+        "git.direct.config": 1,
+        "git.direct.fetch": 3,
+        "git.direct.init": 2,
+        "git.direct.ls-remote": 8,
+        "git.direct.ls-tree": 2,
+        "git.direct.read-tree": 1,
+        "git.direct.remote": 2,
+        "git.direct.sparse-checkout": 1,
+        "git.processes.direct": 23,
+        "git.provider.requests": 12
+      },
+      "warm": {
+        "git.direct.ls-remote": 2,
+        "git.processes.direct": 2,
+        "git.provider.requests": 2
+      }
+    },
+    "local-catalog/t1000/discover": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t1000/search": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t1000/install-dry-run": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t1000/install": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t1000/audit": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    },
+    "local-catalog/t1000/update-dry-run": {
+      "cold": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      },
+      "warm": {
+        "git.processes.direct": 0,
+        "git.provider.requests": 0
+      }
+    }
+  }
+}

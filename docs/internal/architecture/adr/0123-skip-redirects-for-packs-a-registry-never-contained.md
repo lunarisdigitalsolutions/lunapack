@@ -5,7 +5,7 @@ decision-makers:
   - Lunaris Engineering
 ---
 
-# ADR-0122: Skip Redirects for Packs a Registry Never Contained
+# ADR-0123: Skip Redirects for Packs a Registry Never Contained
 
 ## Context and Problem Statement
 

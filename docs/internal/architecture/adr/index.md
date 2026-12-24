@@ -117,7 +117,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0111](0111-store-project-git-cache-in-user-profile.md)                     | Store project Git catalog metadata in canonical user-profile namespaces.                |
 | [ADR-0112](0112-isolate-cli-pr-label-reruns.md)                                 | Isolate macOS and Windows CLI reruns to their matching pull request labels.             |
 | [ADR-0113](0113-explicit-aot-provider-registration.md)                          | Register narrow CLI variant providers explicitly for Native AOT.                        |
-| [ADR-0114](0114-gate-cli-sanity-operation-timings.md)                           | Gate provider-isolated Git and OCI cache-hit and network operation timings.             |
+| [ADR-0114](0114-gate-cli-sanity-operation-timings.md)                           | Superseded by ADR-0122.                                                                 |
 | [ADR-0115](0115-target-dotnet-11.md)                                            | Superseded by ADR-0120.                                                                 |
 | [ADR-0116](0116-run-cli-test-projects-concurrently.md)                          | Superseded by ADR-0117.                                                                 |
 | [ADR-0117](0117-isolate-timing-sensitive-cli-tests.md)                          | Run timing-sensitive CLI tests after the concurrent batch in CI.                        |
@@ -125,7 +125,8 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0119](0119-redirect-renamed-packs-from-the-new-release.md)                 | Redirect renamed packs through `replaces` and separate OCI redirect artifacts.          |
 | [ADR-0120](0120-pin-the-exact-dotnet-sdk-for-locked-restores.md)                | Target .NET 11, pin the exact SDK and check lock alignment before locked restore.       |
 | [ADR-0121](0121-flatten-maintained-packs-and-name-them-by-family.md)            | Keep maintained packs flat and name them `{family}-{capability}[-{variant}]`.           |
-| [ADR-0122](0122-skip-redirects-for-packs-a-registry-never-contained.md)         | Publish a renamed pack without a redirect when the registry has no earlier repository.  |
+| [ADR-0123](0123-skip-redirects-for-packs-a-registry-never-contained.md)         | Publish a renamed pack without a redirect when the registry has no earlier repository.  |
+| [ADR-0122](0122-report-cli-benchmarks-before-gating-them.md)                    | Keep sanity timing gates and add report-only CLI benchmarks with counter baselines.     |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md
