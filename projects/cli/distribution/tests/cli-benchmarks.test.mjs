@@ -1658,7 +1658,9 @@ test('harness logs command output as one line without workflow commands', () => 
     )
 
     assert.equal(result.status, 0, result.stderr + result.stdout)
-    const log = result.stdout + result.stderr
+    // PowerShell colours warnings on some hosts; a runner strips that too.
+    const colour = /\u001b\[[0-9;]*m/g
+    const log = (result.stdout + result.stderr).replace(colour, '')
     assert.doesNotMatch(log, workflowCommand)
     // One line per failed operation, with the line that names the error.
     const warnings = log
@@ -1713,9 +1715,14 @@ test('harness logs command output as one line without workflow commands', () => 
       join(directory, 'failed.json')
     )
     assert.equal(failed.status, 1)
-    assert.doesNotMatch(failed.stdout + failed.stderr, workflowCommand)
+    assert.doesNotMatch(
+      (failed.stdout + failed.stderr).replace(colour, ''),
+      workflowCommand
+    )
+    // PowerShell wraps the message of an error at the width of the console
+    // and starts every further line with a bar, so none can start with `::`.
     assert.match(
-      failed.stderr,
+      failed.stderr.replace(colour, '').replace(/\s*\n\s*\|\s*/g, ' '),
       /The benchmark harness failed: Setup command 'luna --version' exited with code 3: /
     )
     assert.match(
