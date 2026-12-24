@@ -7,6 +7,27 @@ namespace Lunapack.Cli.UnitTests.Packs.Manifest;
 public sealed class PackManifestInspectionFormatterTests
 {
     [Test]
+    public async Task Format_WhenPackReplacesEarlierIds_DisplaysThem()
+    {
+        var manifest = new PackManifest
+        {
+            Id = "example",
+            Version = "1.0.0",
+            Replaces = ["earlier", "original"],
+        };
+        var console = new SpectreTestConsole();
+        console.Profile.Width = 200;
+
+        foreach (var renderable in PackManifestInspectionFormatter.Format(manifest))
+        {
+            console.Write(renderable);
+        }
+
+        await Assert.That(console.Output).Contains("Replaces");
+        await Assert.That(console.Output).Contains("earlier, original");
+    }
+
+    [Test]
     public async Task Format_WhenParametersDeclared_DisplaysRequiredWhenInDefinitionOrder()
     {
         var manifest = new PackManifest

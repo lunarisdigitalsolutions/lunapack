@@ -19,7 +19,8 @@ namespace Lunapack.Cli.Sources.Git;
 
 internal sealed class GitSourceCache
 {
-    public const int CacheVersion = 1;
+    // Version 2 stores pack 'replaces' declarations; older entries would hide redirects.
+    public const int CacheVersion = 2;
 
     private static readonly JsonSerializerOptions _serializerOptions = new()
     {

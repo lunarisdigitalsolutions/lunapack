@@ -44,6 +44,16 @@
         "$ref": "#/definitions/parameter"
       }
     },
+    "replaces": {
+      "description": "Earlier IDs of this pack. Each entry redirects the same version of that ID to this pack.",
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$"
+      }
+    },
     "tags": {
       "type": "array",
       "maxItems": 15,
