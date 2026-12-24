@@ -95,13 +95,16 @@ other pack may start with them.
 | `starter-`    | A greenfield scenario: everything a new project of one kind needs   | `starter-{scenario}`            |
 | `adopt-`      | One brownfield step that moves an existing project towards a target | `adopt-{family-or-area}-{step}` |
 
-A composite that only exists as a building block for other packs keeps a
-family name.
+The prefixes apply to a new composite that sets up a whole area, scenario, or
+step. A composite that bundles packs of one family keeps the family name, such
+as `dotnet-repository` or `lint-staged-quality`. A composite that already has a
+fitting family name is not renamed to a reserved prefix.
 
 ### Words to avoid
 
-- Do not use `baseline` for a single pack. `editorconfig-baseline` became
-  `repository-editorconfig`.
+- Do not use `baseline` for a single pack, which is a pack that is not a
+  composite. `editorconfig-baseline` became `repository-editorconfig`. The
+  composite `github-open-source-baseline` keeps its ID.
 - Do not use implementation words such as `primitive`, `adapter`, or
   `composite`. They describe how a pack is built, not what it gives the
   consumer.
@@ -115,8 +118,10 @@ use tags and dependency inspection for secondary concepts.
 
 ### Choose a name for a new pack
 
-1. Decide whether the pack is a composite that people install directly. If it
-   is, use the matching reserved prefix and skip the family step.
+1. Decide whether the pack is a composite that people install directly to set
+   up a whole engineering area, a greenfield scenario, or a brownfield step. If
+   it is, use the matching reserved prefix and skip the family step. Any other
+   composite takes a family name.
 2. Pick the family. Ask what a consumer must already use for the pack to make
    sense:
    - A pack that only works on one platform takes the platform family, even
@@ -181,7 +186,7 @@ This means `editorconfig-baseline@1.0.0` is now `repository-editorconfig@1.0.0`.
 4. Leave managed content unchanged, including `merge:section` markers. Changed
    markers give consumers a duplicate section.
 5. Update every reference to the old ID: composite dependencies, documentation,
-   tests, fixtures, and project configuration.
+   tests, fixtures, CI, publishing scripts, and project configuration.
 6. Run `luna validate {new-id}@{version}` for every moved release, and check
    that `luna inspect {old-id}@{version}` reports the redirect.
 7. Release later versions under the new ID without `replaces`. The matching

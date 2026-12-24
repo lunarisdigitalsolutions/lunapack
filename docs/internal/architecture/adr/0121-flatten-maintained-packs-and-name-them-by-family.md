@@ -55,7 +55,8 @@ Maintained pack IDs are lowercase kebab-case and follow
 - The prefixes `foundation-` (one engineering area), `starter-` (greenfield
   scenario), and `adopt-` (brownfield step) are reserved for composites that
   people install directly.
-- `baseline` is not used for single packs. Implementation words such as
+- `baseline` is not used for single packs, which are packs that are not
+  composites. Implementation words such as
   `primitive`, `adapter`, and `composite` are not used in IDs.
 - An ID that already fits is kept. Packs are not renamed for taste.
 
