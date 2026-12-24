@@ -11,8 +11,15 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
 {
     private const int MaximumRevisions = 200;
 
-    // The compiled safeguard for Git path enumeration output.
-    private const long MaximumChangedPathBytes = 64L * 1024 * 1024;
+    /// <summary>
+    /// The longest list of changed manifest paths that is read; a longer list gives an
+    /// unavailable history. The list has one line for each commit that added or removed the ID
+    /// in a manifest, and a history with more than <see cref="MaximumRevisions"/> manifest
+    /// revisions is incomplete anyway. 4 MiB holds 1,000 such lines even when every path is
+    /// 4,096 bytes long, the longest path Linux accepts, so the 64 MiB safeguard of the other
+    /// Git path enumerations would only add memory use here.
+    /// </summary>
+    internal const long MaximumChangedPathListBytes = 4L * 1024 * 1024;
 
     // Git writes "true" or "false" and a line feed.
     private const long ShallowStateBytes = 16;
@@ -128,7 +135,7 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
                 "--",
                 $":(glob)**/{PackManifestStore.FileName}",
             ],
-            MaximumChangedPathBytes,
+            MaximumChangedPathListBytes,
             "Pack release history path enumeration",
             cancellationToken
         );

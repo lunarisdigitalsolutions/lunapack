@@ -93,6 +93,39 @@ public sealed class PackReleaseHistoryTests
     }
 
     [Test]
+    [Arguments(0, true)]
+    [Arguments(1, false)]
+    public async Task FindVersions_WhenChangedPathListIsAtItsLimit_IsUnavailableOnlyAboveLimit(
+        int bytesAboveLimit,
+        bool isAvailable
+    )
+    {
+        const string path = "old/pack.yml\n";
+        var length = PackReleaseHistory.MaximumChangedPathListBytes + bytesAboveLimit;
+        var changedPaths =
+            $"{new string('a', (int)(length % path.Length) + path.Length - 1)}\n"
+            + string.Concat(Enumerable.Repeat(path, (int)(length / path.Length) - 1));
+        var commands = 0;
+
+        var history = await FindAsync(arguments =>
+        {
+            commands++;
+            return arguments.Contains("--name-only", StringComparer.Ordinal)
+                ? new GitProcessOutput(changedPaths, string.Empty)
+                : Respond(arguments, "id: old\nversion: 1.0.0\n");
+        });
+
+        await Assert.That(changedPaths.Length).IsEqualTo((int)length);
+        string[] versions = isAvailable ? ["1.0.0"] : [];
+        await Assert.That(history.Versions).IsEquivalentTo(versions);
+        await Assert.That(history.IsComplete).IsEqualTo(isAvailable);
+
+        // Above the limit nothing follows the shallow state and the path list. Within it, each
+        // of the two paths has its revisions listed and its one manifest read.
+        await Assert.That(commands).IsEqualTo(isAvailable ? 6 : 2);
+    }
+
+    [Test]
     public async Task FindVersions_WhenPathHasMoreRevisionsThanCap_ReadsCapAndIsIncomplete()
     {
         var revisionLimits = new List<int>();
