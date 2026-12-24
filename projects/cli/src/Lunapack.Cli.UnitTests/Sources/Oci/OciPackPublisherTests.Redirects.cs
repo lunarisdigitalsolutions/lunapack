@@ -148,7 +148,20 @@ public sealed partial class OciPackPublisherTests
         await PublishAsync(registry, "new", "1.0.0", "old");
         var movedRelease = oldRelease with { ManifestDigest = $"sha256:{new string('0', 64)}" };
 
-        var (availability, all, named) = await CheckUpdatesAsync(registry, movedRelease);
+        var (availability, all, named) = await WithUpdateServicesAsync(
+            registry,
+            movedRelease,
+            async (selection, updates) =>
+                (
+                    await selection.GetAvailableAsync(_projectDirectory),
+                    await updates.UpdateAsync(_projectDirectory, packReference: null, dryRun: true),
+                    await updates.UpdateAsync(
+                        _projectDirectory,
+                        new PackReference("old", null),
+                        dryRun: true
+                    )
+                )
+        );
 
         var violation = availability.RequireValue().IntegrityViolations.Single();
         await Assert.That(violation.LockedPack.Id).IsEqualTo("old");
@@ -164,7 +177,9 @@ public sealed partial class OciPackPublisherTests
         await PublishAsync(registry, "new", "1.0.0", "old");
         registry.RemoveTag(OldRepository, "1.0.0");
 
-        var (availability, _, _) = await CheckUpdatesAsync(registry, oldRelease);
+        var availability = await WithUpdateServicesAsync(registry, oldRelease, (selection, _) =>
+            selection.GetAvailableAsync(_projectDirectory)
+        );
 
         await Assert.That(availability.RequireValue().IntegrityViolations).IsEmpty();
         await Assert
@@ -172,12 +187,11 @@ public sealed partial class OciPackPublisherTests
             .IsEqualTo("old");
     }
 
-    private static Task<(
-        ManifestOperationResult<PackUpdateAvailability> Availability,
-        PackUpdateService.UpdateResult All,
-        PackUpdateService.UpdateResult Named
-    )> CheckUpdatesAsync(FakeOciRegistryClient registry, OciSourceProvenance lockedRelease) =>
-        WithCatalogAsync(registry, async catalog =>
+    private static Task<T> WithUpdateServicesAsync<T>(
+        FakeOciRegistryClient registry,
+        OciSourceProvenance lockedRelease,
+        Func<PackUpdateSelectionService, PackUpdateService, Task<T>> action
+    ) => WithCatalogAsync(registry, async catalog =>
         {
             var fileSystem = CreateFileSystem();
             var console = TestConsole.Create();
@@ -188,22 +202,9 @@ public sealed partial class OciPackPublisherTests
             );
             await Assert.That(saved.IsSuccess).IsTrue().Because(saved.Error ?? string.Empty);
             var lifecycle = CreatePackLifecycleService(fileSystem, catalog, stateStore, console);
-            var selection = new PackUpdateSelectionService(catalog, stateStore, lifecycle, console);
-            var updates = new PackUpdateService(
-                fileSystem,
-                catalog,
-                lifecycle,
-                stateStore,
-                console
-            );
-            return (
-                await selection.GetAvailableAsync(_projectDirectory),
-                await updates.UpdateAsync(_projectDirectory, packReference: null, dryRun: true),
-                await updates.UpdateAsync(
-                    _projectDirectory,
-                    new PackReference("old", null),
-                    dryRun: true
-                )
+            return await action(
+                new PackUpdateSelectionService(catalog, stateStore, lifecycle, console),
+                new PackUpdateService(fileSystem, catalog, lifecycle, stateStore, console)
             );
         });
 
