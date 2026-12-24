@@ -1241,11 +1241,13 @@ function Invoke-LunaProcess {
     $timedOut = $false
     $output = ''
     $errorOutput = ''
+    $started = $false
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         if (-not $process.Start()) {
             throw "Unable to start luna $($Arguments -join ' ')."
         }
+        $started = $true
         # Keeps the handle open so the peak working set can be read after exit.
         $handle = $process.SafeHandle
         $standardOutput = $process.StandardOutput.ReadToEndAsync()
@@ -1273,7 +1275,9 @@ function Invoke-LunaProcess {
         }
     }
     finally {
-        if (-not $process.HasExited) {
+        # HasExited throws for a process that never started and would replace
+        # the error that says why.
+        if ($started -and -not $process.HasExited) {
             $process.Kill($true)
             $process.WaitForExit()
         }
@@ -1835,12 +1839,27 @@ function Write-BenchmarkResult {
     $null = [System.IO.Directory]::CreateDirectory((Split-Path -Parent $resultFile))
     # Replaced in one step, so a reader never sees half a document.
     $temporaryFile = "$resultFile.tmp"
-    [System.IO.File]::WriteAllText(
-        $temporaryFile,
-        (ConvertTo-Json -InputObject $result -Depth 12) + "`n",
-        $utf8
-    )
-    [System.IO.File]::Move($temporaryFile, $resultFile, $true)
+    $json = (ConvertTo-Json -InputObject $result -Depth 12) + "`n"
+    # A scanner or indexer can hold the file for a moment on Windows. A write
+    # during the run is repeated by the next one; only the last one must land.
+    $attempts = if ($Finished) { 5 } else { 1 }
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            [System.IO.File]::WriteAllText($temporaryFile, $json, $utf8)
+            [System.IO.File]::Move($temporaryFile, $resultFile, $true)
+            break
+        }
+        catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+            if ($attempt -ge $attempts) {
+                if ($Finished) {
+                    throw "Unable to write the benchmark result to ${resultFile}: $($_.Exception.Message)"
+                }
+                Write-Warning "Skipped one write of the benchmark result: $($_.Exception.Message)"
+                return
+            }
+            [System.Threading.Thread]::Sleep(200 * $attempt)
+        }
+    }
     $lastResultWrite.Restart()
 }
 
@@ -1985,8 +2004,17 @@ $totalTime.Stop()
 
 $measured = @($operations | ForEach-Object { ConvertTo-Measurement -Operation $_ })
 if ($ResultPath) {
-    Write-BenchmarkResult -Finished
-    Write-Information "Benchmark results written to $([System.IO.Path]::GetFullPath($ResultPath))." -InformationAction Continue
+    try {
+        Write-BenchmarkResult -Finished
+        Write-Information "Benchmark results written to $([System.IO.Path]::GetFullPath($ResultPath))." -InformationAction Continue
+    }
+    catch {
+        # Reported after the cleanup below, unless an earlier error already is.
+        Write-Warning $_.Exception.Message
+        if ($null -eq $failure) {
+            $failure = $_
+        }
+    }
 }
 
 if (-not $KeepWorkspace) {

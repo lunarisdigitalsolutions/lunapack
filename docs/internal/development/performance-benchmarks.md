@@ -153,7 +153,10 @@ an operation `timed-out`, so keep it well below the time budget.
 
 No status changes the exit code. The harness only exits with an error when it
 cannot do its own work, for example when a fixture cannot be created, and it
-still writes the result first.
+still writes the result first. A write of the result that fails during the
+run, for example because a scanner holds the file, is skipped with a warning
+and made up for by the next one. Only the last write is retried and, when it
+still fails, ends the harness with an error.
 
 ### Metrics and their scope
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import {
   chmodSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -1464,6 +1465,78 @@ test('harness stops a hung command and still writes a result', () => {
       assert.equal(standIn.status, 64, standIn.stderr)
       assert.match(standIn.stderr, /unexpected command/)
     }
+  })
+})
+
+test('harness survives result writes that fail and reports the last one', () => {
+  withTemporaryDirectory((directory) => {
+    const windows = process.platform === 'win32'
+    const fake = join(directory, windows ? 'luna.cmd' : 'luna')
+    writeFileSync(
+      fake,
+      windows
+        ? '@echo luna 0.0.0-fake\r\n'
+        : '#!/bin/sh\necho "luna 0.0.0-fake"\n'
+    )
+    if (!windows) chmodSync(fake, 0o755)
+    // A directory in place of the result file makes every write fail.
+    const resultPath = join(directory, 'result.json')
+    mkdirSync(resultPath)
+
+    const result = runHarness(
+      '-LunaPath',
+      fake,
+      '-Workspace',
+      join(directory, 'w'),
+      '-Scenarios',
+      'startup',
+      '-Samples',
+      '1',
+      '-ResultPath',
+      resultPath
+    )
+
+    const log = result.stdout + result.stderr
+    // Writes during the run are skipped; the run itself goes on to its end.
+    assert.match(log, /Skipped one write of the benchmark result/)
+    assert.match(log, /1 operations in [0-9.]+s: 1 completed/)
+    assert.equal(result.status, 1, log)
+    assert.match(log, /Unable to write the benchmark result to /)
+  })
+})
+
+test('harness reports why the CLI could not be started', () => {
+  withTemporaryDirectory((directory) => {
+    const windows = process.platform === 'win32'
+    const broken = join(directory, windows ? 'luna.exe' : 'luna')
+    writeFileSync(broken, 'not an executable')
+    if (!windows) chmodSync(broken, 0o755)
+    const resultPath = join(directory, 'result.json')
+
+    const result = runHarness(
+      '-LunaPath',
+      broken,
+      '-Workspace',
+      join(directory, 'w'),
+      '-Scenarios',
+      'startup',
+      '-ResultPath',
+      resultPath
+    )
+
+    assert.equal(result.status, 1, result.stderr + result.stdout)
+    // Not the error of asking a process that never started whether it exited.
+    assert.doesNotMatch(result.stderr, /No process is associated/)
+    const results = JSON.parse(readFileSync(resultPath, 'utf8'))
+    assert.deepEqual(validateResults(results), [])
+    assert.equal(results.finished, true)
+    assert.equal(results.failures.length, 1)
+    assert.equal(results.failures[0].state, 'harness')
+    assert.doesNotMatch(results.failures[0].message, /No process is associated/)
+    assert.match(
+      renderSummary(results, { failures: analyzeFailures(results) }),
+      /- \*\*The harness failed:\*\*/
+    )
   })
 })
 
