@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -68,11 +69,24 @@ async function main() {
   console.log(`Prepared ${path.relative(repositoryRoot, outputFile)}`)
 }
 
-const isDirectRun =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+// Compares resolved paths, because the script path Node.js reports keeps
+// symbolic links that the module URL does not.
+function isDirectRun() {
+  if (!process.argv[1]) {
+    return false
+  }
 
-if (isDirectRun) {
+  try {
+    return (
+      realpathSync(process.argv[1]) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    )
+  } catch {
+    return false
+  }
+}
+
+if (isDirectRun()) {
   main().catch((error) => {
     console.error(error)
     process.exitCode = 1

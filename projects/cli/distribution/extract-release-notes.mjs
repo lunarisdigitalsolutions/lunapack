@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import { isEntryPoint } from './is-entry-point.mjs'
 
 export function extractUnreleasedNotes(changelog) {
   const lines = changelog.replaceAll('\r\n', '\n').split('\n')
@@ -46,6 +46,6 @@ function main() {
   writeFileSync(outputPath, releaseNotes, 'utf8')
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntryPoint(import.meta.url)) {
   main()
 }

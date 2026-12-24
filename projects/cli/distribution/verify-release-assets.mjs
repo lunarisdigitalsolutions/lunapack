@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { isEntryPoint } from './is-entry-point.mjs'
 
 export function expectedReleaseAssetNames(version) {
   return [
@@ -71,6 +71,6 @@ function main() {
   console.log(`Verified existing release assets for ${version}.`)
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntryPoint(import.meta.url)) {
   main()
 }

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const targets = {
@@ -45,7 +46,24 @@ export function resolveBinary(
   return binary
 }
 
-if (process.argv[1] === import.meta.filename) {
+// npm links the `luna` command to this file on Linux and macOS, so the script
+// path Node.js reports can be a symbolic link. Compare resolved paths.
+function isEntryPoint() {
+  if (!process.argv[1]) {
+    return false
+  }
+
+  try {
+    return (
+      realpathSync(process.argv[1]) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    )
+  } catch {
+    return false
+  }
+}
+
+if (isEntryPoint()) {
   try {
     const binary = resolveBinary(process.platform, process.arch)
     const result = spawnSync(binary, process.argv.slice(2), {

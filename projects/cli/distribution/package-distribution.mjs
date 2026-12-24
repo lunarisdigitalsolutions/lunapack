@@ -9,6 +9,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
+import { isEntryPoint } from './is-entry-point.mjs'
 
 export const targets = [
   {
@@ -295,7 +296,7 @@ export function stagePackages({ archiveDirectory, outputDirectory, version }) {
   return { packageRoot, nativeRoot, packages: readdirSync(packageRoot).sort() }
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isEntryPoint(import.meta.url)) {
   const argumentsByName = parseArguments(process.argv.slice(2))
   const archiveDirectory = argumentsByName.get('--archives')
   const outputDirectory = argumentsByName.get('--output')
