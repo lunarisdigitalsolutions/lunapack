@@ -88,6 +88,60 @@ internal sealed class PackLifecycleService(
                 : new DenyExternalSourceIdentifierPrompter()
         );
 
+    private readonly PackRenameMigrator _renameMigrator = new(graphResolver.PackCatalog, console);
+
+    private async Task<ManifestOperationResult<ProjectState>> LoadMigratedStateAsync(
+        string projectDirectory,
+        bool requireRegistryChecks = false,
+        bool warnUnavailable = false,
+        IReadOnlyList<ProjectConfiguration.RequestedPack>? requestedRoots = null
+    )
+    {
+        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        return loadedState.Value is { } state && AreSourcesAllowed(state)
+            ? await _renameMigrator.MigrateAsync(
+                projectDirectory,
+                state,
+                requireRegistryChecks,
+                warnUnavailable,
+                requestedRoots
+            )
+            : loadedState;
+    }
+
+    /// <summary>
+    /// Checks project policy without reporting it. A blocked source must not be contacted for
+    /// renames; the calling command reports the policy result itself.
+    /// </summary>
+    private bool AreSourcesAllowed(ProjectState state) =>
+        _policyEvaluator.EvaluateConfiguration(state.Configuration).Value
+            is { HasBlockingFindings: false };
+
+    private void WriteRenames(IReadOnlyList<PackRename> renames)
+    {
+        foreach (var rename in renames)
+        {
+            _console.Info(rename.Describe());
+        }
+    }
+
+    private async Task CarryRenamedTrustAsync(
+        string projectDirectory,
+        IReadOnlyList<PackRename> renames
+    )
+    {
+        var carried = await _hookAuthorizer.SaveRenamedTrustAsync(projectDirectory, renames);
+        if (!carried.IsSuccess)
+        {
+            var commands = renames
+                .Select(rename => $"'luna trust pack {rename.NewId} --source {rename.SourceName}'")
+                .Distinct(StringComparer.Ordinal);
+            _console.Warning(
+                $"The project was updated, but script approvals for renamed packs could not be carried over: {carried.Error} Luna asks again before it runs their scripts. To restore an earlier approval, run {string.Join(" or ", commands)}."
+            );
+        }
+    }
+
     public async Task<int> InstallAsync(
         string projectDirectory,
         PackInstallationRequest installationRequest,
@@ -104,6 +158,7 @@ internal sealed class PackLifecycleService(
             return _console.Fail(preparation.Error);
         }
 
+        WriteRenames(preparedInstallation.State.Renames);
         WriteManagedFileTemplateDiagnostics(preparedInstallation.InstallationPlan);
         WriteManagedFileRemappings(preparedInstallation.UpdatePlan.Remappings);
 
@@ -223,7 +278,13 @@ internal sealed class PackLifecycleService(
         PackReference packReference
     )
     {
-        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        var savedState = await projectStateStore.LoadAsync(projectDirectory);
+        if (savedState.Value is { } saved && IsRequestedRoot(saved, packReference))
+        {
+            return ManifestOperationResult<bool>.Success(true);
+        }
+
+        var loadedState = await LoadMigratedStateAsync(projectDirectory);
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<bool>.Failure(
@@ -231,6 +292,7 @@ internal sealed class PackLifecycleService(
             );
         }
 
+        packReference = PackRenameMigrator.Translate(packReference, state.Renames);
         return ManifestOperationResult<bool>.Success(
             state.Configuration.Packs.Exists(pack =>
                 string.Equals(pack.Id, packReference.Id, StringComparison.Ordinal)
@@ -718,7 +780,7 @@ internal sealed class PackLifecycleService(
         bool includeOptional = false
     )
     {
-        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        var loadedState = await LoadMigratedStateAsync(projectDirectory);
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<IReadOnlyList<PackParameterPrompt>>.Failure(
@@ -726,7 +788,10 @@ internal sealed class PackLifecycleService(
             );
         }
 
-        var requestedPack = installationRequest.PackReference;
+        var requestedPack = PackRenameMigrator.Translate(
+            installationRequest.PackReference,
+            state.Renames
+        );
         var requestedPackIsInstalled = state.Configuration.Packs.Exists(pack =>
             string.Equals(pack.Id, requestedPack.Id, StringComparison.Ordinal)
         );
@@ -748,7 +813,10 @@ internal sealed class PackLifecycleService(
             ? PackParameterResolver.FindPromptable(
                 resolvedGraph,
                 state.Configuration,
-                installationRequest,
+                installationRequest with
+                {
+                    PackReference = PackRenameMigrator.Translate(requestedPack, resolvedGraph),
+                },
                 includeOptional
             )
             : ManifestOperationResult<IReadOnlyList<PackParameterPrompt>>.Failure(
@@ -766,7 +834,7 @@ internal sealed class PackLifecycleService(
         PackParameterPromptCallback promptParameters
     )
     {
-        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        var loadedState = await LoadMigratedStateAsync(projectDirectory);
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<
@@ -774,7 +842,10 @@ internal sealed class PackLifecycleService(
             >.Failure(loadedState.Error ?? "Unable to load project state.");
         }
 
-        var requestedPack = installationRequest.PackReference;
+        var requestedPack = PackRenameMigrator.Translate(
+            installationRequest.PackReference,
+            state.Renames
+        );
         var graph = await ResolveUninstalledGraphAsync(
             projectDirectory,
             state.Configuration,
@@ -786,7 +857,10 @@ internal sealed class PackLifecycleService(
             ? PackParameterResolver.Prompt(
                 resolvedGraph,
                 state.Configuration,
-                installationRequest,
+                installationRequest with
+                {
+                    PackReference = PackRenameMigrator.Translate(requestedPack, resolvedGraph),
+                },
                 includeOptional,
                 promptParameters
             )
@@ -846,7 +920,10 @@ internal sealed class PackLifecycleService(
         }
 
         return ManifestOperationResult<ResolvedPackGraph>.Success(
-            new ResolvedPackGraph(uninstalledPacks, resolvedGraph.RootPackIds)
+            resolvedGraph with
+            {
+                Packs = uninstalledPacks,
+            }
         );
     }
 
@@ -869,6 +946,7 @@ internal sealed class PackLifecycleService(
             return _console.Fail(preparation.Error);
         }
 
+        WriteRenames(preparedUpdate.State.Renames);
         WriteManagedFileTemplateDiagnostics(preparedUpdate.InstallationPlan);
         WriteManagedFileRemappings(preparedUpdate.UpdatePlan.Remappings);
 
@@ -920,7 +998,11 @@ internal sealed class PackLifecycleService(
         PackInstallationRequest updateRequest
     )
     {
-        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        var loadedState = await LoadMigratedStateAsync(
+            projectDirectory,
+            requireRegistryChecks: true,
+            requestedRoots: selectedRequestedRoots
+        );
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<IReadOnlyList<PackParameterPrompt>>.Failure(
@@ -966,7 +1048,11 @@ internal sealed class PackLifecycleService(
         PackParameterPromptCallback promptParameters
     )
     {
-        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        var loadedState = await LoadMigratedStateAsync(
+            projectDirectory,
+            requireRegistryChecks: true,
+            requestedRoots: selectedRequestedRoots
+        );
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<
@@ -1080,6 +1166,14 @@ internal sealed class PackLifecycleService(
 
         await using (preparedGraph)
         {
+            installationRequest = installationRequest with
+            {
+                PackReference = PackRenameMigrator.Translate(
+                    installationRequest.PackReference,
+                    preparedGraph.Materialization.Graph,
+                    preparedGraph.State.Renames
+                ),
+            };
             var updatePlanningRequest = installationRequest with
             {
                 PlanningMode = PackManagedFilePlanningMode.Update,
@@ -1113,6 +1207,32 @@ internal sealed class PackLifecycleService(
         }
     }
 
+    private static bool IsRequestedRoot(ProjectState state, PackReference packReference) =>
+        state.Configuration.Packs.Exists(request =>
+            string.Equals(request.Id, packReference.Id, StringComparison.Ordinal)
+        );
+
+    private static ManifestOperationResult<ProjectState> ApplyResolvedRenames(
+        ProjectState state,
+        IReadOnlyList<PackRename> renames
+    )
+    {
+        var conflict = PackRenameMigrator.FindUncoveredInstall(state, renames)
+            ?? PackRenameMigrator.FindLinkCollision(state, renames);
+        if (conflict is not null)
+        {
+            return ManifestOperationResult<ProjectState>.Failure(conflict);
+        }
+
+        var renamed = PackRenameMigrator.AddRenames(state, renames);
+        return ManifestOperationResult<ProjectState>.Success(
+            renamed with
+            {
+                Configuration = PackRenameMigrator.RewriteTrust(renamed.Configuration, renames),
+            }
+        );
+    }
+
     private async Task<
         ManifestOperationResult<PreparedPackGraphMaterialization>
     > PrepareInstallationGraphAsync(
@@ -1120,7 +1240,7 @@ internal sealed class PackLifecycleService(
         PackInstallationRequest installationRequest
     )
     {
-        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        var loadedState = await LoadMigratedStateAsync(projectDirectory, warnUnavailable: true);
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
@@ -1136,17 +1256,66 @@ internal sealed class PackLifecycleService(
             );
         }
 
-        var packReference = installationRequest.PackReference;
-        var requestedPackIsInstalled = state.Configuration.Packs.Exists(request =>
-            string.Equals(request.Id, packReference.Id, StringComparison.Ordinal)
+        var packReference = PackRenameMigrator.Translate(
+            installationRequest.PackReference,
+            state.Renames
         );
-        if (requestedPackIsInstalled)
+        if (IsRequestedRoot(state, packReference))
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
                 $"Pack '{packReference.Id}' is already installed."
             );
         }
 
+        var graph = await ResolveUninstalledGraphAsync(
+            projectDirectory,
+            state.Configuration,
+            packReference,
+            state.LockFile,
+            state.EffectiveResourceLimits
+        );
+        if (graph.Value is not { } resolvedGraph)
+        {
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
+                graph.Error ?? "Unable to resolve pack graph."
+            );
+        }
+
+        return await MaterializeInstallationGraphAsync(
+            projectDirectory,
+            installationRequest,
+            state,
+            resolvedGraph,
+            PackRenameMigrator.Translate(packReference, resolvedGraph)
+        );
+    }
+
+    private async Task<
+        ManifestOperationResult<PreparedPackGraphMaterialization>
+    > MaterializeInstallationGraphAsync(
+        string projectDirectory,
+        PackInstallationRequest installationRequest,
+        ProjectState state,
+        ResolvedPackGraph resolvedGraph,
+        PackReference packReference
+    )
+    {
+        if (resolvedGraph.Renames.Count > 0 && IsRequestedRoot(state, packReference))
+        {
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
+                $"Pack '{packReference.Id}' is already installed."
+            );
+        }
+
+        var renamedState = ApplyResolvedRenames(state, resolvedGraph.Renames);
+        if (renamedState.Value is not { } nextState)
+        {
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
+                renamedState.Error ?? "Unable to apply pack renames."
+            );
+        }
+
+        state = nextState;
         var nextConfiguration = state.Configuration with
         {
             Packs =
@@ -1163,20 +1332,6 @@ internal sealed class PackLifecycleService(
                 },
             ],
         };
-        var graph = await ResolveUninstalledGraphAsync(
-            projectDirectory,
-            nextConfiguration,
-            packReference,
-            state.LockFile,
-            state.EffectiveResourceLimits
-        );
-        if (graph.Value is not { } resolvedGraph)
-        {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                graph.Error ?? "Unable to resolve pack graph."
-            );
-        }
-
         var materializationResult = await _gitPackMaterializer.MaterializeAsync(
             projectDirectory,
             resolvedGraph,
@@ -1328,7 +1483,10 @@ internal sealed class PackLifecycleService(
                 preparedSources.Plan.CandidateConfiguration,
                 preparedSources.Graph,
                 plan,
-                plannedUpdate,
+                plannedUpdate with
+                {
+                    Renames = preparedGraph.State.Renames,
+                },
                 preparedSources.Parameters,
                 new PackReference(selectedPack.Manifest.Id, selectedPack.Manifest.Version),
                 selectedPack.SourceSelection,
@@ -1489,7 +1647,11 @@ internal sealed class PackLifecycleService(
         ScriptExecutionMode scriptMode
     )
     {
-        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        var loadedState = await LoadMigratedStateAsync(
+            projectDirectory,
+            requireRegistryChecks: true,
+            requestedRoots: selectedRequestedRoots
+        );
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
@@ -1513,11 +1675,10 @@ internal sealed class PackLifecycleService(
             );
         }
 
-        var nextConfiguration = state.Configuration with { Packs = [.. selectedRequestedRoots] };
         var graph = await graphResolver.ResolveAsync(
             projectDirectory,
-            nextConfiguration,
-            nextConfiguration.Packs,
+            state.Configuration,
+            selectedRequestedRoots,
             state.LockFile,
             resourceLimits: state.EffectiveResourceLimits
         );
@@ -1527,6 +1688,20 @@ internal sealed class PackLifecycleService(
                 graph.Error ?? "Unable to resolve pack graph."
             );
         }
+
+        var renamedState = ApplyResolvedRenames(state, resolvedGraph.Renames);
+        if (renamedState.Value is not { } nextState)
+        {
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
+                renamedState.Error ?? "Unable to apply pack renames."
+            );
+        }
+
+        state = nextState;
+        var nextConfiguration = state.Configuration with
+        {
+            Packs = PackRenameMigrator.TranslateRoots(selectedRequestedRoots, resolvedGraph),
+        };
 
         var materializationResult = await _gitPackMaterializer.MaterializeAsync(
             projectDirectory,
@@ -1591,7 +1766,10 @@ internal sealed class PackLifecycleService(
                 preparedSources.Plan.CandidateConfiguration,
                 preparedSources.Graph,
                 plan,
-                plannedUpdate,
+                plannedUpdate with
+                {
+                    Renames = preparedGraph.State.Renames,
+                },
                 preparedSources.Parameters,
                 materialization,
                 externalMaterialization,
@@ -1712,6 +1890,26 @@ internal sealed class PackLifecycleService(
             return _console.Fail(loadedState.Error ?? "Unable to load project state.");
         }
 
+        // Uninstalling must stay possible when a rename cannot be applied.
+        var migration = AreSourcesAllowed(state)
+            ? await _renameMigrator.MigrateAsync(
+                projectDirectory,
+                state,
+                requireRegistryChecks: false
+            )
+            : loadedState;
+        if (migration.Value is { } migratedState)
+        {
+            state = migratedState;
+            WriteRenames(state.Renames);
+        }
+        else
+        {
+            _console.Warning(migration.Error ?? "Unable to apply pack renames.");
+        }
+
+        packReference = PackRenameMigrator.Translate(packReference, state.Renames);
+        hookRequest = hookRequest with { PackReference = packReference };
         var policy = EnforceProjectPolicy(state.Configuration, hookRequest.ScriptMode);
         if (!policy.IsSuccess)
         {
@@ -1740,6 +1938,7 @@ internal sealed class PackLifecycleService(
         );
         if (exitCode == 0)
         {
+            await CarryRenamedTrustAsync(projectDirectory, state.Renames);
             var unusedSourceNames = GetUnusedExternalSources(
                 state.Configuration,
                 prepared.RemovedPacks,
@@ -1929,6 +2128,7 @@ internal sealed class PackLifecycleService(
         var hooks = await AuthorizeLifecyclePlanAsync(
             projectDirectory,
             state.Configuration,
+            state.Renames,
             lifecyclePlan,
             resolvedParameters,
             hookRequest.ScriptMode,
@@ -2189,6 +2389,11 @@ internal sealed class PackLifecycleService(
             );
         }
 
+        if (operationError is null)
+        {
+            await CarryRenamedTrustAsync(projectDirectory, state.Renames);
+        }
+
         return ReportUpdateCompletion(operationError, rollbackResult, updatePlan);
     }
 
@@ -2225,7 +2430,10 @@ internal sealed class PackLifecycleService(
 
         if (isCheckpointPersisted)
         {
-            var restoredState = await projectStateStore.SaveAsync(projectDirectory, state);
+            var restoredState = await projectStateStore.SaveAsync(
+                projectDirectory,
+                state.BeforeRenames ?? state
+            );
             if (!restoredState.IsSuccess)
             {
                 _console.Error(
@@ -2435,6 +2643,7 @@ internal sealed class PackLifecycleService(
         return await AuthorizeLifecyclePlanAsync(
             projectDirectory,
             configuration,
+            state.Renames,
             lifecyclePlan,
             parameters,
             scriptMode,
@@ -2447,6 +2656,7 @@ internal sealed class PackLifecycleService(
     > AuthorizeLifecyclePlanAsync(
         string projectDirectory,
         ProjectConfiguration configuration,
+        IReadOnlyList<PackRename> renames,
         PackLifecyclePlan lifecyclePlan,
         ResolvedPackParameters parameters,
         ScriptExecutionMode scriptMode,
@@ -2469,7 +2679,8 @@ internal sealed class PackLifecycleService(
             projectDirectory,
             configuration,
             scriptMode,
-            [.. plannedPreHooks, .. plannedPostHooks]
+            [.. plannedPreHooks, .. plannedPostHooks],
+            renames
         );
         if (authorized.Value is not { } authorization)
         {
@@ -2542,7 +2753,8 @@ internal sealed class PackLifecycleService(
         {
             var policy = await _hookAuthorizer.EvaluateScriptPolicyAsync(
                 projectDirectory,
-                configuration
+                configuration,
+                state.Renames
             );
             if (policy.Value is not { } evaluation)
             {
@@ -3027,7 +3239,7 @@ internal sealed class PackLifecycleService(
         {
             var restoredState = await projectStateStore.SaveAllowingUnavailableSourcesAsync(
                 projectDirectory,
-                previousState
+                previousState.BeforeRenames ?? previousState
             );
             if (!restoredState.IsSuccess)
             {

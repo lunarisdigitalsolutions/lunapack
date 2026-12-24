@@ -659,6 +659,7 @@ internal sealed class CliApplication(
         var packValidationService = CreatePackValidationService(
             projectStateStore,
             packCatalog,
+            effectiveGitProcessRunner,
             console
         );
         var nextStepAdvisor = new NextStepAdvisor(fileSystem, projectStateStore);
@@ -766,13 +767,15 @@ internal sealed class CliApplication(
     private PackValidationService CreatePackValidationService(
         ProjectStateStore projectStateStore,
         PackCatalog packCatalog,
+        IGitProcessRunner gitProcessRunner,
         CliConsole console
     ) =>
         new(
             fileSystem,
             projectStateStore,
             new LocalPackDiscovery(fileSystem, console),
-            packCatalog
+            packCatalog,
+            new PackRenameValidator(new PackReleaseHistory(gitProcessRunner))
         );
 
     private PackAuthoringValidationService CreatePackAuthoringValidationService(

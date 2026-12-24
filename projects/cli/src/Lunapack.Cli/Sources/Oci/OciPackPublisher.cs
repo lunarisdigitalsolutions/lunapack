@@ -23,6 +23,11 @@ internal sealed class OciPackPublisher(
 {
     private static readonly TimeSpan _sourceMetadataTimeout = TimeSpan.FromSeconds(5);
 
+    private readonly OciPackRedirectPublisher _redirectPublisher = new(
+        registryClient,
+        credentialCoordinator
+    );
+
     public ProjectSourceKind Kind => ProjectSourceKind.Oci;
 
     public Task<ManifestOperationResult<PackPublicationResult>> PublishAsync(
@@ -262,6 +267,76 @@ internal sealed class OciPackPublisher(
             );
         }
 
+        var location = new OciPackRedirectStore.Location(
+            target.Context.Registry,
+            target.Context.PartitionId
+        );
+        var redirectPlan = await _redirectPublisher.PlanAsync(
+            projectDirectory,
+            source,
+            location,
+            pack,
+            target.Tag,
+            cancellationToken
+        );
+        if (redirectPlan.Value is not { } redirects)
+        {
+            return Failure<PackPublicationResult>(redirectPlan.Error!);
+        }
+
+        var published = await PublishReleaseAsync(
+            projectDirectory,
+            source,
+            pack,
+            target,
+            archivePath,
+            content,
+            sourceMetadata,
+            cancellationToken
+        );
+        return published.Value is { } publication
+            ? await _redirectPublisher.PublishAsync(
+                projectDirectory,
+                source,
+                location,
+                pack,
+                redirects,
+                publication,
+                cancellationToken
+            )
+            : published;
+    }
+
+    private async Task<ManifestOperationResult<PackPublicationResult>> PublishReleaseAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        PackManifest pack,
+        PublishTarget target,
+        string archivePath,
+        OciBlobTransfer content,
+        (string? Source, string? Revision) sourceMetadata,
+        CancellationToken cancellationToken
+    )
+    {
+        if (pack.Replaces is { Count: > 0 })
+        {
+            // A previous run may have published the pack, but not all of its redirects.
+            var existing = await FindIdenticalReleaseAsync(
+                projectDirectory,
+                source,
+                pack,
+                target,
+                content,
+                cancellationToken
+            );
+            if (existing is not null)
+            {
+                return ManifestOperationResult<PackPublicationResult>.Success(
+                    CreatePublicationResult(source, pack, target, existing.Digest)
+                );
+            }
+        }
+
         var available = await EnsureTagIsAvailableAsync(
             projectDirectory,
             source,
@@ -491,16 +566,91 @@ internal sealed class OciPackPublisher(
             );
         }
 
-        var registryHost = new Uri(target.Context.RegistryUrl).Authority;
         return ManifestOperationResult<PackPublicationResult>.Success(
-            new PackPublicationResult(
-                pack.Id,
-                pack.Version,
-                source.Name,
-                $"{registryHost}/{target.Repository}:{target.Tag}",
-                publishedDescriptor.Digest
-            )
+            CreatePublicationResult(source, pack, target, publishedDescriptor.Digest)
         );
+    }
+
+    private static PackPublicationResult CreatePublicationResult(
+        ProjectConfiguration.OciSource source,
+        PackManifest pack,
+        PublishTarget target,
+        string manifestDigest
+    ) =>
+        new(
+            pack.Id,
+            pack.Version,
+            source.Name,
+            $"{new Uri(target.Context.RegistryUrl).Authority}/{target.Repository}:{target.Tag}",
+            manifestDigest
+        );
+
+    /// <summary>
+    /// Finds a published release with the same content. Its metadata must identify this pack, so a
+    /// redirect never leads to an unusable release.
+    /// </summary>
+    private async Task<OciRegistryDescriptor?> FindIdenticalReleaseAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        PackManifest pack,
+        PublishTarget target,
+        OciBlobTransfer content,
+        CancellationToken cancellationToken
+    )
+    {
+        var existing = await credentialCoordinator.ExecuteAsync(
+            projectDirectory,
+            source,
+            credential =>
+                registryClient.FetchManifestAsync(
+                    target.Context.Registry,
+                    target.Repository,
+                    target.Tag,
+                    credential,
+                    target.Context.PartitionId,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+        if (
+            existing.Value is not { } manifest
+            || OciPackArtifact.ReadManifest(manifest.Content).Value is not { } artifact
+            || !string.Equals(
+                artifact.Content.Digest,
+                content.Sha256Digest,
+                StringComparison.Ordinal
+            )
+        )
+        {
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+        var fetched = await credentialCoordinator.ExecuteAsync(
+            projectDirectory,
+            source,
+            credential =>
+            {
+                buffer.SetLength(0);
+                return registryClient.FetchBlobAsync(
+                    target.Context.Registry,
+                    target.Repository,
+                    artifact.Config,
+                    buffer,
+                    OciDistributionRegistryClient.MaximumMetadataBytes,
+                    credential,
+                    target.Context.PartitionId,
+                    cancellationToken
+                );
+            },
+            cancellationToken
+        );
+        return
+            fetched.IsSuccess
+            && OciPackArtifact.ReadConfig(buffer.ToArray(), artifact).Value is { } config
+            && OciPackArtifact.ValidateReleaseIdentity(config, pack.Id, target.Tag).IsSuccess
+            ? manifest.Descriptor
+            : null;
     }
 
     private async Task<ManifestOperationResult<bool>> EnsureTagIsAvailableAsync(

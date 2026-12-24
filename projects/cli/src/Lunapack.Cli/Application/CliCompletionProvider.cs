@@ -67,7 +67,7 @@ internal sealed class CliCompletionProvider(
             .LoadCachedAsync(ResolveWorkspace(context))
             .GetAwaiter()
             .GetResult();
-        return catalog.Value ?? [];
+        return PackRedirectIndex.ExcludeReplaced(catalog.Value ?? []);
     }
 
     private ProjectState? LoadState(CompletionContext context)

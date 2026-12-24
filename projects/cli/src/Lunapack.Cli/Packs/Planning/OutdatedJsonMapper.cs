@@ -19,7 +19,8 @@ internal static class OutdatedJsonMapper
                         update.RequestedRoot.Id,
                         update.Current.Version,
                         update.Latest.Manifest.Version,
-                        update.Reason
+                        update.Reason,
+                        update.RenamedFrom
                     )),
             ],
             [
@@ -49,7 +50,10 @@ internal static class OutdatedJsonMapper
                         pack.SourceName
                     )),
             ],
-            remoteRefsChecked
+            remoteRefsChecked,
+            availability.Renames.Count == 0
+                ? null
+                : [.. availability.Renames.Select(CliJsonPackRename.Create)]
         );
 
     private static CliJsonOutdatedResult.IntegrityViolation MapIntegrityViolation(

@@ -1,4 +1,4 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Links;
@@ -107,6 +107,7 @@ internal sealed class OutdatedPackCommandHandler(
         }
 
         RenderAvailableUpdates(updates);
+        RenderDependencyRenames(availability);
         RenderOciStatus(availability);
 
         if (outdatedLinks.Count > 0)
@@ -116,6 +117,7 @@ internal sealed class OutdatedPackCommandHandler(
 
         if (
             updates.Count == 0
+            && availability.Renames.Count == 0
             && availability.IntegrityViolations.Count == 0
             && availability.UncheckedOciPacks.Count == 0
             && outdatedLinks.Count == 0
@@ -157,7 +159,11 @@ internal sealed class OutdatedPackCommandHandler(
         foreach (var update in updates)
         {
             table.AddRow(
-                Markup.Escape(update.RequestedRoot.Id),
+                Markup.Escape(
+                    update.RenamedFrom is { } renamedFrom
+                        ? $"{renamedFrom} -> {update.RequestedRoot.Id}"
+                        : update.RequestedRoot.Id
+                ),
                 Markup.Escape(update.Current.Version),
                 Markup.Escape(update.Latest.Manifest.Version),
                 Markup.Escape(update.Reason)
@@ -165,6 +171,35 @@ internal sealed class OutdatedPackCommandHandler(
         }
 
         console.Render(table);
+    }
+
+    private void RenderDependencyRenames(PackUpdateAvailability availability)
+    {
+        var renames = availability
+            .Renames.Where(rename =>
+                !availability.Updates.Any(update =>
+                    string.Equals(update.RenamedFrom, rename.OldId, StringComparison.Ordinal)
+                )
+            )
+            .ToList();
+        if (renames.Count == 0)
+        {
+            return;
+        }
+
+        var table = new Table().Title("[bold]Renamed dependencies[/]").Border(TableBorder.Rounded);
+        table.AddColumn("[bold]Pack[/]");
+        table.AddColumn("[bold]New pack[/]");
+        foreach (var rename in renames)
+        {
+            table.AddRow(
+                Markup.Escape($"{rename.OldId}@{rename.Version}"),
+                Markup.Escape($"{rename.NewId}@{rename.Version}")
+            );
+        }
+
+        console.Render(table);
+        console.Info("Run 'luna update' to apply these renames.");
     }
 
     private void RenderOciStatus(PackUpdateAvailability availability)

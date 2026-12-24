@@ -33,11 +33,34 @@ bytes from the user-profile OCI content cache only under the resolved immutable
 manifest/config/content digests. Publication state is not written into that
 consumer cache.
 
+## Renamed packs
+
+When `pack.yml` declares `replaces`, Luna also redirects each earlier ID:
+
+1. It checks that every earlier ID has the same published version and that no
+   other pack already replaces it. It then checks write access by uploading the
+   redirect content without a tag. If a check fails, no release or redirect is
+   published.
+2. It publishes and verifies the new pack.
+3. It adds a redirect to the repository of each earlier ID. The earlier release
+   is not changed or deleted.
+
+The credentials need push access to all of these repositories. Luna warns about
+versions of an earlier ID that are not renamed yet. Draft packs cannot replace
+published packs. Enable
+[immutable tags](../../advanced/publish-private-packs.md) in the registry so that
+two publishers cannot replace each other's redirects.
+
+If a redirect fails after the pack was published, the command returns nonzero
+and lists what is missing. Run it again with unchanged content to add the missing
+redirects. See [Rename a pack](../../packs/how-to/rename-a-pack.md).
+
 ## Exit behavior
 
 Invalid manifests, hidden-content findings, resource limit violations,
 credentials, existing tags, or registry failures return nonzero and do not
-publish a new artifact.
+publish a new artifact. The exceptions are the redirect failure and the repeated
+run described under [Renamed packs](#renamed-packs).
 
 ## Example
 

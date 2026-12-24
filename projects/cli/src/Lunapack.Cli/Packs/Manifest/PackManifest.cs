@@ -31,6 +31,8 @@ internal sealed record PackManifest
 
     public Dictionary<string, PackParameter> Parameters { get; set; } = new(StringComparer.Ordinal);
 
+    public List<string>? Replaces { get; set; }
+
     public Dictionary<string, PackSource> Sources { get; set; } = new(StringComparer.Ordinal);
 
     public List<string> Tags { get; set; } = [];

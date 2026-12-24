@@ -31,11 +31,11 @@ can use registry write permissions.
 
 ## Choose registry authentication
 
-| Workflow pack | Authentication                                                                                              | Runner requirements                                                                                                             |
-| ------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Generic OCI   | Source-bound native credential store                                                                        | Persistent Linux self-hosted runner with PowerShell 7 (`pwsh`); preconfigure its user's native credential store.                |
-| GHCR          | Source-bound native credential store                                                                        | Persistent Linux self-hosted runner with PowerShell 7 (`pwsh`); preconfigure its user's native credential store.                |
-| ACR           | GitHub OIDC through `azure/login`; grant the federated identity the narrowest role that permits publication | GitHub-hosted or self-hosted runner with PowerShell 7 (`pwsh`).                                                                 |
+| Workflow pack | Authentication                                                                                              | Runner requirements                                                                                              |
+| ------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Generic OCI   | Source-bound native credential store                                                                        | Persistent Linux self-hosted runner with PowerShell 7 (`pwsh`); preconfigure its user's native credential store. |
+| GHCR          | Source-bound native credential store                                                                        | Persistent Linux self-hosted runner with PowerShell 7 (`pwsh`); preconfigure its user's native credential store. |
+| ACR           | GitHub OIDC through `azure/login`; grant the federated identity the narrowest role that permits publication | GitHub-hosted or self-hosted runner with PowerShell 7 (`pwsh`).                                                  |
 
 The GHCR workflow does not use `GITHUB_TOKEN`.
 
@@ -71,7 +71,11 @@ Luna reads the pack ID and version from `pack.yml`, rejects invalid content and
 existing version tags, and reports the published reference and verified
 manifest digest. Bump the pack version before publishing changed content.
 Registry-side immutable tags are still required to prevent later movement or
-races between independent publishers.
+races between independent publishers. This includes the
+`lunapack-redirect-<version>` tags that Luna adds for
+[renamed packs](../cli/commands/publish.md#renamed-packs): Luna does not replace a
+redirect it finds, but only the registry can reject two publishers that add one at
+the same moment.
 
 The workflows serialize runs per target. If a run fails, check whether the
 registry already received the release before fixing the source or pack version

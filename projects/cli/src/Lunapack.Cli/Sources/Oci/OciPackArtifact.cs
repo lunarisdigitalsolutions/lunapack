@@ -295,7 +295,7 @@ internal static class OciPackArtifact
         descriptor.Size == content.LongLength
         && string.Equals(ComputeDigest(content), descriptor.Digest, StringComparison.Ordinal);
 
-    private static OciArtifactDescriptor ToArtifactDescriptor(OciRegistryDescriptor descriptor) =>
+    internal static OciArtifactDescriptor ToArtifactDescriptor(OciRegistryDescriptor descriptor) =>
         new()
         {
             MediaType = descriptor.MediaType,
@@ -306,7 +306,7 @@ internal static class OciPackArtifact
     private static OciRegistryDescriptor ToRegistryDescriptor(OciArtifactDescriptor descriptor) =>
         new(descriptor.MediaType, descriptor.Digest, descriptor.Size);
 
-    private static bool IsValidDigest(string? value) =>
+    internal static bool IsValidDigest(string? value) =>
         value is { Length: 71 }
         && value.StartsWith("sha256:", StringComparison.Ordinal)
         && value.AsSpan(7).IndexOfAnyExcept(_hexCharacters) < 0;

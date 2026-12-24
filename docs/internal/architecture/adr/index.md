@@ -122,6 +122,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0116](0116-run-cli-test-projects-concurrently.md)                          | Superseded by ADR-0117.                                                                 |
 | [ADR-0117](0117-isolate-timing-sensitive-cli-tests.md)                          | Run timing-sensitive CLI tests after the concurrent batch in CI.                        |
 | [ADR-0118](0118-avoid-waiting-for-generated-cache-leases.md)                    | Allocate generated cache paths without waiting for a held lease.                        |
+| [ADR-0119](0119-redirect-renamed-packs-from-the-new-release.md)                 | Redirect renamed packs through `replaces` and separate OCI redirect artifacts.          |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

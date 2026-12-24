@@ -1,4 +1,4 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Packs;
@@ -68,7 +68,7 @@ internal sealed class InspectPackCommandHandler(
             return console.Fail(catalog.Error);
         }
 
-        var resolvedPack = PackCatalog.ResolveFromCatalog(
+        var resolvedPack = PackCatalog.ResolveFollowingRenames(
             catalogPacks,
             packReference.Id,
             packReference.Version
@@ -83,6 +83,11 @@ internal sealed class InspectPackCommandHandler(
             return exitCode;
         }
 
+        if (pack.Rename is { } rename)
+        {
+            console.Info(rename.Describe());
+        }
+
         var configuration = await catalogService.LoadConfigurationAsync(projectDirectory);
         if (configuration.Value is not { } projectConfiguration)
         {
@@ -92,6 +97,7 @@ internal sealed class InspectPackCommandHandler(
         var packRemap = projectConfiguration
             .Packs.FirstOrDefault(request =>
                 string.Equals(request.Id, pack.Manifest.Id, StringComparison.Ordinal)
+                || string.Equals(request.Id, pack.Rename?.OldId, StringComparison.Ordinal)
             )
             ?.Remap;
         var renderables = PackManifestInspectionFormatter.Format(

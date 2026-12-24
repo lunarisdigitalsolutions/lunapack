@@ -8,12 +8,15 @@ internal static class CatalogPackFilter
 
     public static IReadOnlyList<CatalogPack> ForBrowsing(
         IReadOnlyList<CatalogPack> catalog,
-        bool onlyComposites
+        bool onlyComposites,
+        bool allowDraft
     ) =>
         [
-            .. catalog.Where(pack =>
-                pack.Manifest.DirectInstallable
-                && (!onlyComposites || pack.Manifest.Packs.Count > 0)
-            ),
+            .. PackRedirectIndex
+                .ExcludeReplaced(catalog, includeDrafts: allowDraft)
+                .Where(pack =>
+                    pack.Manifest.DirectInstallable
+                    && (!onlyComposites || pack.Manifest.Packs.Count > 0)
+                ),
         ];
 }

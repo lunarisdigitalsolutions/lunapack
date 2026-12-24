@@ -25,6 +25,7 @@ internal static partial class ManifestModelValidator
         "postUninstall",
     ];
 
+    internal const int MaximumReplacedPackCount = 16;
     private const int MaximumTagCount = 15;
 
     public static IReadOnlyList<string> Validate(PackManifest manifest)
@@ -52,6 +53,7 @@ internal static partial class ManifestModelValidator
         }
 
         ValidateTags(manifest.Tags, issues);
+        ValidateReplaces(manifest, issues);
         ValidateParameters(manifest.Parameters, issues);
         var conditionDeclarations = CreateConditionDeclarations(manifest.Parameters);
         ValidatePackSources(manifest.Sources, issues);
@@ -122,6 +124,37 @@ internal static partial class ManifestModelValidator
         if (!string.IsNullOrEmpty(id) && !PackIdRegex().IsMatch(id))
         {
             issues.Add($"{subject} ID '{id}' must use hyphen-separated alphanumeric segments.");
+        }
+    }
+
+    private static void ValidateReplaces(PackManifest manifest, List<string> issues)
+    {
+        if (manifest.Replaces is not { } replaces)
+        {
+            return;
+        }
+
+        if (replaces.Count > MaximumReplacedPackCount)
+        {
+            issues.Add($"Pack cannot replace more than {MaximumReplacedPackCount} pack IDs.");
+        }
+
+        var hasInvalidIds =
+            replaces.Any(string.IsNullOrEmpty)
+            || replaces.Distinct(StringComparer.Ordinal).Count() != replaces.Count;
+        if (hasInvalidIds)
+        {
+            issues.Add("Replaced pack IDs must be non-empty and unique.");
+        }
+
+        foreach (var replacedId in replaces)
+        {
+            ValidatePackId(replacedId, "Replaced pack", issues);
+        }
+
+        if (replaces.Contains(manifest.Id, StringComparer.Ordinal))
+        {
+            issues.Add($"Pack '{manifest.Id}' cannot replace itself.");
         }
     }
 

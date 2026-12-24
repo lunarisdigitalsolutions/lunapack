@@ -20,6 +20,11 @@ internal sealed class OciPackDiscovery(
     IOperationSnapshotSecurity? operationSnapshotSecurity = null
 )
 {
+    private readonly OciPackRedirectStore _redirectStore = new(
+        registryClient,
+        credentialCoordinator
+    );
+
     public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseAsync(
         string projectDirectory,
         ProjectConfiguration.OciSource source,
@@ -135,7 +140,7 @@ internal sealed class OciPackDiscovery(
                 requestedPack.Key,
                 requestedPack.Value,
                 resourceLimits,
-                cancellationToken
+                cancellationToken: cancellationToken
             );
             if (result.Value is { } candidates)
             {
@@ -167,6 +172,7 @@ internal sealed class OciPackDiscovery(
         string packId,
         string? requestedVersion,
         ResourceLimits? resourceLimits = null,
+        bool followRedirects = true,
         CancellationToken cancellationToken = default
     )
     {
@@ -200,6 +206,7 @@ internal sealed class OciPackDiscovery(
                 requestedVersion,
                 sourceOrder,
                 discoveryContext,
+                followRedirects,
                 cancellationToken
             );
         }
@@ -231,6 +238,20 @@ internal sealed class OciPackDiscovery(
             GetRecentTags(repositoryTags),
             cancellationToken
         );
+        return CompletePackResolution(source, packId, result);
+    }
+
+    private ManifestOperationResult<IReadOnlyList<CatalogPack>> CompletePackResolution(
+        ProjectConfiguration.OciSource source,
+        string packId,
+        DiscoveryResult result
+    )
+    {
+        if (result.RedirectError is { } redirectError)
+        {
+            return Failure<IReadOnlyList<CatalogPack>>(redirectError);
+        }
+
         if (result.HadFailures && result.Packs.Count == 0)
         {
             return Failure<IReadOnlyList<CatalogPack>>(
@@ -325,6 +346,7 @@ internal sealed class OciPackDiscovery(
         string requestedVersion,
         int sourceOrder,
         DiscoveryContext context,
+        bool followRedirects,
         CancellationToken cancellationToken
     )
     {
@@ -334,6 +356,28 @@ internal sealed class OciPackDiscovery(
             return Failure<IReadOnlyList<CatalogPack>>(
                 tag.Error ?? $"Version '{requestedVersion}' cannot be represented as an OCI tag."
             );
+        }
+
+        if (followRedirects)
+        {
+            var redirected = await FollowRedirectsAsync(
+                projectDirectory,
+                source,
+                packId,
+                versionTag,
+                sourceOrder,
+                context,
+                cancellationToken
+            );
+            if (!redirected.IsSuccess)
+            {
+                return Failure<IReadOnlyList<CatalogPack>>(redirected.Error!, redirected.ErrorKind);
+            }
+
+            if (redirected.Value is { } renamedPack)
+            {
+                return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success([renamedPack]);
+            }
         }
 
         var candidate = await LoadCandidateAsync(
@@ -533,9 +577,33 @@ internal sealed class OciPackDiscovery(
     {
         var packs = new List<CatalogPack>();
         var hadFailures = false;
+        string? redirectError = null;
         foreach (var releaseTag in releaseTags)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (releaseTag.IsRedirected)
+            {
+                var redirected = await LoadListedRedirectAsync(
+                    projectDirectory,
+                    source,
+                    packId,
+                    releaseTag.Tag,
+                    sourceOrder,
+                    context,
+                    cancellationToken
+                );
+                if (redirected.Value is { } renamedPack)
+                {
+                    packs.Add(renamedPack);
+                    continue;
+                }
+
+                hadFailures = true;
+                redirectError ??= redirected.Error;
+                console.Warning(redirected.Error!);
+                continue;
+            }
+
             var candidate = await LoadCandidateAsync(
                 projectDirectory,
                 source,
@@ -568,7 +636,244 @@ internal sealed class OciPackDiscovery(
             }
         }
 
-        return new DiscoveryResult(packs, hadFailures);
+        return new DiscoveryResult(packs, hadFailures, redirectError);
+    }
+
+    private async Task<ManifestOperationResult<CatalogPack>> LoadListedRedirectAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        string packId,
+        string versionTag,
+        int sourceOrder,
+        DiscoveryContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var redirected = await FollowRedirectsAsync(
+            projectDirectory,
+            source,
+            packId,
+            versionTag,
+            sourceOrder,
+            context,
+            cancellationToken
+        );
+
+        // The registry listed a redirect, so never offer the earlier release instead.
+        return redirected.Value is { } pack
+            ? ManifestOperationResult<CatalogPack>.Success(pack)
+            : ManifestOperationResult<CatalogPack>.Failure(
+                redirected.Error
+                    ?? $"OCI source '{source.Name}' listed a redirect for '{packId}' at '{versionTag}', but did not return it."
+            );
+    }
+
+    /// <summary>
+    /// Returns the current pack of a renamed release, or null when the release has no redirect.
+    /// The redirect in the earlier repository and the <c>replaces</c> list of the new pack must
+    /// agree, so neither repository can redirect consumers alone.
+    /// </summary>
+    private async Task<ManifestOperationResult<CatalogPack?>> FollowRedirectsAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        string packId,
+        string versionTag,
+        int sourceOrder,
+        DiscoveryContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var location = new OciPackRedirectStore.Location(context.Registry, context.PartitionId);
+        var visited = new HashSet<string>(StringComparer.Ordinal) { packId };
+        var unconfirmed = new HashSet<string>(StringComparer.Ordinal);
+        var currentId = packId;
+        CatalogPack? current = null;
+        while (true)
+        {
+            var lookup = await _redirectStore.ReadAsync(
+                projectDirectory,
+                source,
+                location,
+                currentId,
+                versionTag,
+                cancellationToken
+            );
+            if (lookup.Value is not { } redirect)
+            {
+                return ManifestOperationResult<CatalogPack?>.Failure(lookup.Error!);
+            }
+
+            if (redirect.ReplacedBy is not { } replacedBy)
+            {
+                break;
+            }
+
+            if (
+                !visited.Add(replacedBy)
+                || visited.Count > PackRedirectIndex.MaximumChainLength + 1
+            )
+            {
+                return ManifestOperationResult<CatalogPack?>.Failure(
+                    $"OCI source '{source.Name}' pack redirect for '{packId}' at '{versionTag}' contains a cycle or exceeds its {PackRedirectIndex.MaximumChainLength} step limit."
+                );
+            }
+
+            unconfirmed.Add(currentId);
+            var target = await LoadRedirectTargetAsync(
+                projectDirectory,
+                source,
+                replacedBy,
+                versionTag,
+                sourceOrder,
+                context,
+                cancellationToken
+            );
+            if (!target.IsSuccess)
+            {
+                return target;
+            }
+
+            // An intermediate pack may be gone, as long as a later pack confirms its earlier IDs.
+            current = target.Value;
+            if (current is not null)
+            {
+                unconfirmed.ExceptWith(current.Manifest.Replaces ?? []);
+                if (unconfirmed.Count > 0)
+                {
+                    return ManifestOperationResult<CatalogPack?>.Failure(
+                        $"OCI source '{source.Name}' redirects '{unconfirmed.First()}' to '{replacedBy}' at '{versionTag}', but '{replacedBy}' does not list it in 'replaces'."
+                    );
+                }
+            }
+
+            currentId = replacedBy;
+        }
+
+        if (visited.Count == 1)
+        {
+            return ManifestOperationResult<CatalogPack?>.Success(null);
+        }
+
+        return CompleteRedirect(source, packId, currentId, versionTag, current);
+    }
+
+    private static ManifestOperationResult<CatalogPack?> CompleteRedirect(
+        ProjectConfiguration.OciSource source,
+        string packId,
+        string currentId,
+        string versionTag,
+        CatalogPack? current
+    ) =>
+        current is null
+            ? ManifestOperationResult<CatalogPack?>.Failure(
+                $"OCI source '{source.Name}' redirects '{packId}' to '{currentId}' at '{versionTag}', but that release does not exist."
+            )
+            : ManifestOperationResult<CatalogPack?>.Success(
+                current with
+                {
+                    ConfirmedReplaces = [packId],
+                }
+            );
+
+    private async Task<ManifestOperationResult<CatalogPack?>> LoadRedirectTargetAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        string packId,
+        string versionTag,
+        int sourceOrder,
+        DiscoveryContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var repository = OciRepositoryTagMapper.CreateRepository(source, packId);
+        if (repository.Value is not { } repositoryName)
+        {
+            return ManifestOperationResult<CatalogPack?>.Failure(repository.Error!);
+        }
+
+        var candidate = await LoadCandidateAsync(
+            projectDirectory,
+            source,
+            repositoryName,
+            packId,
+            versionTag,
+            sourceOrder,
+            context,
+            cancellationToken
+        );
+        return candidate.ErrorKind == ManifestOperationErrorKind.PackNotFound
+            ? ManifestOperationResult<CatalogPack?>.Success(null)
+            : candidate;
+    }
+
+    /// <summary>Returns the renamed releases among the requested installed packs.</summary>
+    public async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseRedirectsAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        int sourceOrder,
+        IReadOnlyList<PackRedirectRequest> requests,
+        ResourceLimits resourceLimits,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var context = CreateContext(projectDirectory, source, resourceLimits);
+        if (context.Value is not { } discoveryContext)
+        {
+            return Failure<IReadOnlyList<CatalogPack>>(context.Error!);
+        }
+
+        var packs = new List<CatalogPack>();
+        foreach (var request in requests)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (OciRepositoryTagMapper.CreateTag(request.Version).Value is not { } versionTag)
+            {
+                continue;
+            }
+
+            var redirected = await FollowRedirectsAsync(
+                projectDirectory,
+                source,
+                request.Id,
+                versionTag,
+                sourceOrder,
+                discoveryContext,
+                cancellationToken
+            );
+            if (!redirected.IsSuccess)
+            {
+                return Failure<IReadOnlyList<CatalogPack>>(redirected.Error!, redirected.ErrorKind);
+            }
+
+            if (redirected.Value is not { } renamedPack)
+            {
+                continue;
+            }
+
+            packs.Add(renamedPack);
+            if (!request.IsFloating)
+            {
+                continue;
+            }
+
+            var releases = await ResolveCandidatesAsync(
+                projectDirectory,
+                source,
+                sourceOrder,
+                request.Id,
+                requestedVersion: null,
+                resourceLimits,
+                cancellationToken: cancellationToken
+            );
+            if (releases.Value is not { } candidates)
+            {
+                return releases;
+            }
+
+            packs.AddRange(candidates);
+        }
+
+        return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(packs);
     }
 
     private async Task<ManifestOperationResult<IReadOnlyList<string>>> ListTagsAsync(
@@ -665,9 +970,12 @@ internal sealed class OciPackDiscovery(
 
     private static IReadOnlyList<ReleaseTag> GetRecentTags(IReadOnlyList<string> tags)
     {
+        var redirectedTags = tags.Select(OciPackRedirectArtifact.ReadVersionTag)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
         var versions = new List<ReleaseTag>();
         var seenTags = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var tag in tags)
+        foreach (var tag in tags.Concat(redirectedTags))
         {
             if (!seenTags.Add(tag))
             {
@@ -680,7 +988,7 @@ internal sealed class OciPackDiscovery(
                 && NuGetVersion.TryParse(version, out var parsedVersion)
             )
             {
-                versions.Add(new ReleaseTag(tag, parsedVersion));
+                versions.Add(new ReleaseTag(tag, parsedVersion, redirectedTags.Contains(tag)));
             }
         }
 
@@ -721,7 +1029,11 @@ internal sealed class OciPackDiscovery(
         ResourceLimits ResourceLimits
     );
 
-    private sealed record DiscoveryResult(List<CatalogPack> Packs, bool HadFailures);
+    private sealed record DiscoveryResult(
+        List<CatalogPack> Packs,
+        bool HadFailures,
+        string? RedirectError = null
+    );
 
-    private sealed record ReleaseTag(string Tag, NuGetVersion Version);
+    private sealed record ReleaseTag(string Tag, NuGetVersion Version, bool IsRedirected);
 }

@@ -7,4 +7,8 @@ internal sealed record PackUpdateAvailability(
     IReadOnlyList<AvailablePackUpdate> Updates,
     IReadOnlyList<OciReleaseIntegrityViolation> IntegrityViolations,
     IReadOnlyList<ProjectLockFile.ResolvedPack> UncheckedOciPacks
-);
+)
+{
+    /// <summary>Renames of installed packs, including packs installed through a composite.</summary>
+    public IReadOnlyList<PackRename> Renames { get; init; } = [];
+}

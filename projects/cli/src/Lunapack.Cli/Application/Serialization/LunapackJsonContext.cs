@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Links;
@@ -25,6 +25,7 @@ namespace Lunapack.Cli.Application.Serialization;
 [JsonSerializable(typeof(PackContentIntegrityManifest))]
 [JsonSerializable(typeof(OciPackArtifact.OciPackConfig))]
 [JsonSerializable(typeof(OciPackArtifact.OciPackImageManifest))]
+[JsonSerializable(typeof(OciPackRedirectArtifact.OciPackRedirectConfig))]
 [JsonSerializable(
     typeof(CliJsonEnvelope<CliJsonAuditResult>),
     TypeInfoPropertyName = "CliJsonAuditEnvelope"

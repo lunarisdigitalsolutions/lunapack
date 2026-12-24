@@ -75,6 +75,18 @@ internal sealed class PublishPackCommandHandler(
             console.Success(
                 $"Published {publication.PackId}@{publication.Version} to source '{publication.SourceName}' as {publication.Reference} (manifest {publication.ManifestDigest})."
             );
+            foreach (var redirectedId in publication.RedirectedIds)
+            {
+                console.Success(
+                    $"'{redirectedId}@{publication.Version}' redirects to '{publication.PackId}@{publication.Version}'."
+                );
+            }
+
+            foreach (var warning in publication.Warnings)
+            {
+                console.Warning(warning);
+            }
+
             return 0;
         });
 

@@ -11,6 +11,9 @@ internal sealed record ResolvedPackGraph(
     IReadOnlySet<PackManifest.PackReference>? ActiveReferences = null
 )
 {
+    /// <summary>Redirects followed while resolving this graph.</summary>
+    public IReadOnlyList<PackRename> Renames { get; init; } = [];
+
     public IReadOnlyList<PackManifest.PackReference> GetIncomingReferences(DiscoveredPack pack) =>
         [
             .. Packs

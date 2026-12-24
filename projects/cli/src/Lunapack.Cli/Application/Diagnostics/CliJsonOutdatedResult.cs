@@ -10,14 +10,20 @@ internal sealed record CliJsonOutdatedResult(
         IReadOnlyList<CliJsonOutdatedResult.IntegrityViolation> IntegrityViolations,
     [property: JsonPropertyName("uncheckedOciPacks")]
         IReadOnlyList<CliJsonOutdatedResult.UncheckedOciPack> UncheckedOciPacks,
-    [property: JsonPropertyName("remoteRefsChecked")] bool RemoteRefsChecked
+    [property: JsonPropertyName("remoteRefsChecked")] bool RemoteRefsChecked,
+    [property: JsonPropertyName("renames")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        IReadOnlyList<CliJsonPackRename>? Renames = null
 )
 {
     internal sealed record Update(
         [property: JsonPropertyName("id")] string Id,
         [property: JsonPropertyName("currentVersion")] string CurrentVersion,
         [property: JsonPropertyName("latestVersion")] string LatestVersion,
-        [property: JsonPropertyName("reason")] string Reason
+        [property: JsonPropertyName("reason")] string Reason,
+        [property: JsonPropertyName("renamedFrom")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            string? RenamedFrom = null
     );
 
     internal sealed record OutdatedLink(

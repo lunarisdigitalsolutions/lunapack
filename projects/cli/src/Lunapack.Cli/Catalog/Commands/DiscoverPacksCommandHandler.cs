@@ -125,7 +125,11 @@ internal sealed class DiscoverPacksCommandHandler(
 
         var filterComposites =
             !showAll && (onlyComposites || effectivePreferences.DiscoverOnlyComposites);
-        var eligiblePacks = CatalogPackFilter.ForBrowsing(catalogPacks, filterComposites);
+        var eligiblePacks = CatalogPackFilter.ForBrowsing(
+            catalogPacks,
+            filterComposites,
+            allowDraft
+        );
 
         var packs = PackCatalog
             .GetRecentReleases(

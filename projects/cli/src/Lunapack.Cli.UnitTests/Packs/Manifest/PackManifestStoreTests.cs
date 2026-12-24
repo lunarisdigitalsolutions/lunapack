@@ -5,6 +5,69 @@ namespace Lunapack.Cli.UnitTests.Packs.Manifest;
 public sealed class PackManifestStoreTests
 {
     [Test]
+    public async Task Load_WhenReplacesDeclared_ReadsEarlierIds()
+    {
+        using var workspace = new TestWorkspace();
+        File.WriteAllText(
+            Path.Combine(workspace.Path, PackManifestStore.FileName),
+            "id: example\nversion: 1.0.0\nauthor: Example\nlicense: MIT\nreplaces:\n  - earlier\n  - original\n"
+        );
+
+        var result = await new PackManifestStore(workspace.FileSystem).LoadAsync(workspace.Path);
+
+        await Assert.That(result.IsSuccess).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert
+            .That(string.Join(',', result.RequireValue().Replaces ?? []))
+            .IsEqualTo("earlier,original");
+    }
+
+    [Test]
+    [Arguments("earlier", "earlier", "Replaced pack IDs must be non-empty and unique.")]
+    [Arguments("", "earlier", "Replaced pack IDs must be non-empty and unique.")]
+    [Arguments("example", "earlier", "Pack 'example' cannot replace itself.")]
+    [Arguments(
+        "not_valid",
+        "earlier",
+        "Replaced pack ID 'not_valid' must use hyphen-separated alphanumeric segments."
+    )]
+    public async Task Validate_WhenReplacesIsInvalid_ReportsIssue(
+        string first,
+        string second,
+        string expectedIssue
+    )
+    {
+        var manifest = new PackManifest
+        {
+            Id = "example",
+            Version = "1.0.0",
+            Author = "Example",
+            License = "MIT",
+            Replaces = [first, second],
+        };
+
+        var issues = ManifestModelValidator.Validate(manifest);
+
+        await Assert.That(issues).Contains(expectedIssue);
+    }
+
+    [Test]
+    public async Task Validate_WhenReplacesExceedsLimit_ReportsIssue()
+    {
+        var manifest = new PackManifest
+        {
+            Id = "example",
+            Version = "1.0.0",
+            Author = "Example",
+            License = "MIT",
+            Replaces = [.. Enumerable.Range(0, 17).Select(index => $"earlier-{index}")],
+        };
+
+        var issues = ManifestModelValidator.Validate(manifest);
+
+        await Assert.That(issues).Contains("Pack cannot replace more than 16 pack IDs.");
+    }
+
+    [Test]
     [Arguments("\u001B")]
     [Arguments("\n")]
     [Arguments("\u202E")]
