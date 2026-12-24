@@ -1,0 +1,49 @@
+{
+  "sharedFiles": [
+    ".husky/pre-commit",
+    "package.json",
+    ".gitignore",
+    ".editorconfig",
+    "Directory.Build.props",
+    "Directory.Packages.props",
+    "AGENTS.md",
+    "README.md"
+  ],
+  "parameters": {},
+  "knownFailures": {
+    "dotnet-project": {
+      "existing": {
+        "reason": "dotnet-build-config copies Directory.Build.props, so the install stops when the file already exists",
+        "match": "Directory.Build.props"
+      }
+    },
+    "dotnet-repository": {
+      "existing": {
+        "reason": "dotnet-build-config copies Directory.Build.props, so the install stops when the file already exists",
+        "match": "Directory.Build.props"
+      }
+    },
+    "github-open-source-baseline": {
+      "empty": {
+        "reason": "github-community-health renders CODE_OF_CONDUCT.md with {{ contact }}, but declares the parameter projectEmail",
+        "match": "contact"
+      },
+      "existing": {
+        "reason": "github-community-health renders CODE_OF_CONDUCT.md with {{ contact }}, but declares the parameter projectEmail",
+        "match": "contact"
+      }
+    },
+    "husky-lint-staged": {
+      "existing": {
+        "reason": "husky-lint-staged copies .husky/pre-commit, so the install stops when a hook already exists",
+        "match": ".husky/pre-commit"
+      }
+    },
+    "husky-lint-staged-dotnet-quality": {
+      "existing": {
+        "reason": "husky-lint-staged copies .husky/pre-commit, so the install stops when a hook already exists",
+        "match": ".husky/pre-commit"
+      }
+    }
+  }
+}

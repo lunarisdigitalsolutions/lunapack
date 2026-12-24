@@ -47,9 +47,11 @@ It SHALL distinguish read-only inspection from project-changing commands.
 
 ### Requirement: Distribute one canonical skill
 
-The skill SHALL use stable identity `luna-cli` for both skill metadata and
-LunaPack pack ID. Direct Skills CLI and LunaPack project installation SHALL use
-the same canonical skill content and target `.agents/skills/luna-cli`. LunaPack
+The skill SHALL use stable identity `luna-cli` for skill metadata. The LunaPack
+pack that installs it SHALL use pack ID `lunapack-luna-cli` and SHALL declare
+its earlier pack ID `luna-cli` in `replaces`. Direct Skills CLI and LunaPack
+project installation SHALL use the same canonical skill content and target
+`.agents/skills/luna-cli`. LunaPack
 SHALL be documented for harnesses that discover `.agents/skills`; the direct
 Skills CLI route SHALL create selected agent-specific destinations from that
 same canonical source when a harness does not read the universal directory.
@@ -73,8 +75,8 @@ same canonical source when a harness does not read the universal directory.
 Installation guidance SHALL assign each project skill copy to one installer.
 Before switching routes, users SHALL remove the copy through its current
 installer. Direct-install preflight SHALL refuse a target file, symlink,
-descendant, Skills CLI `luna-cli` record, or LunaPack `luna-cli` record
-before invoking the installer. The LunaPack release SHALL fail on an occupied
+descendant, Skills CLI `luna-cli` record, or LunaPack `lunapack-luna-cli` or
+`luna-cli` record before invoking the installer. The LunaPack release SHALL fail on an occupied
 unmanaged target during initial installation.
 
 #### Scenario: Switch installation routes
@@ -94,13 +96,14 @@ unmanaged target during initial installation.
 ### Requirement: Update only the LunaPack-owned skill
 
 A LunaPack update SHALL replace only the same target recorded as owned by
-`luna-cli`, allowing reviewed guidance changes without changing ownership.
+`lunapack-luna-cli`, allowing reviewed guidance changes without changing ownership.
 
 #### Scenario: Update the LunaPack-owned skill
 
-- **WHEN** a newer `luna-cli` release changes the canonical skill content
+- **WHEN** a newer `lunapack-luna-cli` release changes the canonical skill
+  content
 - **THEN** a reviewed LunaPack update replaces the target recorded as owned by
-  `luna-cli` rather than failing on the existing file
+  `lunapack-luna-cli` rather than failing on the existing file
 
 ### Requirement: Pin installer and repository bytes
 

@@ -1,0 +1,18 @@
+name: Check pack catalog
+description: Test the catalog scripts and fail when CATALOG.md does not match the pack manifests.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+
+    - name: Test catalog scripts
+      shell: bash
+      run: node --test scripts/packs/tests/catalog.test.mjs
+
+    - name: Check that CATALOG.md is up to date
+      shell: bash
+      run: node scripts/packs/generate-catalog.mjs --check

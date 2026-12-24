@@ -53,15 +53,7 @@ public sealed class OciPublishingWorkflowPackTests
             {
                 CopyDirectory(
                     GetPackDirectory(repositoryRoot, sourcePackId),
-                    Path.Combine(
-                        workspace.Path,
-                        "source",
-                        "platforms",
-                        "github",
-                        "actions",
-                        sourcePackId,
-                        "1.0.0"
-                    )
+                    Path.Combine(workspace.Path, "source", sourcePackId, "1.0.0")
                 );
             }
 
@@ -200,16 +192,7 @@ public sealed class OciPublishingWorkflowPackTests
     }
 
     private static string GetPackDirectory(string repositoryRoot, string packId) =>
-        Path.Combine(
-            repositoryRoot,
-            "projects",
-            "packs",
-            "platforms",
-            "github",
-            "actions",
-            packId,
-            "1.0.0"
-        );
+        Path.Combine(repositoryRoot, "projects", "packs", packId, "1.0.0");
 
     private static void CopyDirectory(string sourceDirectory, string destinationDirectory)
     {

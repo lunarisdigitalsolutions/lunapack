@@ -560,7 +560,7 @@ function Publish-OciSanityPack {
     New-Item -ItemType Directory -Force -Path $publishRoot | Out-Null
     $digests = @{}
     foreach ($version in @('1.0.0', '1.1.0', '2.0.0')) {
-        $sourcePack = Join-Path $repositoryRoot "projects/packs/lunapack/testing/$version"
+        $sourcePack = Join-Path $repositoryRoot "projects/packs/lunapack-testing/$version"
         $destinationPack = Join-Path $publishRoot $version
         Copy-Item -LiteralPath $sourcePack -Destination $destinationPack -Recurse
         $result = Invoke-Luna `

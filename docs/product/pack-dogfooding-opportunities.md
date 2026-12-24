@@ -21,18 +21,18 @@ Existing packs demonstrate most important Luna capabilities:
 
 - `dotnet-project` and `github-commitlint-workflow` use exact-version
   composition.
-- `license-mit` uses a defaulted parameter and Scriban template.
+- `repository-license-mit` uses a defaulted parameter and Scriban template.
 - Gitignore packs use section merges, while SDK and tool manifests use JSON
   merges.
-- `commitlint` and `csharpier` use script hooks.
+- `repository-commitlint` and `dotnet-csharpier` use script hooks.
 - `github-pull-request-gate-workflow` uses a non-executable instruction hook.
 
 ## Implementation status
 
-Implemented atomic packs include `markdownlint-config`,
-`prettier-config`, `github-community-health`, `github-issue-forms`,
+Implemented atomic packs include `docs-markdownlint-config`,
+`repository-prettier-config`, `github-community-health`, `github-issue-forms`,
 `repository-contribution-guide`, both GitHub Copilot instruction packs,
-`github-copilot-setup-workflow`, split EditorConfig packs, `vscode-dotnet-workspace`,
+`github-copilot-setup-workflow`, split EditorConfig packs, `dotnet-vscode-workspace`,
 `husky`, and target-specific lint-staged contributors.
 
 Implemented composites include `dotnet-repository`, `dotnet-coding-guidance`,
@@ -65,13 +65,13 @@ The following packs already have useful, portable boundaries:
 
 | Pack                                | Assessment                                                                                                                     |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `gitignore-baseline`                | Good language-neutral section merge.                                                                                           |
+| `repository-gitignore`              | Good language-neutral section merge.                                                                                           |
 | `dotnet-gitignore`                  | Good .NET-specific companion to general ignores.                                                                               |
-| `csharpier`                         | Good JSON merge and tool-restore hook example.                                                                                 |
-| `license-mit`                       | Good parameterized template with explicit overwrite behavior.                                                                  |
-| `madr-template`                     | Portable template, but its default target should align with any future ADR guidance pack.                                      |
-| `clean-code-guidelines`             | Portable language-neutral guidance.                                                                                            |
-| `csharp-guidelines`                 | Portable C# guidance; a future composite can pair it with clean-code guidance.                                                 |
+| `dotnet-csharpier`                  | Good JSON merge and tool-restore hook example.                                                                                 |
+| `repository-license-mit`            | Good parameterized template with explicit overwrite behavior.                                                                  |
+| `docs-madr-template`                | Portable template, but its default target should align with any future ADR guidance pack.                                      |
+| `docs-clean-code-guidelines`        | Portable language-neutral guidance.                                                                                            |
+| `dotnet-csharp-guidelines`          | Portable C# guidance; a future composite can pair it with clean-code guidance.                                                 |
 | `github-pull-request-gate-workflow` | Reusable when consumers need to aggregate external checks. Its required-check setup is correctly an instruction, not a script. |
 
 Keep `dotnet-sdk-10` explicit rather than replacing it with a parameterized
@@ -89,7 +89,7 @@ Some current packs are useful but more opinionated than their names suggest:
 | `dotnet-build-config`               | Separate baseline build policy from analyzer and TUnit package references if consumers need independent choices. It currently fixes `net10.0`, latest C#, CSharpier, Meziantou.Analyzer, TUnit, and filesystem test helpers as one policy. |
 | `dotnet-central-package-management` | Keep aligned with the package references selected by build-policy packs; alone it declares versions that a consumer may never use.                                                                                                         |
 | `dotnet-project`                    | Keep its current narrow meaning, or introduce a new broader composite instead of silently adding unrelated repository tooling.                                                                                                             |
-| `commitlint`                        | Remove LunaPack wording while keeping optional allowed scopes configurable.                                                                                                                                                                |
+| `repository-commitlint`             | Remove LunaPack wording while keeping optional allowed scopes configurable.                                                                                                                                                                |
 | `github-commitlint-workflow`        | Describe it as PR-title validation. Current workflow does not validate linked Azure Boards work items despite its pack description. Parameterize the target branch and Node version only where consumers genuinely vary them.              |
 
 ## Atomic pack candidates
@@ -100,8 +100,8 @@ These assets are both present in this repository and broadly reusable.
 
 | Proposed pack                               | Repository evidence                                                                                                | Recommended Luna features                                                                                                                                 | Boundary                                                                                                                                                 |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `markdownlint-config`                       | `.markdownlint.json` disables only line-length enforcement.                                                        | Copy the static configuration; optionally add an instruction explaining supported CLI/editor integration.                                                 | Configuration only. Do not force Node tooling on consumers that use another Markdownlint host.                                                           |
-| `prettier-config`                           | `prettier.config.cjs` extends `prettier-config-standard` and specializes YAML.                                     | Copy the configuration. Use a script hook only in an explicitly tool-installing variant; otherwise instruct consumers to install exact peer dependencies. | Node-based formatting policy, independent of Luna's package scripts.                                                                                     |
+| `docs-markdownlint-config`                  | `.markdownlint.json` disables only line-length enforcement.                                                        | Copy the static configuration; optionally add an instruction explaining supported CLI/editor integration.                                                 | Configuration only. Do not force Node tooling on consumers that use another Markdownlint host.                                                           |
+| `repository-prettier-config`                | `prettier.config.cjs` extends `prettier-config-standard` and specializes YAML.                                     | Copy the configuration. Use a script hook only in an explicitly tool-installing variant; otherwise instruct consumers to install exact peer dependencies. | Node-based formatting policy, independent of Luna's package scripts.                                                                                     |
 | `github-community-health`                   | `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, and issue forms provide a coherent public-maintenance baseline. | Use a directory selector, Scriban parameters, conditions, and path-aware links.                                                                           | Parameterize project name, conduct/security contact, repository URL, support channel, and supported-version statement. Remove Luna trust-model text.     |
 | `github-copilot-documentation-instructions` | Markdown, changelog, documentation, and ADR scoped instructions already encode reusable authoring policy.          | Manage `.github/instructions` files; use Scriban and `files.path` so links follow remapped companion guidance.                                            | Exclude Luna audience paths unless bundled with the matching documentation structure.                                                                    |
 | `github-action-dotnet-build`                | `.github/actions/build-dotnet/action.yml` is already a parameterized composite action.                             | Copy the action directory and provide an instruction for the calling workflow.                                                                            | Deferred: it requires locked restore, `global.json`, and Microsoft Testing Platform coverage/report options. It is not a universal `dotnet test` action. |
@@ -113,8 +113,8 @@ values.
 
 | Proposed pack                        | Repository evidence                                                                                             | Required generalization                                                                                                                                                                                     |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `editorconfig-baseline`              | The root `.editorconfig` contains reusable defaults for Markdown, YAML, shell, batch, Makefile, and TypeScript. | Move C# rules to a separate contributor. Compose contributors using deterministic section or whole-file ownership after testing update behavior.                                                            |
-| `vscode-dotnet-workspace`            | `.vscode/settings.json` and `extensions.json` configure formatters and .NET tooling.                            | Parameterize the solution path; remove irrelevant formatter recommendations; use JSON merge so consumer settings survive.                                                                                   |
+| `repository-editorconfig`            | The root `.editorconfig` contains reusable defaults for Markdown, YAML, shell, batch, Makefile, and TypeScript. | Move C# rules to a separate contributor. Compose contributors using deterministic section or whole-file ownership after testing update behavior.                                                            |
+| `dotnet-vscode-workspace`            | `.vscode/settings.json` and `extensions.json` configure formatters and .NET tooling.                            | Parameterize the solution path; remove irrelevant formatter recommendations; use JSON merge so consumer settings survive.                                                                                   |
 | `node-staged-quality`                | `package.json` and `.husky/pre-commit` combine Husky, lint-staged, Markdownlint, Prettier, and C# commands.     | Split generic staged-file behavior from Luna paths. Prefer managed `package.json` JSON contributions plus setup instructions; an `npm install` script changes lock files outside Luna ownership.            |
 | `github-issue-forms`                 | Bug and feature forms enforce reproducibility, compatibility, and data-safety prompts.                          | Parameterize product name, version command, installation methods, labels, support URL, and security URL. Keep it separate when consumers do not want the full community-health set.                         |
 | `github-copilot-dotnet-instructions` | C# and .NET project instruction files point agents to coding and testing guidance.                              | Bundle or depend on matching guidance packs, then generate links with `files.path`. Remove Luna CLI ownership and path assumptions.                                                                         |
@@ -133,13 +133,13 @@ represents a tested adoption profile.
 
 ### Recommended composites
 
-| Proposed composite                 | Children in dependency order                                                                                    | Purpose                                                                                                                                                                       |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dotnet-repository`                | `gitignore-baseline`, `dotnet-gitignore`, `dotnet-sdk-10`, `dotnet-editorconfig`, `csharpier`, `dotnet-project` | Reproduce the repository's core .NET baseline without changing the narrower `dotnet-project` contract.                                                                        |
-| `dotnet-coding-guidance`           | `clean-code-guidelines`, `csharp-guidelines`, future `github-copilot-dotnet-instructions`                       | Install human guidance and matching agent instructions together. Default targets must be aligned before composition because a composite cannot supply a consumer destination. |
-| `github-pull-request-quality`      | refined `github-commitlint-workflow`, `github-pull-request-gate-workflow`                                       | Install title validation and external-check gating as one GitHub profile. Keep each workflow independently installable.                                                       |
-| `repository-documentation-quality` | `markdownlint-config`, `prettier-config`, future `github-copilot-documentation-instructions`, `madr-template`   | Align formatting, linting, ADR authoring, and agent guidance. Keep Node dependency installation opt-in.                                                                       |
-| `github-open-source-baseline`      | `github-community-health`, refined `github-issue-forms`, optional contribution-guide pack                       | Provide public repository governance without application build policy. Avoid duplicate ownership if issue forms remain inside the community-health pack.                      |
+| Proposed composite                 | Children in dependency order                                                                                                       | Purpose                                                                                                                                                                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dotnet-repository`                | `repository-gitignore`, `dotnet-gitignore`, `dotnet-sdk-10`, `dotnet-editorconfig`, `dotnet-csharpier`, `dotnet-project`           | Reproduce the repository's core .NET baseline without changing the narrower `dotnet-project` contract.                                                                        |
+| `dotnet-coding-guidance`           | `docs-clean-code-guidelines`, `dotnet-csharp-guidelines`, future `github-copilot-dotnet-instructions`                              | Install human guidance and matching agent instructions together. Default targets must be aligned before composition because a composite cannot supply a consumer destination. |
+| `github-pull-request-quality`      | refined `github-commitlint-workflow`, `github-pull-request-gate-workflow`                                                          | Install title validation and external-check gating as one GitHub profile. Keep each workflow independently installable.                                                       |
+| `repository-documentation-quality` | `docs-markdownlint-config`, `repository-prettier-config`, future `github-copilot-documentation-instructions`, `docs-madr-template` | Align formatting, linting, ADR authoring, and agent guidance. Keep Node dependency installation opt-in.                                                                       |
+| `github-open-source-baseline`      | `github-community-health`, refined `github-issue-forms`, optional contribution-guide pack                                          | Provide public repository governance without application build policy. Avoid duplicate ownership if issue forms remain inside the community-health pack.                      |
 
 Do not use one Boolean parameter to make every child optional. Conditions select
 managed files; they do not conditionally remove dependency edges. Publish

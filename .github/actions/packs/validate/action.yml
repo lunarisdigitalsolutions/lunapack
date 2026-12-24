@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI and validate every pack in the repository.
+description: Build the Luna CLI, validate every pack in the repository, and test the composite installs.
 
 runs:
   using: composite
@@ -113,3 +113,14 @@ runs:
         fi
 
         printf 'Validated %d packs.\n' "$pack_count"
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+
+    - name: Test composite installs
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/composites.test.mjs

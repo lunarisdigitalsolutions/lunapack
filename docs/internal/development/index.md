@@ -9,6 +9,7 @@ Use it when changing implementation, build configuration, schemas, or the
 - [External documentation standard](external-documentation-standard.md)
 - [Adding packages](package-management.md)
 - [Canonical project paths](path-handling.md)
+- [Maintained pack checks](pack-checks.md)
 - [Script safety](lifecycle-script-safety.md)
 - [Development threat model](threat-model.md)
 - [CLI performance benchmarks](performance-benchmarks.md)

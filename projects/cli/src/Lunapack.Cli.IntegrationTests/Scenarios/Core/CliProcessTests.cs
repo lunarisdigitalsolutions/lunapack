@@ -1641,7 +1641,7 @@ public sealed class CliProcessTests
         await InitializeAndAddSampleSourceAsync(workspace.Path);
         var adrDirectory = Directory.CreateDirectory(Path.Combine(workspace.Path, "docs", "adr"));
 
-        var install = await CliProcess.InvokeAsync(workspace.Path, "install", "madr-template");
+        var install = await CliProcess.InvokeAsync(workspace.Path, "install", "docs-madr-template");
 
         await Assert.That(install.ExitCode).IsEqualTo(0);
         await Assert.That(File.Exists(Path.Combine(adrDirectory.FullName, "template.md"))).IsTrue();
@@ -1763,6 +1763,13 @@ public sealed class CliProcessTests
                 .Contains(packId[..Math.Min(packId.Length, 20)]);
             await Assert.That(discover.StandardOutput).Contains(version);
         }
+
+        foreach (var packId in GetDependencyOnlyPackIds())
+        {
+            await Assert
+                .That(discover.StandardOutput)
+                .DoesNotContain(packId[..Math.Min(packId.Length, 20)]);
+        }
     }
 
     [Test]
@@ -1780,7 +1787,7 @@ public sealed class CliProcessTests
         var conflict = await CliProcess.InvokeAsync(
             workspace.Path,
             "install",
-            "luna-cli",
+            "lunapack-luna-cli",
             "--scripts",
             "skip",
             "--skip-instructions"
@@ -1793,7 +1800,7 @@ public sealed class CliProcessTests
         var install = await CliProcess.InvokeAsync(
             workspace.Path,
             "install",
-            "luna-cli",
+            "lunapack-luna-cli",
             "--scripts",
             "skip",
             "--skip-instructions"
@@ -1808,7 +1815,7 @@ public sealed class CliProcessTests
         var update = await CliProcess.InvokeAsync(
             workspace.Path,
             "update",
-            "luna-cli",
+            "lunapack-luna-cli",
             "--scripts",
             "skip",
             "--skip-instructions"
@@ -1836,7 +1843,7 @@ public sealed class CliProcessTests
         var generalInstall = await CliProcess.InvokeAsync(
             workspace.Path,
             "install",
-            "gitignore-baseline"
+            "repository-gitignore"
         );
         var gitIgnore = File.ReadAllText(Path.Combine(workspace.Path, ".gitignore"));
         var lockFile = File.ReadAllText(Path.Combine(workspace.Path, "lunapack-lock.yml"));
@@ -1848,7 +1855,7 @@ public sealed class CliProcessTests
         await Assert.That(gitIgnore).Contains("# BEGIN Lunapack general ignores");
         await Assert.That(gitIgnore).Contains("# END Lunapack general ignores");
         await Assert.That(lockFile).Contains("id: dotnet-gitignore");
-        await Assert.That(lockFile).Contains("id: gitignore-baseline");
+        await Assert.That(lockFile).Contains("id: repository-gitignore");
     }
 
     [Test]
@@ -2448,13 +2455,7 @@ public sealed class CliProcessTests
 
     private static void CreateUpdatedLunaCliRelease(string projectDirectory, string sourcePath)
     {
-        var versionRoot = Path.Combine(
-            projectDirectory,
-            sourcePath,
-            "lunapack",
-            "guidance",
-            "luna-cli"
-        );
+        var versionRoot = Path.Combine(projectDirectory, sourcePath, "lunapack-luna-cli");
         var releaseOne = Path.Combine(versionRoot, "1.0.0");
         var releaseTwo = Path.Combine(versionRoot, "1.1.0");
         foreach (
@@ -2477,6 +2478,9 @@ public sealed class CliProcessTests
             manifestPath,
             File.ReadAllText(manifestPath)
                 .Replace("version: 1.0.0", "version: 1.1.0", StringComparison.Ordinal)
+                // A later release does not repeat the rename recorded by 1.0.0.
+                .Replace("replaces:\r\n  - luna-cli\r\n", string.Empty, StringComparison.Ordinal)
+                .Replace("replaces:\n  - luna-cli\n", string.Empty, StringComparison.Ordinal)
         );
         File.AppendAllText(
             Path.Combine(releaseTwo, "targets", ".agents", "skills", "luna-cli", "SKILL.md"),
@@ -2932,21 +2936,20 @@ public sealed class CliProcessTests
 
     private static IReadOnlyList<(string Id, string Version)> GetBundledPacks() =>
         [
-            ("clean-code-guidelines", "1.0.0"),
-            ("commitlint", "1.0.0"),
-            ("csharp-guidelines", "1.0.0"),
+            ("docs-clean-code-guidelines", "1.0.0"),
+            ("repository-commitlint", "1.0.0"),
+            ("dotnet-csharp-guidelines", "1.0.0"),
             ("dotnet-build-config", "1.0.0"),
             ("dotnet-central-package-management", "1.0.0"),
             ("dotnet-coding-guidance", "1.0.0"),
-            ("dotnet-csharp-editorconfig", "1.0.0"),
-            ("csharpier", "1.0.0"),
+            ("dotnet-csharpier", "1.0.0"),
             ("dotnet-editorconfig", "1.0.0"),
             ("dotnet-gitignore", "1.0.0"),
             ("dotnet-project", "1.0.0"),
             ("dotnet-repository", "1.0.0"),
             ("dotnet-sdk-10", "1.0.0"),
-            ("vscode-dotnet-workspace", "1.0.0"),
-            ("editorconfig-baseline", "1.0.0"),
+            ("dotnet-vscode-workspace", "1.0.0"),
+            ("repository-editorconfig", "1.0.0"),
             ("github-commitlint-workflow", "1.0.0"),
             ("github-pull-request-gate-workflow", "1.0.0"),
             ("github-community-health", "1.0.0"),
@@ -2956,39 +2959,45 @@ public sealed class CliProcessTests
             ("github-issue-forms", "1.0.0"),
             ("github-open-source-baseline", "1.0.0"),
             ("github-pull-request-quality", "1.0.0"),
-            ("gitignore-baseline", "1.0.0"),
+            ("repository-gitignore", "1.0.0"),
             ("husky", "1.0.0"),
             ("husky-lint-staged", "1.0.0"),
             ("husky-lint-staged-dotnet-quality", "1.0.0"),
-            ("license-mit", "1.0.0"),
+            ("repository-license-mit", "1.0.0"),
             ("lint-staged", "1.0.0"),
-            ("lint-staged-csharp", "1.0.0"),
-            ("lint-staged-css", "1.0.0"),
             ("lint-staged-dotnet-quality", "1.0.0"),
-            ("lint-staged-html", "1.0.0"),
-            ("lint-staged-json", "1.0.0"),
-            ("lint-staged-markdown", "1.0.0"),
-            ("lint-staged-markdownlint", "1.0.0"),
             ("lint-staged-quality", "1.0.0"),
-            ("lint-staged-scss", "1.0.0"),
-            ("lint-staged-yaml", "1.0.0"),
-            ("luna-cli", "1.0.0"),
-            ("madr-template", "1.0.0"),
-            ("markdownlint-config", "1.0.0"),
+            ("lunapack-luna-cli", "1.0.0"),
+            ("docs-madr-template", "1.0.0"),
+            ("docs-markdownlint-config", "1.0.0"),
             ("lunapack-pack-authoring", "1.0.0"),
-            ("prettier-config", "1.0.0"),
+            ("repository-prettier-config", "1.0.0"),
             ("repository-contribution-guide", "1.0.0"),
             ("repository-documentation-quality", "1.0.0"),
         ];
 
+    private static IReadOnlyList<string> GetDependencyOnlyPackIds() =>
+        [
+            "dotnet-csharp-editorconfig",
+            "github-publish-changed-packs",
+            "lint-staged-csharp",
+            "lint-staged-css",
+            "lint-staged-html",
+            "lint-staged-json",
+            "lint-staged-markdown",
+            "lint-staged-markdownlint",
+            "lint-staged-scss",
+            "lint-staged-yaml",
+        ];
+
     private static IReadOnlyList<string> GetConfiguredRootPackIds() =>
         [
-            "clean-code-guidelines",
-            "csharp-guidelines",
-            "csharpier",
+            "docs-clean-code-guidelines",
+            "dotnet-csharp-guidelines",
+            "dotnet-csharpier",
             "dotnet-editorconfig",
             "dotnet-gitignore",
-            "gitignore-baseline",
+            "repository-gitignore",
             "dotnet-project",
             "dotnet-sdk-10",
             "dotnet-repository",
@@ -2997,7 +3006,7 @@ public sealed class CliProcessTests
             "github-copilot-setup-workflow",
             "github-pull-request-quality",
             "husky-lint-staged-dotnet-quality",
-            "license-mit",
-            "madr-template",
+            "repository-license-mit",
+            "docs-madr-template",
         ];
 }

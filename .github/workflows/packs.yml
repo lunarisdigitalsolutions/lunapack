@@ -6,6 +6,11 @@ on:
       - main
     paths:
       - 'projects/packs/**'
+      - '.github/actions/packs/validate/**'
+      - '.github/actions/packs/catalog/**'
+      - '.github/workflows/packs.yml'
+      - 'scripts/packs/**'
+      - 'CATALOG.md'
 
 permissions:
   contents: read
@@ -25,3 +30,14 @@ jobs:
 
       - name: Validate packs
         uses: ./.github/actions/packs/validate
+
+  catalog:
+    name: Check pack catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Check pack catalog
+        uses: ./.github/actions/packs/catalog
