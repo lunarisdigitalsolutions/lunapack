@@ -480,8 +480,12 @@ test('PR and release exercise the same native lifecycle on every target', () => 
   }
   assert.match(prWorkflow, /needs.verify.outputs.full-matrix == 'true'/)
   assert.match(prWorkflow, /dry-run: 'true'/)
-  const sanityStep = buildJob.slice(sanityStepIndex)
+  // The report-only benchmark step follows and is conditional; sanity must not be.
+  const benchmarkStepIndex = buildJob.indexOf('- name: Run CLI benchmarks')
+  assert.ok(benchmarkStepIndex > sanityStepIndex)
+  const sanityStep = buildJob.slice(sanityStepIndex, benchmarkStepIndex)
   assert.doesNotMatch(sanityStep, /\bif:/)
+  assert.doesNotMatch(sanityStep, /continue-on-error/)
   assert.match(sanityStep, /uses: \.\/\.github\/actions\/cli\/sanity/)
   assert.match(sanityStep, /source-ref: \$\{\{ github\.sha \}\}/)
   assert.match(sanityAction, /HOME: \$\{\{ runner\.temp \}\}\/luna-sanity-home/)

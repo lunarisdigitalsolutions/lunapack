@@ -671,6 +671,82 @@ test('committed counter baseline is constant across the tiers it covers', () => 
   }
 })
 
+test('CLI verification runs benchmarks after sanity without gating the job', () => {
+  const workflow = readFileSync('.github/workflows/cli-verify.yml', 'utf8')
+  const buildJob = workflow.slice(workflow.indexOf('  build:'))
+  const sanityStep = buildJob.indexOf('- name: Run CLI sanity check')
+  const benchmarkStep = buildJob.indexOf('- name: Run CLI benchmarks')
+  const step = buildJob.slice(benchmarkStep)
+
+  assert.ok(sanityStep > 0 && benchmarkStep > sanityStep)
+  assert.match(step, /^- name: Run CLI benchmarks\n {8}if: >-\n/)
+  assert.match(
+    step,
+    /\(github\.event_name == 'pull_request' && matrix\.runtimeIdentifier == 'linux-x64'\) \|\|\n\s+\(github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\)/
+  )
+  assert.match(step, /\n {8}continue-on-error: true\n/)
+  assert.match(step, /\n {8}timeout-minutes: 15\n/)
+  assert.match(step, /\n {8}uses: \.\/\.github\/actions\/cli\/benchmark\n/)
+  assert.match(
+    step,
+    /save-baseline: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' \}\}/
+  )
+  // The step timeout and the time budget must leave the job timeout untouched.
+  assert.match(buildJob, /\n {4}timeout-minutes: 45\n/)
+})
+
+test('benchmark action publishes results and stays report-only', () => {
+  const action = readFileSync(
+    '.github/actions/cli/benchmark/action.yml',
+    'utf8'
+  )
+  const steps = action.slice(action.indexOf('  steps:'))
+
+  for (const uses of steps.matchAll(/uses: (\S+)/g)) {
+    assert.match(uses[1], /^actions\/[a-z-]+(\/[a-z]+)?@[0-9a-f]{40}$/)
+  }
+  assert.match(
+    steps,
+    /uses: actions\/cache\/restore@[0-9a-f]{40} # v[0-9.]+\n\s+with:\n\s+path: \$\{\{ runner\.temp \}\}\/luna-benchmark-baseline\n\s+key: cli-benchmark-\$\{\{ inputs\.runtime-identifier \}\}-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}\n\s+restore-keys: \|\n\s+cli-benchmark-\$\{\{ inputs\.runtime-identifier \}\}-\n/
+  )
+  assert.match(
+    steps,
+    /- name: Report benchmark results\n\s+id: report\n\s+if: \$\{\{ always\(\) \}\}/
+  )
+  assert.match(steps, /'--summary', \$env:GITHUB_STEP_SUMMARY/)
+  assert.match(steps, /'--baseline-counters', \$env:BASELINE_COUNTERS/)
+  assert.match(
+    steps,
+    /- name: Upload benchmark results\n\s+if: \$\{\{ always\(\) \}\}\n\s+uses: actions\/upload-artifact@[0-9a-f]{40} # v[0-9.]+\n\s+with:\n\s+name: cli-benchmark-\$\{\{ inputs\.runtime-identifier \}\}\n/
+  )
+  // Only a complete run on the default branch becomes the next timing baseline.
+  assert.match(
+    steps,
+    /if: \$\{\{ inputs\.save-baseline == 'true' && steps\.measure\.outcome == 'success' && steps\.report\.outputs\.has-result == 'true' \}\}/
+  )
+  assert.match(
+    steps,
+    /- name: Save the timing baseline\n\s+if: \$\{\{ steps\.baseline\.outcome == 'success' \}\}\n\s+uses: actions\/cache\/save@/
+  )
+  assert.match(
+    steps,
+    /- name: Ensure benchmark fixture cleanup\n\s+if: \$\{\{ always\(\) \}\}/
+  )
+  assert.match(action, /time-budget-seconds:[\s\S]*?default: '480'/)
+})
+
+test('benchmark tooling changes trigger pull request verification', () => {
+  const workflow = readFileSync('.github/workflows/cli-pr.yml', 'utf8')
+  const paths = workflow.slice(
+    workflow.indexOf('    paths:'),
+    workflow.indexOf('permissions:')
+  )
+
+  assert.match(paths, /\n {6}- 'scripts\/Measure-CliPerformance\.ps1'\n/)
+  assert.match(paths, /\n {6}- 'projects\/cli\/\*\*'\n/)
+  assert.match(paths, /\n {6}- '\.github\/actions\/cli\/\*\*'\n/)
+})
+
 test('harness never asserts a measured value', () => {
   const script = readFileSync(harness, 'utf8')
   const measurement = script.slice(script.indexOf('#region Measurement'))

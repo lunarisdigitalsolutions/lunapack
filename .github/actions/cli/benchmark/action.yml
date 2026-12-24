@@ -1,0 +1,157 @@
+name: Run Luna CLI benchmarks
+description: >-
+  Measure a native Luna executable against generated local fixtures and publish
+  the results. Everything is report-only: call this action with
+  continue-on-error so that neither a measured value nor a tooling failure can
+  fail the job.
+
+inputs:
+  published-directory:
+    description: Directory containing the native Luna executable.
+    required: true
+  runtime-identifier:
+    description: Runtime identifier of the executable. Names the artifact and the baseline.
+    required: true
+  tiers:
+    description: Comma-separated numbers of targets to generate fixtures for.
+    required: false
+    default: '10,100,1000'
+  samples:
+    description: Warm samples per operation.
+    required: false
+    default: '5'
+  time-budget-seconds:
+    description: Operations that have not started after this many seconds are skipped.
+    required: false
+    default: '480'
+  save-baseline:
+    description: Store this result as the timing baseline for later runs. Use only on the default branch.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # Caches written on the default branch are readable from pull requests, so
+    # the newest main result is available without extra token permissions.
+    - name: Restore the latest main benchmark result
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/luna-benchmark-baseline
+        key: cli-benchmark-${{ inputs.runtime-identifier }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          cli-benchmark-${{ inputs.runtime-identifier }}-
+
+    - name: Measure CLI performance
+      id: measure
+      shell: pwsh
+      env:
+        BENCHMARK_SCRIPT: ${{ github.workspace }}/scripts/Measure-CliPerformance.ps1
+        PUBLISHED_DIRECTORY: ${{ inputs.published-directory }}
+        RESULT_PATH: ${{ runner.temp }}/luna-benchmark-results/cli-benchmark-${{ inputs.runtime-identifier }}.json
+        SAMPLES: ${{ inputs.samples }}
+        TIERS: ${{ inputs.tiers }}
+        TIME_BUDGET_SECONDS: ${{ inputs.time-budget-seconds }}
+        WORKSPACE: ${{ runner.temp }}/luna-benchmark
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $lunaExecutable = Join-Path $env:PUBLISHED_DIRECTORY 'luna.exe'
+        if (-not (Test-Path -LiteralPath $lunaExecutable -PathType Leaf)) {
+          $lunaExecutable = Join-Path $env:PUBLISHED_DIRECTORY 'luna'
+        }
+        if (-not (Test-Path -LiteralPath $lunaExecutable -PathType Leaf)) {
+          throw "Published Luna executable not found in $env:PUBLISHED_DIRECTORY."
+        }
+        if (Test-Path -LiteralPath $env:WORKSPACE) {
+          Remove-Item -LiteralPath $env:WORKSPACE -Recurse -Force
+        }
+
+        & $env:BENCHMARK_SCRIPT `
+          -LunaPath $lunaExecutable `
+          -Workspace $env:WORKSPACE `
+          -Tiers ([int[]]($env:TIERS -split ',')) `
+          -Samples ([int]$env:SAMPLES) `
+          -TimeBudgetSeconds ([int]$env:TIME_BUDGET_SECONDS) `
+          -ResultPath $env:RESULT_PATH
+
+    - name: Report benchmark results
+      id: report
+      if: ${{ always() }}
+      shell: pwsh
+      env:
+        BASELINE_COUNTERS: ${{ github.workspace }}/projects/cli/benchmarks/baseline-counters.json
+        COMPARATOR: ${{ github.workspace }}/projects/cli/benchmarks/compare-results.mjs
+        PREVIOUS_PATH: ${{ runner.temp }}/luna-benchmark-baseline/cli-benchmark-${{ inputs.runtime-identifier }}.json
+        REPORT_PATH: ${{ runner.temp }}/luna-benchmark-results/cli-benchmark-${{ inputs.runtime-identifier }}-comparison.json
+        RESULT_PATH: ${{ runner.temp }}/luna-benchmark-results/cli-benchmark-${{ inputs.runtime-identifier }}.json
+        RUNTIME_IDENTIFIER: ${{ inputs.runtime-identifier }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (-not (Test-Path -LiteralPath $env:RESULT_PATH -PathType Leaf)) {
+          "### Luna CLI benchmarks ($env:RUNTIME_IDENTIFIER), report only`n`nThe harness wrote no result. See the step log.`n" >> $env:GITHUB_STEP_SUMMARY
+          'has-result=false' >> $env:GITHUB_OUTPUT
+          return
+        }
+
+        $arguments = @(
+          $env:COMPARATOR
+          '--results', $env:RESULT_PATH
+          '--baseline-counters', $env:BASELINE_COUNTERS
+          '--summary', $env:GITHUB_STEP_SUMMARY
+          '--report', $env:REPORT_PATH
+        )
+        if (Test-Path -LiteralPath $env:PREVIOUS_PATH -PathType Leaf) {
+          $arguments += @('--previous', $env:PREVIOUS_PATH)
+        }
+        & node @arguments
+        if ($LASTEXITCODE -ne 0) {
+          throw "The benchmark comparison failed with exit code $LASTEXITCODE."
+        }
+        'has-result=true' >> $env:GITHUB_OUTPUT
+
+    - name: Upload benchmark results
+      if: ${{ always() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: cli-benchmark-${{ inputs.runtime-identifier }}
+        path: ${{ runner.temp }}/luna-benchmark-results/*.json
+        if-no-files-found: warn
+
+    - name: Prepare the timing baseline
+      id: baseline
+      if: ${{ inputs.save-baseline == 'true' && steps.measure.outcome == 'success' && steps.report.outputs.has-result == 'true' }}
+      shell: pwsh
+      env:
+        BASELINE_DIRECTORY: ${{ runner.temp }}/luna-benchmark-baseline
+        RESULT_PATH: ${{ runner.temp }}/luna-benchmark-results/cli-benchmark-${{ inputs.runtime-identifier }}.json
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (Test-Path -LiteralPath $env:BASELINE_DIRECTORY) {
+          Remove-Item -LiteralPath $env:BASELINE_DIRECTORY -Recurse -Force
+        }
+        New-Item -ItemType Directory -Path $env:BASELINE_DIRECTORY | Out-Null
+        Copy-Item -LiteralPath $env:RESULT_PATH -Destination $env:BASELINE_DIRECTORY
+
+    - name: Save the timing baseline
+      if: ${{ steps.baseline.outcome == 'success' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/luna-benchmark-baseline
+        key: cli-benchmark-${{ inputs.runtime-identifier }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - name: Ensure benchmark fixture cleanup
+      if: ${{ always() }}
+      shell: pwsh
+      env:
+        STOP_REGISTRY_SCRIPT: ${{ github.workspace }}/scripts/Stop-LocalOciRegistry.ps1
+        WORKSPACE: ${{ runner.temp }}/luna-benchmark
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $registryStateDirectory = Join-Path $env:WORKSPACE 'oci-registry'
+        if (Test-Path -LiteralPath (Join-Path $registryStateDirectory 'fixture-state.json')) {
+          & $env:STOP_REGISTRY_SCRIPT -StateDirectory $registryStateDirectory
+        }
+        if (Test-Path -LiteralPath $env:WORKSPACE) {
+          Remove-Item -LiteralPath $env:WORKSPACE -Recurse -Force
+        }
