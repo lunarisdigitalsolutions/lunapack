@@ -245,6 +245,15 @@ function parameterArguments(graph) {
         values.set(name, configured)
       } else if (
         declaration?.required === true &&
+        declaration.default !== undefined &&
+        declaration.default !== null &&
+        !values.has(name)
+      ) {
+        // Luna prompts for a required choice even when it has a default, so
+        // the default is passed explicitly.
+        values.set(name, declaration.default)
+      } else if (
+        declaration?.required === true &&
         (declaration.default === undefined || declaration.default === null) &&
         !values.has(name)
       ) {
@@ -252,10 +261,9 @@ function parameterArguments(graph) {
       }
     }
   }
-  return [...values].flatMap(([name, value]) => [
-    '--parameter',
-    `${name}=${value}`
-  ])
+  return [...values].flatMap(([name, value]) =>
+    [value].flat().flatMap((item) => ['--parameter', `${name}=${item}`])
+  )
 }
 
 function defaultValue(name, declaration) {
