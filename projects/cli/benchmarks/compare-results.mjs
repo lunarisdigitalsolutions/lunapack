@@ -1074,11 +1074,24 @@ export function run(argv) {
   }
 }
 
+/**
+ * A line for the step log. An error can quote a result file, and with it
+ * command output. A GitHub runner reads `::name::` at the start of a line and
+ * `##[name]` anywhere in it as a workflow command, so both are taken apart.
+ */
+export function logLine(text) {
+  return String(text)
+    .replace(controlCharacters, ' ')
+    .replaceAll('##[', '## [')
+    .trim()
+    .replace(/^::/, ': :')
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     run(process.argv.slice(2))
   } catch (error) {
-    console.error(error.message)
+    console.error(error.message.split(/\r?\n/).map(logLine).join('\n'))
     process.exitCode = 1
   }
 }

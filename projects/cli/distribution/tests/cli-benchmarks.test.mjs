@@ -20,6 +20,7 @@ import {
   createCounterBaseline,
   failureLine,
   isBaselineCounter,
+  logLine,
   plain,
   readExpectedFailures,
   renderSummary,
@@ -1502,6 +1503,148 @@ test('harness survives result writes that fail and reports the last one', () => 
     assert.match(log, /1 operations in [0-9.]+s: 1 completed/)
     assert.equal(result.status, 1, log)
     assert.match(log, /Unable to write the benchmark result to /)
+  })
+})
+
+// What a GitHub runner would act on: `::name::` at the start of a line, or
+// `##[name]` anywhere in one.
+const workflowCommand = /^\s*::|##\[/m
+
+test('harness logs command output as one line without workflow commands', () => {
+  withTemporaryDirectory((directory) => {
+    // Fails every command but --version with output a runner would act on.
+    const windows = process.platform === 'win32'
+    const fake = join(directory, windows ? 'luna.cmd' : 'luna')
+    const hostile = [
+      '::add-mask::benchmark',
+      '::stop-commands::token',
+      '  ::error file=a.cs,line=1::injected',
+      'note ##[error]injected',
+      'error: the source is ##[warning]broken',
+      '::set-output name=a::b'
+    ]
+    writeFileSync(
+      fake,
+      windows
+        ? [
+            '@echo off',
+            'if "%~1"=="--version" (echo luna 0.0.0-hostile& exit /b 0)',
+            ...hostile.map((line) => `echo ${line}`),
+            'exit /b 3',
+            ''
+          ].join('\r\n')
+        : [
+            '#!/bin/sh',
+            'if [ "$1" = "--version" ]; then echo "luna 0.0.0-hostile"; exit 0; fi',
+            ...hostile.map((line) => `printf '%s\\n' '${line}'`),
+            'exit 3',
+            ''
+          ].join('\n')
+    )
+    if (!windows) chmodSync(fake, 0o755)
+    const resultPath = join(directory, 'result.json')
+
+    const result = runHarness(
+      '-LunaPath',
+      fake,
+      '-Workspace',
+      join(directory, 'w'),
+      '-Tiers',
+      '10',
+      '-Scenarios',
+      'composite',
+      '-Samples',
+      '1',
+      '-ResultPath',
+      resultPath
+    )
+
+    assert.equal(result.status, 0, result.stderr + result.stdout)
+    const log = result.stdout + result.stderr
+    assert.doesNotMatch(log, workflowCommand)
+    // One line per failed operation, with the line that names the error.
+    const warnings = log
+      .split(/\r?\n/)
+      .filter((line) => line.includes('[composite/install] setup failed'))
+    assert.equal(warnings.length, 1, log)
+    assert.match(
+      warnings[0],
+      /Setup command 'luna init' exited with code 3: ::add-mask::benchmark \[\.\.\.\] error: the source is ## \[warning\]broken ::set-output name=a::b$/
+    )
+    // The result file keeps the text as the command wrote it.
+    const results = JSON.parse(readFileSync(resultPath, 'utf8'))
+    assert.equal(results.failures.length, 4)
+    for (const failure of results.failures) {
+      assert.equal(failure.exitCode, 3)
+      assert.match(failure.message, /^::stop-commands::token\r?$/m)
+      assert.match(failure.message, /note ##\[error\]injected/)
+    }
+    // The summary shows it as text in a code span.
+    assert.doesNotMatch(
+      renderSummary(results, { failures: analyzeFailures(results) }),
+      /^\s*::/m
+    )
+
+    // A harness that fails as a whole ends with one line as well.
+    const broken = join(directory, windows ? 'broken.cmd' : 'broken')
+    writeFileSync(
+      broken,
+      windows
+        ? [
+            '@echo off',
+            ...hostile.map((line) => `echo ${line}`),
+            'exit /b 3',
+            ''
+          ].join('\r\n')
+        : [
+            '#!/bin/sh',
+            ...hostile.map((line) => `printf '%s\\n' '${line}'`),
+            'exit 3',
+            ''
+          ].join('\n')
+    )
+    if (!windows) chmodSync(broken, 0o755)
+    const failed = runHarness(
+      '-LunaPath',
+      broken,
+      '-Workspace',
+      join(directory, 'w2'),
+      '-Scenarios',
+      'startup',
+      '-ResultPath',
+      join(directory, 'failed.json')
+    )
+    assert.equal(failed.status, 1)
+    assert.doesNotMatch(failed.stdout + failed.stderr, workflowCommand)
+    assert.match(
+      failed.stderr,
+      /The benchmark harness failed: Setup command 'luna --version' exited with code 3: /
+    )
+    assert.match(
+      JSON.parse(readFileSync(join(directory, 'failed.json'), 'utf8'))
+        .failures[0].message,
+      /^::stop-commands::token\r?$/m
+    )
+  })
+})
+
+test('comparator errors that quote a result file carry no workflow commands', () => {
+  assert.equal(
+    logLine('::error::x ##[group]y\u0007'),
+    ': :error::x ## [group]y'
+  )
+  assert.equal(logLine('  ::warning::x'), ': :warning::x')
+  assert.equal(logLine('$.kind: must be x'), '$.kind: must be x')
+
+  withTemporaryDirectory((directory) => {
+    const resultsPath = join(directory, 'results.json')
+    writeFileSync(resultsPath, '::error::not json\n##[error]neither')
+
+    const result = runComparator('--results', resultsPath)
+
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /Unable to read benchmark results/)
+    assert.doesNotMatch(result.stdout + result.stderr, workflowCommand)
   })
 })
 

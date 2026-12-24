@@ -159,6 +159,64 @@ function Get-SampleStatistics {
 
 #endregion
 
+#region Log text
+
+# The line of a command's output that names the error, chosen the same way as
+# failureLine in compare-results.mjs.
+function Get-FailureLine {
+    param(
+        [AllowEmptyString()]
+        [string]$Message
+    )
+
+    $lines = [string[]]@($Message -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($lines.Count -eq 0) {
+        return ''
+    }
+    $selected = $lines[-1]
+    for ($index = 0; $index -lt $lines.Count; $index++) {
+        if ($lines[$index] -match '^(error|fatal)\b') {
+            # Luna wraps long errors, so the lines after the first belong to it.
+            $selected = $lines[$index..($lines.Count - 1)] -join ' '
+            break
+        }
+    }
+    return $selected.Substring(0, [math]::Min(300, $selected.Length))
+}
+
+# One line for the log from text the harness did not write, such as command
+# output. A GitHub runner reads '::name::' at the start of a line and '##[name]'
+# anywhere in it as a workflow command, so line breaks, other control
+# characters and both markers are taken out.
+function ConvertTo-LogText {
+    param(
+        [AllowEmptyString()]
+        [string]$Text
+    )
+
+    $line = ($Text -replace '[\x00-\x1f\x7f-\x9f\u2028\u2029]+', ' ').Replace('##[', '## [').Trim()
+    return $line -replace '^::', ': :'
+}
+
+# What happened and the line that names the error, as one log line. The whole
+# text stays in the result file.
+function Get-LogSummary {
+    param(
+        [AllowEmptyString()]
+        [string]$Message
+    )
+
+    $first = [string](@($Message -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Select-Object -First 1)
+    $first = $first.Substring(0, [math]::Min(300, $first.Length))
+    $named = Get-FailureLine -Message $Message
+    if ($first.Contains($named)) {
+        return ConvertTo-LogText -Text $first
+    }
+    return ConvertTo-LogText -Text "$first [...] $named"
+}
+
+#endregion
+
 #region Counters
 
 function Add-Count {
@@ -1092,7 +1150,7 @@ function Remove-Directory {
         }
         catch {
             if ($attempt -eq 5) {
-                Write-Warning "Unable to remove ${Path}: $($_.Exception.Message)"
+                Write-Warning "Unable to remove ${Path}: $(ConvertTo-LogText -Text $_.Exception.Message)"
                 return
             }
             [System.Threading.Thread]::Sleep(200 * $attempt)
@@ -1424,7 +1482,9 @@ function Set-OperationFailure {
         message     = $text
         counters    = if ($null -ne $Counters) { ConvertTo-SortedCounters -Counters $Counters } else { $null }
     }
-    Write-Warning "[$($Operation.Definition.Id)] $State $($Operation.Status): $text"
+    # The log gets one line without anything a runner could take for a
+    # workflow command; the result file has the text.
+    Write-Warning "[$($Operation.Definition.Id)] $State $($Operation.Status): $(Get-LogSummary -Message $text)"
     if ($null -ne $Operation.Environment -and -not $KeepWorkspace) {
         Remove-Directory -Path $Operation.Environment.Root
     }
@@ -1854,7 +1914,7 @@ function Write-BenchmarkResult {
                 if ($Finished) {
                     throw "Unable to write the benchmark result to ${resultFile}: $($_.Exception.Message)"
                 }
-                Write-Warning "Skipped one write of the benchmark result: $($_.Exception.Message)"
+                Write-Warning "Skipped one write of the benchmark result: $(ConvertTo-LogText -Text $_.Exception.Message)"
                 return
             }
             [System.Threading.Thread]::Sleep(200 * $attempt)
@@ -1995,7 +2055,7 @@ finally {
             & $stopRegistryScript -StateDirectory $registry.StateDirectory
         }
         catch {
-            Write-Warning "OCI registry cleanup failed: $($_.Exception.Message)"
+            Write-Warning "OCI registry cleanup failed: $(ConvertTo-LogText -Text $_.Exception.Message)"
         }
     }
     Restore-ProcessEnvironment
@@ -2010,7 +2070,7 @@ if ($ResultPath) {
     }
     catch {
         # Reported after the cleanup below, unless an earlier error already is.
-        Write-Warning $_.Exception.Message
+        Write-Warning (ConvertTo-LogText -Text $_.Exception.Message)
         if ($null -eq $failure) {
             $failure = $_
         }
@@ -2041,7 +2101,8 @@ Write-Information ([string]::Format(
     )) -InformationAction Continue
 
 if ($null -ne $failure) {
-    throw $failure
+    # One line, as for a failed operation. The result file has the whole text.
+    throw "The benchmark harness failed: $(Get-LogSummary -Message $failure.Exception.Message)"
 }
 
 #endregion

@@ -151,6 +151,12 @@ A command that the time budget stops is not a failure: its sample is dropped
 and the operation stays `partial` or `skipped`. Only the command timeout makes
 an operation `timed-out`, so keep it well below the time budget.
 
+For a failed operation the log gets one line: what happened and the line of
+output that names the error. The output itself is only in the result file. It
+is not trusted: a GitHub runner acts on `::name::` at the start of a log line
+and on `##[name]` anywhere in one, so the harness and the comparison take line
+breaks and both markers out of everything they log that they did not write.
+
 No status changes the exit code. The harness only exits with an error when it
 cannot do its own work, for example when a fixture cannot be created, and it
 still writes the result first. A write of the result that fails during the

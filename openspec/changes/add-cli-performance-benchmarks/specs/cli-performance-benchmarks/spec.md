@@ -249,6 +249,20 @@ command output and an earlier result restored from a cache are not trusted.
   sequences
 - **THEN** the summary shows them as text
 
+### Requirement: Keep command output out of the step log
+
+The harness and the comparison SHALL log text they did not write, such as
+command output or an error that quotes a result file, as single lines that
+cannot start with `::` and do not contain `##[`, because a runner reads both
+as workflow commands. The result file SHALL keep the output unchanged.
+
+#### Scenario: Log a failed command that prints workflow commands
+
+- **WHEN** a command fails after printing lines that start with `::` or
+  contain `##[`
+- **THEN** the log names the failure in one line without either marker, and
+  the result file holds the output as it was printed
+
 ### Requirement: Compare results with baselines
 
 The comparison SHALL compare the counters that Luna determines, and the number
