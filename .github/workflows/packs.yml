@@ -6,6 +6,10 @@ on:
       - main
     paths:
       - 'projects/packs/**'
+      - '.github/actions/packs/**'
+      - '.github/workflows/packs.yml'
+      - 'scripts/packs/**'
+      - 'CATALOG.md'
 
 permissions:
   contents: read

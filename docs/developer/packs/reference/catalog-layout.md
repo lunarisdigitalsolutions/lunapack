@@ -97,3 +97,23 @@ action that only the publishing workflows use. Follow these rules:
   doubt.
 - Set the flag on every version of the pack. A newer hidden version does not
   hide an older installable one.
+
+## Generated catalog
+
+[CATALOG.md][catalog] lists every maintained pack: its latest
+version, description, role, dependencies, and whether it is directly
+installable. It also lists the earlier IDs from `replaces` with the pack that
+each one redirects to.
+
+The file is generated from the pack manifests. After you add or change a pack,
+run:
+
+```powershell
+node scripts/packs/generate-catalog.mjs
+```
+
+Commit the result with the pack change. The pull request check runs
+`node scripts/packs/generate-catalog.mjs --check` and fails when the file does
+not match the manifests.
+
+[catalog]: https://github.com/lunarisdigitalsolutions/lunapack/blob/main/CATALOG.md

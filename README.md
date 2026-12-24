@@ -24,6 +24,9 @@ Start with the [public documentation](docs/developer/index.md), including
 [installation](docs/developer/installation.md) and the
 [CLI reference](docs/developer/cli/commands.md).
 
+The [pack catalog](CATALOG.md) lists every maintained pack under
+`projects/packs`, with its dependencies and the IDs it replaces.
+
 ## Repository Structure
 
 ```text
@@ -33,6 +36,8 @@ Start with the [public documentation](docs/developer/index.md), including
 docs/                    Product, internal, and developer documentation
 openspec/                OpenSpec configuration, changes, and specifications
 projects/                CLI solution, schemas, and local sample packs
+scripts/                 Repository checks and the pack catalog generator
+CATALOG.md               Generated list of the maintained packs
 package.json             Pinned documentation tooling and scripts
 ```
 

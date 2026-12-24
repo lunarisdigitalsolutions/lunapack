@@ -13,7 +13,10 @@ on:
       - 'projects/packs/**'
       - 'scripts/Test-DotnetSdkAlignment.ps1'
       - 'global.json'
-      - '.github/actions/packs/validate/**'
+      - '.github/actions/packs/**'
+      - '.github/workflows/packs-pr.yml'
+      - 'scripts/packs/**'
+      - 'CATALOG.md'
 
 permissions:
   contents: read

@@ -1,0 +1,9 @@
+{
+  "title": "LunaPack pack catalog",
+  "introduction": [
+    "The packs that LunaPack maintains in `projects/packs`. See [Pack scope, taxonomy, and naming](docs/developer/packs/explanation/scope-taxonomy-and-naming.md) for the ID schema."
+  ],
+  "catalog": "projects/packs",
+  "output": "CATALOG.md",
+  "externalCatalog": null
+}
