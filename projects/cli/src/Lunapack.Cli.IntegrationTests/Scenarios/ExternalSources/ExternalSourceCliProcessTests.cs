@@ -5,6 +5,53 @@ public sealed class ExternalSourceCliProcessTests
 {
     [Test]
     [NotInParallel(nameof(GitProcess))]
+    public async Task DirectSource_WhenManyBlobsAreMissing_DryRunAndInstallSucceed()
+    {
+        using var workspace = new TestWorkspace();
+        using var repository = new TestWorkspace();
+        await CreateExternalRepositoryAsync(repository.Path, "external content");
+        await GitProcess.InvokeAsync(repository.Path, "config", "uploadpack.allowFilter", "true");
+        for (var index = 0; index < 184; index++)
+        {
+            File.WriteAllText(
+                Path.Combine(repository.Path, "standards", $"file-{index}.txt"),
+                $"content {index}"
+            );
+        }
+        await CommitAllAsync(repository.Path, "Add external files");
+        CreateCatalog(workspace.Path, repository.Path, transitive: false);
+        await InitializeCatalogAsync(workspace.Path);
+
+        var dryRun = await CliProcess.InvokeAsync(
+            workspace.Path,
+            "install",
+            "external-pack",
+            "--accept-sources",
+            "--dry-run",
+            "--log-level",
+            "debug"
+        );
+        var install = await CliProcess.InvokeAsync(
+            workspace.Path,
+            "install",
+            "external-pack",
+            "--accept-sources",
+            "--log-level",
+            "debug"
+        );
+
+        await Assert.That(dryRun.ExitCode).IsEqualTo(0);
+        await Assert
+            .That(dryRun.StandardOutput)
+            .Contains("Materializing external source 'upstream': 185 files.");
+        await Assert.That(install.ExitCode).IsEqualTo(0);
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "external.txt")))
+            .IsEqualTo("external content");
+    }
+
+    [Test]
+    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenAccepted_SupportsAuditRenameAndConsumerAwareRemoval()
     {
         using var workspace = new TestWorkspace();

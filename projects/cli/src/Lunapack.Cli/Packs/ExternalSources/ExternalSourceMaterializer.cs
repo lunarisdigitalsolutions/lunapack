@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Abstractions;
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
@@ -14,6 +15,7 @@ internal sealed class ExternalSourceMaterializer(
     IGitProcessRunner processRunner,
     GitRefResolver gitRefResolver,
     GitTransportPolicy transportPolicy,
+    CliConsole console,
     IOperationSnapshotSecurity? snapshotSecurity = null
 )
 {
@@ -149,7 +151,7 @@ internal sealed class ExternalSourceMaterializer(
         if (resolution.Value is not { } resolved)
         {
             return ManifestOperationResult<MaterializedGroup>.Failure(
-                resolution.Error ?? $"Unable to resolve source '{group.WorkspaceSourceName}'."
+                FormatGitFailure(group.WorkspaceSourceName, "ref resolution", resolution.Error)
             );
         }
 
@@ -194,6 +196,7 @@ internal sealed class ExternalSourceMaterializer(
         CancellationToken cancellationToken
     )
     {
+        console.Debug($"Materializing external source '{group.WorkspaceSourceName}'.");
         var timeout = TimeSpan.FromSeconds(group.Source.TimeoutSeconds ?? DefaultTimeoutSeconds);
         var preparationError = await PrepareWorkspaceAsync(
             group,
@@ -213,6 +216,7 @@ internal sealed class ExternalSourceMaterializer(
             resolvedCommit,
             workspace,
             timeout,
+            transportMode,
             resourceLimits,
             cancellationToken
         );
@@ -234,7 +238,7 @@ internal sealed class ExternalSourceMaterializer(
         if (!checkout.IsSuccess)
         {
             return ManifestOperationResult<MaterializedRoot>.Failure(
-                checkout.Error ?? "External source Git checkout failed."
+                FormatGitFailure(group.WorkspaceSourceName, "checkout", checkout.Error)
             );
         }
 
@@ -270,13 +274,20 @@ internal sealed class ExternalSourceMaterializer(
         fileSystem.Directory.CreateDirectory(workspace);
         var commands = new[]
         {
-            (new[] { "init", "--quiet", workspace }, GitTransportMode.SecureOnly, (string?)null),
             (
+                "init",
+                new[] { "init", "--quiet", workspace },
+                GitTransportMode.SecureOnly,
+                (string?)null
+            ),
+            (
+                "remote setup",
                 ["-C", workspace, "remote", "add", "--", "origin", group.Source.Url],
                 GitTransportMode.SecureOnly,
                 null
             ),
             (
+                "commit fetch",
                 new[]
                 {
                     "-C",
@@ -291,11 +302,13 @@ internal sealed class ExternalSourceMaterializer(
                 group.Source.Url
             ),
             (
+                "sparse checkout setup",
                 ["-C", workspace, "sparse-checkout", "init", "--no-cone"],
                 GitTransportMode.SecureOnly,
                 null
             ),
             (
+                "sparse checkout setup",
                 [
                     "-C",
                     workspace,
@@ -309,7 +322,7 @@ internal sealed class ExternalSourceMaterializer(
                 null
             ),
         };
-        foreach (var (command, commandTransportMode, repositoryUrl) in commands)
+        foreach (var (step, command, commandTransportMode, repositoryUrl) in commands)
         {
             var result = await processRunner.RunAsync(
                 command,
@@ -320,15 +333,22 @@ internal sealed class ExternalSourceMaterializer(
             );
             if (!result.IsSuccess)
             {
-                return GitSourceFailureFormatter.Format(
-                    group.WorkspaceSourceName,
-                    result.Error,
-                    "External source Git materialization failed."
-                );
+                return FormatGitFailure(group.WorkspaceSourceName, step, result.Error);
             }
         }
 
         return null;
+    }
+
+    private static string FormatGitFailure(string sourceName, string step, string? error)
+    {
+        var message = GitSourceFailureFormatter.Format(sourceName, error, "Git operation failed.");
+
+        // Authentication guidance already names the source, whether it was formatted here or by
+        // the ref resolver.
+        return message.Contains($"Git source '{sourceName.Trim()}'", StringComparison.Ordinal)
+            ? message
+            : $"External source '{sourceName}' Git {step} failed: {message}";
     }
 
     private async Task<ManifestOperationResult<bool>> PreflightSnapshotAsync(
@@ -336,24 +356,151 @@ internal sealed class ExternalSourceMaterializer(
         string resolvedCommit,
         string workspace,
         TimeSpan timeout,
+        GitTransportMode transportMode,
         ResourceLimits resourceLimits,
+        CancellationToken cancellationToken
+    )
+    {
+        var enumeration = await EnumerateSnapshotAsync(
+            group,
+            resolvedCommit,
+            workspace,
+            timeout,
+            resourceLimits,
+            includeSizes: false,
+            cancellationToken
+        );
+        if (enumeration.Value is not { } records)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                enumeration.Error ?? "Unable to enumerate external source snapshot.",
+                enumeration.ErrorKind
+            );
+        }
+
+        var fetch = await FetchBlobsAsync(
+            group,
+            workspace,
+            timeout,
+            transportMode,
+            records,
+            cancellationToken
+        );
+        if (!fetch.IsSuccess)
+        {
+            return fetch;
+        }
+
+        var sizes = await EnumerateSnapshotAsync(
+            group,
+            resolvedCommit,
+            workspace,
+            timeout,
+            resourceLimits,
+            includeSizes: true,
+            cancellationToken
+        );
+        return sizes.IsSuccess
+            ? ManifestOperationResult<bool>.Success(true)
+            : ManifestOperationResult<bool>.Failure(
+                sizes.Error ?? "Unable to enumerate external source snapshot.",
+                sizes.ErrorKind
+            );
+    }
+
+    private async Task<ManifestOperationResult<bool>> FetchBlobsAsync(
+        ExternalSourceRequirementGroup group,
+        string workspace,
+        TimeSpan timeout,
+        GitTransportMode transportMode,
+        string records,
+        CancellationToken cancellationToken
+    )
+    {
+        var entries = records.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var blobs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var record in entries)
+        {
+            var separator = record.IndexOf('\t', StringComparison.Ordinal);
+            var parts = (separator < 0 ? string.Empty : record[..separator]).Split(
+                ' ',
+                StringSplitOptions.RemoveEmptyEntries
+            );
+            if (
+                parts.Length != 3
+                || (parts[2].Length != 40 && parts[2].Length != 64)
+                || !parts[2].All(Uri.IsHexDigit)
+            )
+            {
+                return ManifestOperationResult<bool>.Failure(
+                    "Invalid external source Git tree entry."
+                );
+            }
+            if (string.Equals(parts[1], "blob", StringComparison.Ordinal))
+            {
+                blobs.Add(parts[2]);
+            }
+        }
+
+        console.Debug(
+            $"Materializing external source '{group.WorkspaceSourceName}': {entries.Length} files."
+        );
+        if (blobs.Count > 0)
+        {
+            var fetched = await processRunner.RunBinaryAsync(
+                [
+                    "-C",
+                    workspace,
+                    "-c",
+                    "fetch.negotiationAlgorithm=noop",
+                    "fetch",
+                    "origin",
+                    "--no-tags",
+                    "--no-write-fetch-head",
+                    "--recurse-submodules=no",
+                    "--filter=blob:none",
+                    "--stdin",
+                ],
+                string.Join('\n', blobs) + "\n",
+                timeout,
+                64 * 1024,
+                "External source blob fetch output",
+                transportMode,
+                group.Source.Url,
+                cancellationToken
+            );
+            if (!fetched.IsSuccess)
+            {
+                return ManifestOperationResult<bool>.Failure(
+                    FormatGitFailure(group.WorkspaceSourceName, "blob fetch", fetched.Error),
+                    fetched.ErrorKind
+                );
+            }
+        }
+
+        return ManifestOperationResult<bool>.Success(true);
+    }
+
+    private async Task<ManifestOperationResult<string>> EnumerateSnapshotAsync(
+        ExternalSourceRequirementGroup group,
+        string resolvedCommit,
+        string workspace,
+        TimeSpan timeout,
+        ResourceLimits resourceLimits,
+        bool includeSizes,
         CancellationToken cancellationToken
     )
     {
         const long outputByteLimit = 64L * 1024 * 1024;
         const long recordByteLimit = 1L * 1024 * 1024;
+        List<string> arguments = ["-C", workspace, "ls-tree", "-r"];
+        if (includeSizes)
+        {
+            arguments.Add("-l");
+        }
+        arguments.AddRange(["-z", resolvedCommit, "--", group.Source.Path ?? "."]);
         var listed = await processRunner.RunBoundedRecordsAsync(
-            [
-                "-C",
-                workspace,
-                "ls-tree",
-                "-r",
-                "-l",
-                "-z",
-                resolvedCommit,
-                "--",
-                group.Source.Path ?? ".",
-            ],
+            arguments,
             timeout,
             resourceLimits.FilesPerPack,
             "External source snapshot enumeration",
@@ -364,8 +511,8 @@ internal sealed class ExternalSourceMaterializer(
         );
         if (listed.Value is not { } output)
         {
-            return ManifestOperationResult<bool>.Failure(
-                listed.Error ?? "Unable to enumerate external source snapshot.",
+            return ManifestOperationResult<string>.Failure(
+                FormatGitFailure(group.WorkspaceSourceName, "tree enumeration", listed.Error),
                 listed.ErrorKind
             );
         }
@@ -386,7 +533,7 @@ internal sealed class ExternalSourceMaterializer(
             var repositoryPath = separator < 0 ? record : record[(separator + 1)..];
             if (!repositoryPath.StartsWith(prefix, StringComparison.Ordinal))
             {
-                return ManifestOperationResult<bool>.Failure(
+                return ManifestOperationResult<string>.Failure(
                     $"External source snapshot entry '{repositoryPath}' is outside source path '{group.Source.Path}'."
                 );
             }
@@ -409,11 +556,14 @@ internal sealed class ExternalSourceMaterializer(
             var observed = budget.AddFilePath(repositoryPath[prefix.Length..], size);
             if (!observed.IsSuccess)
             {
-                return observed;
+                return ManifestOperationResult<string>.Failure(
+                    observed.Error ?? "External source snapshot exceeds its configured limits.",
+                    observed.ErrorKind
+                );
             }
         }
 
-        return ManifestOperationResult<bool>.Success(true);
+        return ManifestOperationResult<string>.Success(output.StandardOutput);
     }
 
     private ManifestOperationResult<bool> ValidatePhysicalContainment(

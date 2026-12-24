@@ -74,7 +74,8 @@ internal sealed class PackLifecycleService(
             fileSystem,
             new GitProcessRunner(),
             new GitRefResolver(new GitProcessRunner()),
-            transportPolicy
+            transportPolicy,
+            console
         );
     private readonly ExternalSourceConsentCoordinator _externalSourceConsentCoordinator =
         configuredExternalSourceConsentCoordinator

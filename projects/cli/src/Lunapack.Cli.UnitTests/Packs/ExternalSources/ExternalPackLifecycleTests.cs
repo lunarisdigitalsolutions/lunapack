@@ -585,7 +585,8 @@ public sealed class ExternalPackLifecycleTests
                 workspace.FileSystem,
                 runner,
                 refResolver,
-                transportPolicy
+                transportPolicy,
+                console
             ),
             configuredExternalSourceConsentCoordinator: consentCoordinator,
             configuredHookPolicyStore: new LifecycleHookPolicyStore(

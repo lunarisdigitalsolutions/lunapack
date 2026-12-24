@@ -13,6 +13,8 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- External Git sources with many files materialize faster and report their
+  progress in debug logs.
 - On Windows, Luna now deletes Git link cache files that fail their integrity
   check instead of leaving them in the cache.
 - Update YamlDotNet to 18.1.2, which fixes a crash caused by crafted,
