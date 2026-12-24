@@ -89,16 +89,16 @@ Git processes on Windows. Do not run the executable from a network or
 bind-mounted file system: the same Linux run took 532 seconds with `luna` on a
 Windows bind mount.
 
-| Parameter                | Default          | Purpose                                                                   |
-| ------------------------ | ---------------- | ------------------------------------------------------------------------- |
-| `-Tiers`                 | `10, 100, 1000`  | Numbers of targets to generate fixtures for                               |
-| `-Samples`               | `5`              | Warm samples per operation                                                |
-| `-ColdSamples`           | `1`              | Cold samples per operation; each one starts from new state                |
-| `-OciTags`               | `25`             | Tags published for the OCI pack                                           |
-| `-Scenarios`             | All six          | Scenarios to run                                                          |
-| `-TimeBudgetSeconds`     | `0` (no limit)   | After this time no command starts and a running one is stopped            |
-| `-CommandTimeoutSeconds` | `600`            | A command that runs longer is stopped and recorded as `timed-out`         |
-| `-Workspace`             | A temporary path | Working directory; it is kept when you name one, and must not contain `'` |
+| Parameter  | Default         | Purpose                                     |
+| ---------- | --------------- | ------------------------------------------- |
+| `-Tiers`   | `10, 100, 1000` | Numbers of targets to generate fixtures for |
+| `-Samples` | `5`             | Warm samples per operation                  |
+
+| `-OciTags` | `25` | Tags published for the OCI pack |
+| `-Scenarios` | All six | Scenarios to run |
+| `-TimeBudgetSeconds` | `0` (no limit) | After this time no command starts and a running one is stopped |
+| `-CommandTimeoutSeconds` | `600` | A command that runs longer is stopped and recorded as `timed-out` |
+| `-Workspace` | A temporary path | Working directory; it is kept when you name one, and must not contain `'` |
 
 For a quick look at one area, narrow the run:
 
@@ -189,7 +189,8 @@ Counter names are stable:
   started.
 - `git.processes.total` and `git.command.<command>`: all Git processes,
   including those started by Git, such as `upload-pack` or a lazy `fetch`.
-- `git.provider.requests`: `clone`, `fetch`, `ls-remote` and `push` processes.
+- `git.provider.requests`: `fetch` and `ls-remote` processes, the two Git
+  commands with which Luna reaches a provider.
 - `oci.requests.total`, `oci.<METHOD>.<route>` and `oci.status.<code>`. Routes
   are `base`, `catalog`, `tags`, `manifests`, `blobs`, `uploads`, `referrers`
   and `other`.
@@ -197,9 +198,11 @@ Counter names are stable:
 All samples of a group should report the same counters. When they do not, the
 group has `stable: false` and lists every sampled value under `unstable`.
 
-Zot writes a request to its log after answering it. The harness sends a marker
-request before and after each OCI command and waits until the markers appear
-in the log, so that the lines in between belong to that command. Like the CLI,
+Zot writes a request to its log after answering it. The harness sends two
+marker requests before and two after each OCI command and waits until the
+second of each pair appears in the log, so that the lines in between belong to
+that command. The first marker of a pair only buys time: a line that Zot was
+still writing when it answered has one more request to land. Like the CLI,
 the marker client accepts only a certificate that chains to the root generated
 for this registry.
 
@@ -259,7 +262,6 @@ Cold timings are shown but never judged, because there is one cold sample per
 operation. A second cold sample would need a new profile, new caches and the
 whole setup again for every operation, which is most of the cost of a run. The
 cold path is covered by its counters instead: they are exact with one sample.
-Use `-ColdSamples 3` locally when a cold timing itself is the question.
 
 ## Variance and sample counts
 

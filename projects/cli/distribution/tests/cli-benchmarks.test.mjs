@@ -25,7 +25,6 @@ import {
   readExpectedFailures,
   renderSummary,
   resultSchema,
-  summarize,
   validateResults
 } from '../../benchmarks/compare-results.mjs'
 import {
@@ -75,6 +74,36 @@ function withTemporaryDirectory(action) {
   }
 }
 
+function median(values) {
+  if (values.length === 0) return null
+  const sorted = [...values].sort((left, right) => left - right)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2
+}
+
+/** The statistics the harness records, computed again to cross-check it. */
+function summarize(values) {
+  if (values.length === 0) return null
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
+  const center = median(values)
+  const variance =
+    values.length < 2
+      ? null
+      : values.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
+        (values.length - 1)
+  return {
+    n: values.length,
+    min: Math.min(...values),
+    max: Math.max(...values),
+    mean,
+    median: center,
+    mad: median(values.map((value) => Math.abs(value - center))),
+    cv: variance === null || mean === 0 ? null : Math.sqrt(variance) / mean,
+    values
+  }
+}
 function sampleGroup(values, counters, peakMemory = 30_000_000) {
   return {
     wallSeconds: summarize(values),
@@ -142,7 +171,6 @@ function createResults(measurements, overrides = {}) {
     configuration: {
       tiers: [10, 100, 1000],
       warmSamples: 5,
-      coldSamples: 1,
       ociTags: 25,
       scenarios: ['git-external'],
       timeBudgetSeconds: 0,

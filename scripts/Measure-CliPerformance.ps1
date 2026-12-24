@@ -42,10 +42,6 @@ param(
     [ValidateRange(1, 1000)]
     [int]$Samples = 5,
 
-    # Cold samples per measurement. Each one uses a new profile, caches and workspace.
-    [Parameter(ParameterSetName = 'Measure')]
-    [ValidateRange(1, 100)]
-    [int]$ColdSamples = 1,
 
     [Parameter(ParameterSetName = 'Measure')]
     [Parameter(ParameterSetName = 'Fixture')]
@@ -98,7 +94,8 @@ $invariantCulture = [System.Globalization.CultureInfo]::InvariantCulture
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 $markerRepository = 'lunapack-benchmark-marker'
 $loopbackHost = 'benchmark.invalid'
-$gitProviderCommands = @('clone', 'fetch', 'ls-remote', 'push')
+# The Git commands with which Luna reaches a provider.
+$gitProviderCommands = @('fetch', 'ls-remote')
 $isWindowsHost = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
     [System.Runtime.InteropServices.OSPlatform]::Windows
 )
@@ -1207,28 +1204,32 @@ function New-FixtureTlsHandler {
 }
 
 # Zot logs a request after answering it, so the log can trail the client by a
-# moment. A marker request that has become visible in the log bounds everything
-# Zot logged before it. Returns the log text from the offset up to the end of
-# the marker line, and the offset behind that line.
+# moment. A marker request that has become visible in the log bounds what Zot
+# logged before it. Two markers are sent and the second one is waited for: a
+# line that Zot was still writing when it answered the first has the time of
+# another request to land. Returns the log text from the offset up to the end
+# of the second marker line, and the offset behind that line.
 function Wait-RegistryMarker {
     param(
         [Parameter(Mandatory)]
         [long]$Offset
     )
 
-    $script:markerCounter++
-    $marker = "/v2/$markerRepository/manifests/s$($script:markerCounter)"
-    $markerUri = [uri]::new([uri]$script:registry.RegistryUrl, $marker)
-    for ($attempt = 1; ; $attempt++) {
-        try {
-            $script:registryClient.GetAsync($markerUri).GetAwaiter().GetResult().Dispose()
-            break
-        }
-        catch {
-            if ($attempt -ge 3) {
-                throw "The marker request to the OCI registry failed: $($_.Exception.GetBaseException().Message)"
+    foreach ($number in 1, 2) {
+        $script:markerCounter++
+        $marker = "/v2/$markerRepository/manifests/s$($script:markerCounter)"
+        $markerUri = [uri]::new([uri]$script:registry.RegistryUrl, $marker)
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                $script:registryClient.GetAsync($markerUri).GetAwaiter().GetResult().Dispose()
+                break
             }
-            [System.Threading.Thread]::Sleep(200)
+            catch {
+                if ($attempt -ge 3) {
+                    throw "The marker request to the OCI registry failed: $($_.Exception.GetBaseException().Message)"
+                }
+                [System.Threading.Thread]::Sleep(200)
+            }
         }
     }
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
@@ -1378,8 +1379,6 @@ function Invoke-LunaProcess {
         }
         Remove-Directory -Path $traceDirectory
         if ($null -ne $logOffset) {
-            # The second marker gives a line that Zot was still writing time to land.
-            $null = Wait-RegistryMarker -Offset $logOffset
             $ociCounters = Get-OciRequestCounters -Lines (Wait-RegistryMarker -Offset $logOffset).Text.Split("`n")
             foreach ($name in $ociCounters.Keys) {
                 $counters[$name] = $ociCounters[$name]
@@ -1552,9 +1551,6 @@ function Invoke-Sample {
     try {
         try {
             if ($State -eq 'cold') {
-                if ($null -ne $Operation.Environment) {
-                    Remove-Directory -Path $Operation.Environment.Root
-                }
                 $Operation.Environment = New-BenchEnvironment
                 Initialize-BenchWorkspace -Environment $Operation.Environment -Definition $definition
                 foreach ($arguments in $definition.Prerequisites) {
@@ -1635,12 +1631,7 @@ function ConvertTo-Measurement {
         $status = 'skipped'
     }
     elseif ($status -eq 'measuring') {
-        $status = if ($Operation.Samples.cold.Count -ge $ColdSamples -and $Operation.Samples.warm.Count -ge $Samples) {
-            'completed'
-        }
-        else {
-            'partial'
-        }
+        $status = if ($Operation.Samples.warm.Count -ge $Samples) { 'completed' } else { 'partial' }
     }
     return [ordered]@{
         id             = $definition.Id
@@ -1877,21 +1868,10 @@ $environmentDescription = $null
 $noFixtures = [ordered]@{ digest = Get-TextDigest -Text ''; components = [ordered]@{}; gitCommits = [ordered]@{} }
 $lastResultWrite = [System.Diagnostics.Stopwatch]::new()
 
-# Rewritten while the run progresses, so a run that is stopped from outside
-# leaves the measurements it had. Operations not reached yet read as skipped.
-function Write-BenchmarkResult {
-    param(
-        [switch]$Finished,
-        # Skips the write when the last one is less than ten seconds old.
-        [switch]$Throttle
-    )
+# The result document as it stands. Operations not reached yet read as skipped.
+function Get-BenchmarkResult {
+    param([switch]$Finished)
 
-    if (-not $ResultPath) {
-        return
-    }
-    if ($Throttle -and $lastResultWrite.IsRunning -and $lastResultWrite.Elapsed.TotalSeconds -lt 10) {
-        return
-    }
     if ($null -eq $script:environmentDescription) {
         $script:environmentDescription = Get-EnvironmentDescription -LunaVersion $(if ($lunaVersion) { $lunaVersion } else { 'unknown' })
     }
@@ -1915,7 +1895,7 @@ function Write-BenchmarkResult {
         configuration = [ordered]@{
             tiers                 = [int[]]$Tiers
             warmSamples           = $Samples
-            coldSamples           = $ColdSamples
+
             ociTags               = $OciTags
             scenarios             = [string[]]$Scenarios
             timeBudgetSeconds     = $TimeBudgetSeconds
@@ -1946,14 +1926,36 @@ function Write-BenchmarkResult {
         measurements  = @($operations | ForEach-Object { ConvertTo-Measurement -Operation $_ })
         failures      = $failureRecords
     }
+    return $result
+}
+
+# Rewritten while the run progresses, so a run that is stopped from outside
+# leaves the measurements it had.
+function Write-BenchmarkResult {
+    param(
+        # Skips the write when the last one is less than ten seconds old.
+        [switch]$Throttle,
+        # The finished document; without it the current state is written.
+        $Result
+    )
+
+    if (-not $ResultPath) {
+        return
+    }
+    if ($Throttle -and $lastResultWrite.IsRunning -and $lastResultWrite.Elapsed.TotalSeconds -lt 10) {
+        return
+    }
+    if ($null -eq $Result) {
+        $Result = Get-BenchmarkResult
+    }
     $resultFile = [System.IO.Path]::GetFullPath($ResultPath)
     $null = [System.IO.Directory]::CreateDirectory((Split-Path -Parent $resultFile))
     # Replaced in one step, so a reader never sees half a document.
     $temporaryFile = "$resultFile.tmp"
-    $json = (ConvertTo-Json -InputObject $result -Depth 12) + "`n"
+    $json = (ConvertTo-Json -InputObject $Result -Depth 12) + "`n"
     # A scanner or indexer can hold the file for a moment on Windows. A write
     # during the run is repeated by the next one; only the last one must land.
-    $attempts = if ($Finished) { 5 } else { 1 }
+    $attempts = if ($Result.finished) { 5 } else { 1 }
     for ($attempt = 1; ; $attempt++) {
         try {
             [System.IO.File]::WriteAllText($temporaryFile, $json, $utf8)
@@ -1962,7 +1964,7 @@ function Write-BenchmarkResult {
         }
         catch [System.IO.IOException], [System.UnauthorizedAccessException] {
             if ($attempt -ge $attempts) {
-                if ($Finished) {
+                if ($Result.finished) {
                     throw "Unable to write the benchmark result to ${resultFile}: $($_.Exception.Message)"
                 }
                 Write-Warning "Skipped one write of the benchmark result: $(ConvertTo-LogText -Text $_.Exception.Message)"
@@ -2052,9 +2054,7 @@ try {
         }
         Write-Information "[$($operation.Definition.Id)] cold: luna $($operation.Definition.Arguments -join ' ')" -InformationAction Continue
         $operation.Status = 'measuring'
-        for ($sample = 1; $sample -le $ColdSamples -and $operation.Status -eq 'measuring'; $sample++) {
-            Invoke-Sample -Operation $operation -State cold
-        }
+        Invoke-Sample -Operation $operation -State cold
         Write-BenchmarkResult -Throttle
     }
     Write-BenchmarkResult
@@ -2111,10 +2111,11 @@ finally {
 }
 $totalTime.Stop()
 
-$measured = @($operations | ForEach-Object { ConvertTo-Measurement -Operation $_ })
+$finalResult = Get-BenchmarkResult -Finished
+$measured = $finalResult.measurements
 if ($ResultPath) {
     try {
-        Write-BenchmarkResult -Finished
+        Write-BenchmarkResult -Result $finalResult
         Write-Information "Benchmark results written to $([System.IO.Path]::GetFullPath($ResultPath))." -InformationAction Continue
     }
     catch {

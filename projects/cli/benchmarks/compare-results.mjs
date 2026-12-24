@@ -42,37 +42,6 @@ export function isBaselineCounter(name) {
   )
 }
 
-export function median(values) {
-  if (values.length === 0) return null
-  const sorted = [...values].sort((left, right) => left - right)
-  const middle = Math.floor(sorted.length / 2)
-  return sorted.length % 2 === 1
-    ? sorted[middle]
-    : (sorted[middle - 1] + sorted[middle]) / 2
-}
-
-/** The statistics the harness records; used to cross-check its output. */
-export function summarize(values) {
-  if (values.length === 0) return null
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  const center = median(values)
-  const variance =
-    values.length < 2
-      ? null
-      : values.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
-        (values.length - 1)
-  return {
-    n: values.length,
-    min: Math.min(...values),
-    max: Math.max(...values),
-    mean,
-    median: center,
-    mad: median(values.map((value) => Math.abs(value - center))),
-    cv: variance === null || mean === 0 ? null : Math.sqrt(variance) / mean,
-    values
-  }
-}
-
 export function validateResults(result) {
   return validate(result, resultSchema)
 }
@@ -655,7 +624,7 @@ export function renderSummary(
         : '') +
       '.',
     '',
-    `Tiers ${configuration.tiers.join(', ')}; ${configuration.coldSamples} cold and up to ${configuration.warmSamples} warm samples per operation; ` +
+    `Tiers ${configuration.tiers.join(', ')}; 1 cold and up to ${configuration.warmSamples} warm samples per operation; ` +
       `${configuration.ociTags} OCI tags; fixtures ${code(result.fixtures.digest.slice(0, 19))}; ` +
       `${result.totalSeconds.toFixed(0)} s in total.`,
     ''

@@ -132,7 +132,6 @@
       "required": [
         "tiers",
         "warmSamples",
-        "coldSamples",
         "ociTags",
         "scenarios",
         "timeBudgetSeconds",
@@ -146,7 +145,7 @@
           "items": { "type": "integer", "minimum": 1 }
         },
         "warmSamples": { "type": "integer", "minimum": 1 },
-        "coldSamples": { "type": "integer", "minimum": 1 },
+
         "ociTags": { "type": "integer", "minimum": 1 },
         "timeBudgetSeconds": { "type": "integer", "minimum": 0 },
         "commandTimeoutSeconds": { "type": "integer", "minimum": 1 },
