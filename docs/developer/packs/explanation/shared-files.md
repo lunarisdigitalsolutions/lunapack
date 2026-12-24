@@ -1,0 +1,172 @@
+# Share files between packs
+
+Some files are written by several packs: `.gitignore`, `package.json`,
+`.husky/pre-commit`, and others. Use one pattern for all of them, so that packs
+combine in any order, keep existing content, and uninstall cleanly.
+
+## The pattern
+
+1. **One core pack owns the entry file.** The entry file is the file that the
+   tool reads, such as `.husky/pre-commit`. Only the core pack decides how that
+   file is created.
+2. **Every other pack adds a contribution.** Choose the first way that the file
+   type supports:
+   - **Named merge strategy.** The pack merges its own part into the entry
+     file with `merge:section`, `merge:json`, or `merge:lines`. Use this where
+     Luna has a merge method for the file type.
+   - **Fragment that the core loads.** The pack copies its own file into a
+     fragment folder, and the entry file of the core pack loads every file in
+     that folder. Use this where Luna has no merge method for the file type, or
+     where the order of the parts matters to the tool.
+3. **No pack copies a file that another pack may also write.** A copy target
+   stops the install when the file already exists, and Luna allows only merge
+   strategies to share a target.
+
+A contributing pack depends on the core pack when the entry file must exist for
+the contribution to work.
+
+## Which way applies to which file
+
+| File                       | Core pack                               | Way                                              |
+| -------------------------- | --------------------------------------- | ------------------------------------------------ |
+| `.gitignore`               | None needed                             | `merge:section`                                  |
+| `.editorconfig`            | None needed                             | `merge:section`                                  |
+| `package.json`             | None needed                             | `merge:json`                                     |
+| `AGENTS.md`                | None needed                             | `merge:section`                                  |
+| `README.md`                | None needed                             | `merge:section`                                  |
+| `.husky/pre-commit`        | The pack that sets up the hook          | Fragments in `.husky/pre-commit.d/`              |
+| `Directory.Build.props`    | The pack that sets up the build         | Fragments in `eng/build/`, loaded by `Import`    |
+| `Directory.Packages.props` | The pack that sets up central packaging | Fragments in `eng/packages/`, loaded by `Import` |
+
+Prefer `merge:section` over `merge:lines` for text files. Luna removes a marker
+section on uninstall, but it leaves merged lines and merged JSON values in the
+file. See [Ownership and safety](ownership-and-safety.md).
+
+## Examples
+
+### `.gitignore`, `.editorconfig`, `AGENTS.md`, `README.md`: marker section
+
+Each pack adds one section with its own markers. The first and the last line of
+the source file are the markers, written as a comment of the file type.
+
+```yaml
+managedFiles:
+  - source: fragments/.gitignore/dotnet-gitignore.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+```
+
+```gitignore
+# BEGIN Lunapack .NET ignores
+**/bin/
+**/obj/
+# END Lunapack .NET ignores
+```
+
+Use the same form for Markdown files, with HTML comments as markers:
+
+```markdown
+<!-- BEGIN Lunapack build commands -->
+
+Run `dotnet build` before you open a pull request.
+
+<!-- END Lunapack build commands -->
+```
+
+Keep the markers unchanged in later versions. Changed markers give consumers a
+second section. In `.editorconfig`, each pack adds a section for its own file
+globs. Later sections win for the same glob, so a pack for one language depends
+on the general pack that it refines.
+
+### `package.json`: JSON merge
+
+Each pack merges only its own keys. Objects merge recursively, so several packs
+can add entries under the same key.
+
+```yaml
+managedFiles:
+  - source: fragments/package.json/lint-staged-css.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+```
+
+```json
+{
+  "lint-staged": {
+    "*.css": "prettier --write"
+  }
+}
+```
+
+Do not set a key that another pack sets to a different value. Use the same form
+for other JSON files that tools read, such as `dotnet-tools.json`,
+`global.json`, and `.vscode/settings.json`.
+
+### `.husky/pre-commit`: fragments that the hook runs
+
+A shell hook runs its commands in order, and Luna has no merge method that
+keeps an order between packs. The core pack owns the hook. It adds a loader to
+the hook with `merge:section`, so that a hook that already exists keeps its
+content. The loader runs every script in a fragment folder:
+
+```sh
+# BEGIN Lunapack pre-commit fragments
+for script in .husky/pre-commit.d/*.sh; do
+  [ -f "$script" ] && sh "$script"
+done
+# END Lunapack pre-commit fragments
+```
+
+Another pack adds one script and depends on the core pack. The number in the
+file name sets the order:
+
+```yaml
+managedFiles:
+  - source: targets/.husky/pre-commit.d/50-lint-staged.sh
+    target: .husky/pre-commit.d/50-lint-staged.sh
+```
+
+### `Directory.Build.props` and `Directory.Packages.props`: fragments that MSBuild imports
+
+Luna has no merge method for XML. The core pack owns the entry file, and the
+entry file imports every fragment:
+
+```xml
+<!-- Directory.Build.props, owned by the core pack -->
+<Project>
+  <Import Project="eng/build/*.props" />
+</Project>
+```
+
+Another pack adds one fragment file and depends on the core pack:
+
+```yaml
+managedFiles:
+  - source: targets/eng/build/Analyzers.props
+    target: eng/build/Analyzers.props
+```
+
+`Directory.Packages.props` works the same way, with fragments under
+`eng/packages/` that contain `PackageVersion` items.
+
+## When a repository already has the file
+
+- **Merge strategy:** Luna keeps the existing content and adds the part of the
+  pack.
+- **Fragments, shell hook:** the core pack adds its loader as a marker section,
+  so the existing hook stays.
+- **Fragments, MSBuild file:** a marker section does not work, because Luna
+  appends it after the closing `</Project>` tag. The core pack copies the entry
+  file with `skip-if-exists` and tells the consumer in an instruction which
+  `Import` line to add to the existing file.
+
+## See also
+
+- [Merge content into shared files](../how-to/merge-managed-content.md) for the
+  merge methods.
+- [Composition and lifecycle](composition-and-lifecycle.md) for the order in
+  which contributions apply.

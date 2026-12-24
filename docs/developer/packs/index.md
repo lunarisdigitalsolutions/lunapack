@@ -30,6 +30,7 @@ Use this guide to author, compose, test, and release versioned LunaPack packs.
 - [Project document reference](reference/project-documents.md)
 - [Pack scope, taxonomy, and naming](explanation/scope-taxonomy-and-naming.md)
 - [Composition and lifecycle](explanation/composition-and-lifecycle.md)
+- [Share files between packs](explanation/shared-files.md)
 - [Ownership and safety](explanation/ownership-and-safety.md)
 
 [catalog]: https://github.com/lunarisdigitalsolutions/lunapack/blob/main/CATALOG.md

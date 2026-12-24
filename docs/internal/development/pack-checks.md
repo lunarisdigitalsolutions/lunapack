@@ -61,7 +61,9 @@ is skipped, because the tests run offline.
 
 `sharedFiles` in `composites.config.json` lists the files that several packs
 write to. The existing-repository test creates each of them before the install,
-when the composite writes to it.
+when the composite writes to it. See
+[Share files between packs](../../developer/packs/explanation/shared-files.md)
+for the pattern that packs follow.
 
 ### Known failures
 
