@@ -93,19 +93,29 @@ internal sealed class PackLifecycleService(
     private async Task<ManifestOperationResult<ProjectState>> LoadMigratedStateAsync(
         string projectDirectory,
         bool requireRegistryChecks = false,
-        bool warnUnavailable = false
+        bool warnUnavailable = false,
+        IReadOnlyList<ProjectConfiguration.RequestedPack>? requestedRoots = null
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
-        return loadedState.Value is { } state
+        return loadedState.Value is { } state && AreSourcesAllowed(state)
             ? await _renameMigrator.MigrateAsync(
                 projectDirectory,
                 state,
                 requireRegistryChecks,
-                warnUnavailable
+                warnUnavailable,
+                requestedRoots
             )
             : loadedState;
     }
+
+    /// <summary>
+    /// Checks project policy without reporting it. A blocked source must not be contacted for
+    /// renames; the calling command reports the policy result itself.
+    /// </summary>
+    private bool AreSourcesAllowed(ProjectState state) =>
+        _policyEvaluator.EvaluateConfiguration(state.Configuration).Value
+            is { HasBlockingFindings: false };
 
     private void WriteRenames(IReadOnlyList<PackRename> renames)
     {
@@ -123,8 +133,11 @@ internal sealed class PackLifecycleService(
         var carried = await _hookAuthorizer.SaveRenamedTrustAsync(projectDirectory, renames);
         if (!carried.IsSuccess)
         {
+            var commands = renames
+                .Select(rename => $"'luna trust pack {rename.NewId} --source {rename.SourceName}'")
+                .Distinct(StringComparer.Ordinal);
             _console.Warning(
-                $"The project was updated, but script approvals for renamed packs could not be carried over: {carried.Error}"
+                $"The project was updated, but script approvals for renamed packs could not be carried over: {carried.Error} Luna asks again before it runs their scripts. To restore an earlier approval, run {string.Join(" or ", commands)}."
             );
         }
     }
@@ -802,10 +815,7 @@ internal sealed class PackLifecycleService(
                 state.Configuration,
                 installationRequest with
                 {
-                    PackReference = PackRenameMigrator.Translate(
-                        requestedPack,
-                        resolvedGraph.Renames
-                    ),
+                    PackReference = PackRenameMigrator.Translate(requestedPack, resolvedGraph),
                 },
                 includeOptional
             )
@@ -849,10 +859,7 @@ internal sealed class PackLifecycleService(
                 state.Configuration,
                 installationRequest with
                 {
-                    PackReference = PackRenameMigrator.Translate(
-                        requestedPack,
-                        resolvedGraph.Renames
-                    ),
+                    PackReference = PackRenameMigrator.Translate(requestedPack, resolvedGraph),
                 },
                 includeOptional,
                 promptParameters
@@ -993,7 +1000,8 @@ internal sealed class PackLifecycleService(
     {
         var loadedState = await LoadMigratedStateAsync(
             projectDirectory,
-            requireRegistryChecks: true
+            requireRegistryChecks: true,
+            requestedRoots: selectedRequestedRoots
         );
         if (loadedState.Value is not { } state)
         {
@@ -1042,7 +1050,8 @@ internal sealed class PackLifecycleService(
     {
         var loadedState = await LoadMigratedStateAsync(
             projectDirectory,
-            requireRegistryChecks: true
+            requireRegistryChecks: true,
+            requestedRoots: selectedRequestedRoots
         );
         if (loadedState.Value is not { } state)
         {
@@ -1161,6 +1170,7 @@ internal sealed class PackLifecycleService(
             {
                 PackReference = PackRenameMigrator.Translate(
                     installationRequest.PackReference,
+                    preparedGraph.Materialization.Graph,
                     preparedGraph.State.Renames
                 ),
             };
@@ -1276,7 +1286,7 @@ internal sealed class PackLifecycleService(
             installationRequest,
             state,
             resolvedGraph,
-            PackRenameMigrator.Translate(packReference, resolvedGraph.Renames)
+            PackRenameMigrator.Translate(packReference, resolvedGraph)
         );
     }
 
@@ -1639,7 +1649,8 @@ internal sealed class PackLifecycleService(
     {
         var loadedState = await LoadMigratedStateAsync(
             projectDirectory,
-            requireRegistryChecks: true
+            requireRegistryChecks: true,
+            requestedRoots: selectedRequestedRoots
         );
         if (loadedState.Value is not { } state)
         {
@@ -1689,10 +1700,7 @@ internal sealed class PackLifecycleService(
         state = nextState;
         var nextConfiguration = state.Configuration with
         {
-            Packs = PackRenameMigrator.TranslateRoots(
-                selectedRequestedRoots,
-                resolvedGraph.Renames
-            ),
+            Packs = PackRenameMigrator.TranslateRoots(selectedRequestedRoots, resolvedGraph),
         };
 
         var materializationResult = await _gitPackMaterializer.MaterializeAsync(
@@ -1883,11 +1891,13 @@ internal sealed class PackLifecycleService(
         }
 
         // Uninstalling must stay possible when a rename cannot be applied.
-        var migration = await _renameMigrator.MigrateAsync(
-            projectDirectory,
-            state,
-            requireRegistryChecks: false
-        );
+        var migration = AreSourcesAllowed(state)
+            ? await _renameMigrator.MigrateAsync(
+                projectDirectory,
+                state,
+                requireRegistryChecks: false
+            )
+            : loadedState;
         if (migration.Value is { } migratedState)
         {
             state = migratedState;

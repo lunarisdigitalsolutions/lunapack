@@ -1,4 +1,8 @@
+using Lunapack.Cli.Catalog;
+using Lunapack.Cli.Packs;
+using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
+using Lunapack.Cli.Sources;
 using Lunapack.Cli.Trust;
 using Lunapack.Cli.UnitTests.TestSupport;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
@@ -201,6 +205,189 @@ public sealed class PackRenameLifecycleTests
         await Assert.That(fixture.Output).Contains("other 1.0.0 is current.");
         await Assert.That(fixture.Output).DoesNotContain("Updated 'other'");
         await Assert.That(fixture.ReadStateFiles()).Contains("id: new");
+    }
+
+    [Test]
+    public async Task Install_WhenRenamedDependencyIsLockedFromOtherSource_Fails()
+    {
+        using var fixture = await RenameFixture.CreateAsync(foreignSource: true);
+        fixture.WritePack("new", "1.0.0", source: "foreign", content: "foreign");
+        await fixture.RunAsync("install", "new@1.0.0");
+        fixture.WritePack("new", "1.0.0", replaces: ["old"]);
+        fixture.WritePack("composite", "1.0.0", dependency: "old");
+        var before = fixture.ReadStateFiles();
+
+        var exitCode = await fixture.TryRunAsync("install", "composite");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert
+            .That(fixture.Output)
+            .Contains("'new@1.0.0' is installed from source 'foreign'");
+        await Assert.That(fixture.ReadStateFiles()).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task Update_WhenOtherSourceAlsoRenamesPack_ReportsOnlyLockedSource()
+    {
+        using var fixture = await RenameFixture.CreateAsync(foreignSource: true);
+        fixture.WritePack("old", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        fixture.WritePack("new", "1.1.0", replaces: ["old"]);
+        fixture.WritePack("unrelated", "1.2.0", replaces: ["old"], source: "foreign");
+
+        var exitCode = await fixture.TryRunAsync("update");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(fixture.Output).Contains("'new@1.1.0'");
+        await Assert.That(fixture.Output).DoesNotContain("unrelated");
+    }
+
+    [Test]
+    [Arguments("uninstall old")]
+    [Arguments("install other")]
+    [Arguments("install other --prompt-parameters")]
+    public async Task Command_WhenPolicyBlocksSource_DoesNotCheckForRenames(string command)
+    {
+        using var fixture = await RenameFixture.CreateAsync();
+        fixture.WritePack("old", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        fixture.RenamePack("old", "new", "1.0.0");
+        // Both claimants are invalid together, so any rename check reports them.
+        fixture.WritePack("new-b", "1.0.0", replaces: ["old"]);
+        fixture.WriteFile(
+            ProjectManifestStore.FileName,
+            fixture.ReadFile(ProjectManifestStore.FileName)
+                + "policy:\n  version: 1\n  enforcement: block\n  sources:\n    deny:\n      - type: local\n"
+        );
+        var before = fixture.ReadStateFiles();
+
+        var exitCode = await fixture.TryRunAsync(command.Split(' '));
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(fixture.Output).DoesNotContain("Several packs replace");
+        await Assert.That(fixture.ReadStateFiles()).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task Update_WhenLaterOldReleaseIsNotDirectlyInstallable_MigratesPack()
+    {
+        using var fixture = await RenameFixture.CreateAsync();
+        fixture.WritePack("old", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        fixture.RenamePack("old", "new", "1.0.0");
+        fixture.WritePack("old", "1.1.0", directInstallable: false);
+
+        await fixture.RunAsync("update");
+
+        await Assert
+            .That((await fixture.LoadStateAsync()).LockFile.Packs.Single().Id)
+            .IsEqualTo("new");
+    }
+
+    [Test]
+    public async Task Install_WhenRootWasRenamedToDependencyOnlyPack_FailsWithoutChanges()
+    {
+        using var fixture = await RenameFixture.CreateAsync();
+        fixture.WritePack("old", "1.0.0");
+        fixture.WritePack("other", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        fixture.DeletePack("old", "1.0.0");
+        fixture.WritePack("new", "1.0.0", replaces: ["old"], directInstallable: false);
+        var before = fixture.ReadStateFiles();
+
+        var exitCode = await fixture.TryRunAsync("install", "other");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(fixture.Output).Contains("not directly installable");
+        await Assert.That(fixture.ReadStateFiles()).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task Update_WhenRenamedVersionIsRequestedAndOldIdContinues_MigratesToThatVersion()
+    {
+        using var fixture = await RenameFixture.CreateAsync();
+        fixture.WritePack("old", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        fixture.RenamePack("old", "new", "1.0.0");
+        fixture.WritePack("old", "1.1.0");
+
+        await fixture.RunAsync("update", "old@1.0.0");
+
+        var state = await fixture.LoadStateAsync();
+        await Assert.That(state.Configuration.Packs.Single().Id).IsEqualTo("new");
+        await Assert.That(state.Configuration.Packs.Single().Version).IsEqualTo("1.0.0");
+        await Assert.That(state.LockFile.Packs.Single().Id).IsEqualTo("new");
+    }
+
+    [Test]
+    public async Task Update_WhenOldIdIsRequestedAtOtherVersion_FailsAndNamesNewId()
+    {
+        using var fixture = await RenameFixture.CreateAsync();
+        fixture.WritePack("old", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        fixture.RenamePack("old", "new", "1.0.0");
+        fixture.WritePack("new", "2.0.0", target: "old.txt");
+        var before = fixture.ReadStateFiles();
+
+        var exitCode = await fixture.TryRunAsync("update", "old@2.0.0");
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(fixture.Output).Contains("Use 'new@2.0.0'");
+        await Assert.That(fixture.ReadStateFiles()).IsEqualTo(before);
+    }
+
+    [Test]
+    [Arguments(null, "new")]
+    [Arguments("1.0", "new")]
+    [Arguments("2.0.0", "old")]
+    public async Task Translate_WhenVersionIsRequested_ReplacesOnlyRenamedVersion(
+        string? version,
+        string expectedId
+    )
+    {
+        var identity = ConfiguredSourceIdentity.Create(
+            new ProjectConfiguration.LocalSource { Name = "local", Path = "source" }
+        );
+        var rename = new PackRename("old", "new", "1.0.0", "local", identity);
+
+        var translated = PackRenameMigrator.Translate(new PackReference("old", version), [rename]);
+
+        await Assert.That(translated.Id).IsEqualTo(expectedId);
+        await Assert.That(translated.Version).IsEqualTo(version);
+    }
+
+    [Test]
+    public async Task UpdatePrompt_WhenRenameIsDeclined_ChangesNothing()
+    {
+        using var fixture = await RenameFixture.CreateAsync(confirmUpdate: _ => false);
+        fixture.WritePack("old", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        fixture.RenamePack("old", "new", "1.0.0");
+        var before = fixture.ReadStateFiles();
+
+        await fixture.RunAsync("update", "--prompt");
+
+        await Assert.That(fixture.ReadStateFiles()).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task UpdatePrompt_WhenOnlyOtherUpdateIsConfirmed_AppliesAndReportsRename()
+    {
+        using var fixture = await RenameFixture.CreateAsync(confirmUpdate: update =>
+            update.RequestedRoot.Id is "other"
+        );
+        fixture.WritePack("old", "1.0.0");
+        fixture.WritePack("other", "1.0.0");
+        await fixture.RunAsync("install", "old");
+        await fixture.RunAsync("install", "other");
+        fixture.RenamePack("old", "new", "1.0.0");
+        fixture.WritePack("other", "2.0.0");
+
+        await fixture.RunAsync("update", "--prompt");
+
+        await Assert.That(fixture.Output).Contains("Updated 'old' to 'new'");
+        await Assert.That(fixture.ReadStateFiles()).Contains("id: new");
+        await Assert.That(fixture.ReadFile("other.txt")).IsEqualTo("other 2.0.0");
     }
 
     [Test]
@@ -682,10 +869,11 @@ public sealed class PackRenameLifecycleTests
         private readonly TestWorkspace _workspace;
         private int _outputStart;
 
-        private RenameFixture()
+        private RenameFixture(Func<AvailablePackUpdate, bool>? confirmUpdate)
         {
             _console.Profile.Width = 400;
             _workspace = new TestWorkspace(
+                confirmUpdate is null ? null : new UpdatePrompter(confirmUpdate),
                 ansiConsole: _console,
                 trustConfirmer: new AcceptingTrustConfirmer()
             );
@@ -695,9 +883,12 @@ public sealed class PackRenameLifecycleTests
 
         public string StandardOutput { get; private set; } = string.Empty;
 
-        public static async Task<RenameFixture> CreateAsync(bool foreignSource = false)
+        public static async Task<RenameFixture> CreateAsync(
+            bool foreignSource = false,
+            Func<AvailablePackUpdate, bool>? confirmUpdate = null
+        )
         {
-            var fixture = new RenameFixture();
+            var fixture = new RenameFixture(confirmUpdate);
             Directory.CreateDirectory(Path.Combine(fixture._workspace.Path, "source"));
             await fixture.RunAsync("init");
             if (foreignSource)
@@ -720,7 +911,8 @@ public sealed class PackRenameLifecycleTests
             bool failHooks = false,
             string? content = null,
             string source = "source",
-            bool draft = false
+            bool draft = false,
+            bool directInstallable = true
         )
         {
             var directory = GetPackDirectory(id, version, source);
@@ -728,6 +920,7 @@ public sealed class PackRenameLifecycleTests
             var manifest =
                 $"id: {id}\nversion: {version}\nlicense: MIT\nauthor: Test Author\n"
                 + (draft ? "draft: true\n" : string.Empty)
+                + (directInstallable ? string.Empty : "directInstallable: false\n")
                 + (
                     replaces is null
                         ? string.Empty
@@ -824,6 +1017,12 @@ public sealed class PackRenameLifecycleTests
                 : OperatingSystem.IsWindows() ? "exit /b 7"
                 : "exit 7";
             return $"  {name}:\n    - type: script\n      command: {shell}\n      arguments:\n        - {argument}\n        - '{command}'\n";
+        }
+
+        private sealed class UpdatePrompter(Func<AvailablePackUpdate, bool> confirm)
+            : IPackUpdatePrompter
+        {
+            public bool Confirm(AvailablePackUpdate update) => confirm(update);
         }
 
         private sealed class AcceptingTrustConfirmer : ITrustConfirmer

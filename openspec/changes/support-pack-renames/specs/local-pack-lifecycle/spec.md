@@ -41,11 +41,33 @@ rename without changing state.
   `new@1.0.0`, and that version leaves the catalog
 - **THEN** LunaPack keeps using the locked release
 
+#### Scenario: Decline a prompted rename
+
+- **WHEN** the user confirms no update in `luna update --prompt`
+- **THEN** LunaPack changes nothing
+
+#### Scenario: Confirm another prompted update
+
+- **WHEN** the user declines a rename but confirms another update
+- **THEN** LunaPack applies the update and all renames, and reports each rename
+
+#### Scenario: Block a source by policy
+
+- **WHEN** project policy blocks a configured source
+- **THEN** LunaPack rejects the command without searching sources for renames
+
+#### Scenario: Detect a changed OCI release
+
+- **WHEN** the locked OCI release of a renamed pack changed in the registry
+- **THEN** `luna outdated` reports an integrity violation and `luna update` fails
+
 ### Requirement: Reject conflicting renames
 
 LunaPack SHALL merge entries for both IDs when version, destination, and remaps
 agree. Otherwise, or when a Luna Link uses the new ID, it SHALL fail before any
-change.
+change. It SHALL also fail when a requested root was renamed to a release that is
+not directly installable, or when a locked pack with the new ID comes from another
+source than the rename.
 
 #### Scenario: Install both IDs with different settings
 

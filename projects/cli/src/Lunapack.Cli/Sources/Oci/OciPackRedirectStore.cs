@@ -166,6 +166,20 @@ internal sealed class OciPackRedirectStore(
             return Failure<bool>(redirectTag.Error!);
         }
 
+        var existing = await FindExistingAsync(
+            projectDirectory,
+            source,
+            location,
+            packId,
+            replacedBy,
+            tag,
+            cancellationToken
+        );
+        if (!existing.IsSuccess || existing.Value)
+        {
+            return existing;
+        }
+
         var pushFailure = await PushAsync(
             projectDirectory,
             source,
@@ -204,6 +218,43 @@ internal sealed class OciPackRedirectStore(
                     redirectTagName,
                     "The registry returned a different redirect after publishing."
                 )
+            );
+    }
+
+    /// <summary>
+    /// Checks again whether the release already has a redirect. Registries have no create-only push
+    /// for tags, so this catches a redirect that appeared since planning. Only immutable tags in the
+    /// registry exclude the remaining race.
+    /// </summary>
+    private async Task<ManifestOperationResult<bool>> FindExistingAsync(
+        string projectDirectory,
+        ProjectConfiguration.OciSource source,
+        Location location,
+        string packId,
+        string replacedBy,
+        string versionTag,
+        CancellationToken cancellationToken
+    )
+    {
+        var current = await ReadAsync(
+            projectDirectory,
+            source,
+            location,
+            packId,
+            versionTag,
+            cancellationToken
+        );
+        if (current.Value is not { } redirect)
+        {
+            return Failure<bool>(current.Error!);
+        }
+
+        return
+            redirect.ReplacedBy is null
+            || string.Equals(redirect.ReplacedBy, replacedBy, StringComparison.Ordinal)
+            ? ManifestOperationResult<bool>.Success(redirect.ReplacedBy is not null)
+            : Failure<bool>(
+                $"OCI source '{source.Name}': '{packId}:{versionTag}' already redirects to '{redirect.ReplacedBy}'."
             );
     }
 

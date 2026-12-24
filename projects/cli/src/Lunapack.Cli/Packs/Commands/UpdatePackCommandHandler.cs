@@ -558,7 +558,7 @@ internal sealed class UpdatePackCommandHandler(
             .IntegrityViolations.Where(violation =>
                 !availability.Updates.Any(update =>
                     string.Equals(
-                        update.RequestedRoot.Id,
+                        update.RenamedFrom ?? update.RequestedRoot.Id,
                         violation.LockedPack.Id,
                         StringComparison.Ordinal
                     )
@@ -579,6 +579,15 @@ internal sealed class UpdatePackCommandHandler(
             .Updates.Where(packUpdatePrompter.Confirm)
             .Select(update => update.RequestedRoot.Id)
             .ToHashSet(StringComparer.Ordinal);
+        if (confirmedIds.Count == 0)
+        {
+            // Applying a confirmed update also applies all renames, but declining all changes nothing.
+            return PackUpdateService.UpdateResult.Success(
+                [],
+                dryRun ? new PackUpdatePlan([]) : null
+            );
+        }
+
         return await packUpdateService.UpdateSelectedAsync(
             projectDirectory,
             confirmedIds,

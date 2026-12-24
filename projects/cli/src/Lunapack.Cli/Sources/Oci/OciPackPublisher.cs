@@ -324,6 +324,7 @@ internal sealed class OciPackPublisher(
             var existing = await FindIdenticalReleaseAsync(
                 projectDirectory,
                 source,
+                pack,
                 target,
                 content,
                 cancellationToken
@@ -584,9 +585,14 @@ internal sealed class OciPackPublisher(
             manifestDigest
         );
 
+    /// <summary>
+    /// Finds a published release with the same content. Its metadata must identify this pack, so a
+    /// redirect never leads to an unusable release.
+    /// </summary>
     private async Task<OciRegistryDescriptor?> FindIdenticalReleaseAsync(
         string projectDirectory,
         ProjectConfiguration.OciSource source,
+        PackManifest pack,
         PublishTarget target,
         OciBlobTransfer content,
         CancellationToken cancellationToken
@@ -606,14 +612,43 @@ internal sealed class OciPackPublisher(
                 ),
             cancellationToken
         );
-        return
-            existing.Value is { } manifest
-            && OciPackArtifact.ReadManifest(manifest.Content).Value is { } artifact
-            && string.Equals(
+        if (
+            existing.Value is not { } manifest
+            || OciPackArtifact.ReadManifest(manifest.Content).Value is not { } artifact
+            || !string.Equals(
                 artifact.Content.Digest,
                 content.Sha256Digest,
                 StringComparison.Ordinal
             )
+        )
+        {
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+        var fetched = await credentialCoordinator.ExecuteAsync(
+            projectDirectory,
+            source,
+            credential =>
+            {
+                buffer.SetLength(0);
+                return registryClient.FetchBlobAsync(
+                    target.Context.Registry,
+                    target.Repository,
+                    artifact.Config,
+                    buffer,
+                    OciDistributionRegistryClient.MaximumMetadataBytes,
+                    credential,
+                    target.Context.PartitionId,
+                    cancellationToken
+                );
+            },
+            cancellationToken
+        );
+        return
+            fetched.IsSuccess
+            && OciPackArtifact.ReadConfig(buffer.ToArray(), artifact).Value is { } config
+            && OciPackArtifact.ValidateReleaseIdentity(config, pack.Id, target.Tag).IsSuccess
             ? manifest.Descriptor
             : null;
     }

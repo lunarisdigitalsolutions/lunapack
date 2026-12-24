@@ -4,6 +4,7 @@ using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
+using NuGet.Versioning;
 
 namespace Lunapack.Cli.Packs.Planning;
 
@@ -21,11 +22,16 @@ internal sealed class PackRenameMigrator(PackCatalog packCatalog, CliConsole con
     /// Whether to warn about unavailable sources. A command checks sources again while planning, so
     /// only one of its checks should warn.
     /// </param>
+    /// <param name="requestedRoots">
+    /// The roots a command is about to apply, or null to use the saved ones. They decide which packs
+    /// follow newer releases of an earlier ID, so an explicit version is not treated as floating.
+    /// </param>
     public async Task<ManifestOperationResult<ProjectState>> MigrateAsync(
         string projectDirectory,
         ProjectState state,
         bool requireRegistryChecks,
-        bool warnUnavailable = true
+        bool warnUnavailable = true,
+        IReadOnlyList<ProjectConfiguration.RequestedPack>? requestedRoots = null
     )
     {
         var targets = new List<PackRedirectTarget>();
@@ -37,7 +43,11 @@ internal sealed class PackRenameMigrator(PackCatalog packCatalog, CliConsole con
             }
 
             var identity = ConfiguredSourceIdentity.Create(source);
-            var requests = CreateRequests(state, identity);
+            var requests = CreateRequests(
+                state,
+                identity,
+                requestedRoots ?? state.Configuration.Packs
+            );
             if (requests.Count == 0)
             {
                 continue;
@@ -154,6 +164,10 @@ internal sealed class PackRenameMigrator(PackCatalog packCatalog, CliConsole con
             : $"Pack '{collision.OldId}' was renamed to '{collision.NewId}', but a link already uses that name. Rename the link first.";
     }
 
+    /// <summary>
+    /// Replaces an earlier ID. A reference to another version stays unchanged, because a rename
+    /// applies to one version only.
+    /// </summary>
     public static PackReference Translate(
         PackReference reference,
         IReadOnlyList<PackRename> renames
@@ -161,26 +175,68 @@ internal sealed class PackRenameMigrator(PackCatalog packCatalog, CliConsole con
     {
         var rename = renames.FirstOrDefault(rename =>
             string.Equals(rename.OldId, reference.Id, StringComparison.Ordinal)
+            && (reference.Version is null || IsSameVersion(rename.Version, reference.Version))
         );
         return rename is null ? reference : new PackReference(rename.NewId, reference.Version);
     }
 
+    /// <summary>
+    /// Replaces an earlier ID after resolution. An unversioned reference stays unchanged when the
+    /// graph still contains its ID, because then only another version was renamed.
+    /// </summary>
+    public static PackReference Translate(PackReference reference, ResolvedPackGraph graph) =>
+        Translate(reference, graph, graph.Renames);
+
+    public static PackReference Translate(
+        PackReference reference,
+        ResolvedPackGraph graph,
+        IReadOnlyList<PackRename> renames
+    ) =>
+        reference.Version is null
+        && graph.Packs.Any(pack =>
+            string.Equals(pack.Manifest.Id, reference.Id, StringComparison.Ordinal)
+        )
+            ? reference
+            : Translate(reference, renames);
+
+    /// <summary>
+    /// Finds the locked releases a pack had before the renames of this operation. Integrity checks
+    /// need them, because a migrated lock entry already describes the new release.
+    /// </summary>
+    public static IEnumerable<ProjectLockFile.ResolvedPack> FindOriginalLockedPacks(
+        ProjectState state,
+        string packId
+    ) =>
+        (state.BeforeRenames ?? state).LockFile.Packs.Where(pack =>
+            string.Equals(pack.Id, packId, StringComparison.Ordinal)
+            || state.Renames.Any(rename =>
+                string.Equals(rename.OldId, pack.Id, StringComparison.Ordinal)
+                && string.Equals(rename.NewId, packId, StringComparison.Ordinal)
+            )
+        );
+
+    private static bool IsSameVersion(string first, string second) =>
+        NuGetVersion.TryParse(first, out var firstVersion)
+        && NuGetVersion.TryParse(second, out var secondVersion)
+        && VersionComparer.VersionRelease.Compare(firstVersion, secondVersion) == 0;
+
     public static List<ProjectConfiguration.RequestedPack> TranslateRoots(
         IReadOnlyList<ProjectConfiguration.RequestedPack> roots,
-        IReadOnlyList<PackRename> renames
+        ResolvedPackGraph graph
     ) =>
         [
             .. roots.Select(root =>
                 root with
                 {
-                    Id = Translate(new PackReference(root.Id, root.Version), renames).Id,
+                    Id = Translate(new PackReference(root.Id, root.Version), graph).Id,
                 }
             ),
         ];
 
     private static List<PackRedirectRequest> CreateRequests(
         ProjectState state,
-        ConfiguredSourceIdentity source
+        ConfiguredSourceIdentity source,
+        IReadOnlyList<ProjectConfiguration.RequestedPack> requestedRoots
     )
     {
         var dependencyIds = state
@@ -195,9 +251,9 @@ internal sealed class PackRenameMigrator(PackCatalog packCatalog, CliConsole con
                     pack.Id,
                     pack.Version,
                     IsFloating: !dependencyIds.Contains(pack.Id)
-                        && state.Configuration.Packs.Exists(root =>
+                        && requestedRoots.Any(root =>
                             string.Equals(root.Id, pack.Id, StringComparison.Ordinal)
-                            && root.Version is null
+                            && (root.Version is null || !IsSameVersion(root.Version, pack.Version))
                         )
                 )),
         ];
@@ -256,12 +312,15 @@ internal sealed class PackRenameMigrator(PackCatalog packCatalog, CliConsole con
         var originalIds = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var root in roots)
         {
-            var next = targets.TryGetValue(root.Id, out var target)
-                ? root with
-                {
-                    Id = target.Rename.NewId,
-                }
-                : root;
+            var isRenamed = targets.TryGetValue(root.Id, out var target);
+            if (isRenamed && !target!.Pack.Manifest.DirectInstallable)
+            {
+                return ManifestOperationResult<List<ProjectConfiguration.RequestedPack>>.Failure(
+                    $"Pack '{root.Id}' was renamed to '{target.Rename.NewId}', which is not directly installable (directInstallable is false). Uninstall '{root.Id}' or keep using it only through another pack."
+                );
+            }
+
+            var next = isRenamed ? root with { Id = target!.Rename.NewId } : root;
             var existing = migrated.Find(pack =>
                 string.Equals(pack.Id, next.Id, StringComparison.Ordinal)
             );

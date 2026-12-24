@@ -73,12 +73,23 @@ use the earlier ID in commands, and Luna shows which pack replaced it.
 without changing files. `luna audit` does not contact sources, so it shows the
 installed ID.
 
+Applying any update also applies all available renames. With
+`luna update --prompt`, declining every update changes nothing. After you confirm
+at least one update, Luna also applies and reports the renames you declined,
+because the earlier IDs may no longer be available.
+
+An earlier ID with a version, such as `luna update old@1.0.0`, refers to the new
+pack only if that version was renamed. Use the new ID for other versions.
+
 The update stops without changes when:
 
 - the latest version of the earlier ID was renamed, but the installed version has
   no matching version under the new ID
 - both IDs are installed with different versions, destinations, or remaps
 - a Luna Link already uses the new ID
+- the new pack is not [directly installable](packs/reference/manifest.md#direct-installability),
+  but the project requests it directly
+- the locked OCI release of the earlier ID was changed in the registry
 
 ## Understand version intent
 

@@ -226,6 +226,7 @@ internal sealed class PackRedirectIndex
             && _catalog.Any(candidate =>
                 string.Equals(candidate.Manifest.Id, request.Id, StringComparison.Ordinal)
                 && candidate.SourceIdentity == source
+                && candidate.Manifest.DirectInstallable
                 && !IsReplaced(candidate)
                 && VersionComparer.VersionRelease.Compare(candidate.Version, version) > 0
             )
@@ -245,14 +246,19 @@ internal sealed class PackRedirectIndex
         ConfiguredSourceIdentity? source,
         string packId,
         string version
-    ) => IsLatestReleaseRenamed(source, packId) ? DescribeUncoveredVersion(packId, version) : null;
+    ) =>
+        IsLatestReleaseRenamed(source, packId)
+            ? DescribeUncoveredVersion(packId, version, source)
+            : null;
 
+    /// <summary>Compares only releases that a requested pack can select.</summary>
     private bool IsLatestReleaseRenamed(ConfiguredSourceIdentity? source, string packId)
     {
         var latestRenamed = _claims
             .Where(claim =>
                 string.Equals(claim.Key.Id, packId, StringComparison.Ordinal)
                 && (source is null || claim.Key.Source == source)
+                && claim.Value.Exists(pack => pack.Manifest.DirectInstallable)
             )
             .Select(claim => claim.Value[0].Version)
             .Max(VersionComparer.VersionRelease);
@@ -260,16 +266,25 @@ internal sealed class PackRedirectIndex
             && !_catalog.Any(pack =>
                 string.Equals(pack.Manifest.Id, packId, StringComparison.Ordinal)
                 && (source is null || pack.SourceIdentity == source)
+                && pack.Manifest.DirectInstallable
                 && !IsReplaced(pack)
                 && VersionComparer.VersionRelease.Compare(pack.Version, latestRenamed) > 0
             );
     }
 
     /// <summary>Explains a rename that exists for the ID, but not for the requested version.</summary>
-    public string? DescribeUncoveredVersion(string packId, string version)
+    /// <param name="source">The only source to consider, or null for a request without a source.</param>
+    public string? DescribeUncoveredVersion(
+        string packId,
+        string version,
+        ConfiguredSourceIdentity? source
+    )
     {
         var claimants = _claims
-            .Where(claim => string.Equals(claim.Key.Id, packId, StringComparison.Ordinal))
+            .Where(claim =>
+                string.Equals(claim.Key.Id, packId, StringComparison.Ordinal)
+                && (source is null || claim.Key.Source == source)
+            )
             .SelectMany(claim => claim.Value)
             .OrderBy(pack => pack.Version, VersionComparer.VersionRelease)
             .Select(pack => $"'{pack.Manifest.Id}@{pack.Manifest.Version}'")

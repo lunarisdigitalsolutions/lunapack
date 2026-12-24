@@ -577,6 +577,14 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                 is { SourceIdentity: not null } lockedTarget
         )
         {
+            if (lockedTarget.SourceIdentity != rename.SourceIdentity)
+            {
+                return ManifestOperationResult<DiscoveredPack>.Failure(
+                    $"Pack '{packId}' was renamed to '{rename.NewId}' in source '{rename.SourceName}', but '{lockedTarget.Id}@{lockedTarget.Version}' is installed from source '{lockedTarget.SourceName}'. A rename applies only within one source.",
+                    ManifestOperationErrorKind.InvalidPackRename
+                );
+            }
+
             var lockedResolution = await PackCatalog.ResolveLockedAsync(
                 projectDirectory,
                 configuration,

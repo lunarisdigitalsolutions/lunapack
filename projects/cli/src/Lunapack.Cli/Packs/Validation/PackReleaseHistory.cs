@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Sources.Git;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
 
 namespace Lunapack.Cli.Packs.Validation;
 
@@ -45,7 +47,7 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
                 "--name-only",
                 "--format=",
                 "-G",
-                $"^id:[[:space:]]*[\"']?{Regex.Escape(packId)}[\"']?[[:space:]]*$",
+                $"^id:[[:space:]]*[\"']?{Regex.Escape(packId)}[\"']?[[:space:]]*(#.*)?$",
                 "--",
                 $":(glob)**/{PackManifestStore.FileName}",
             ],
@@ -84,16 +86,13 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
                     ["show", $"{revision}:./{path}"],
                     cancellationToken
                 );
-                if (manifest is null)
+                if (manifest is null || ReadRelease(manifest) is not { } release)
                 {
                     isComplete = false;
                 }
-                else if (
-                    string.Equals(ReadField(manifest, "id"), packId, StringComparison.Ordinal)
-                    && ReadField(manifest, "version") is { } version
-                )
+                else if (string.Equals(release.Id, packId, StringComparison.Ordinal))
                 {
-                    versions.Add(version);
+                    versions.Add(release.Version);
                 }
             }
         }
@@ -116,11 +115,30 @@ internal sealed class PackReleaseHistory(IGitProcessRunner gitProcessRunner)
         return result.Value?.StandardOutput;
     }
 
-    private static string? ReadField(string manifest, string name) =>
-        SplitLines(manifest)
-            .FirstOrDefault(line => line.StartsWith($"{name}:", StringComparison.Ordinal))
-            ?[(name.Length + 1)..].Trim()
-            .Trim('"', '\'');
+    /// <summary>Reads the ID and version of a manifest, or null when it is not usable.</summary>
+    private static (string Id, string Version)? ReadRelease(string manifest)
+    {
+        try
+        {
+            var stream = new YamlStream();
+            stream.Load(new StringReader(manifest));
+            return
+                stream.Documents is [{ RootNode: YamlMappingNode root }, ..]
+                && ReadScalar(root, "id") is { } id
+                && ReadScalar(root, "version") is { } version
+                ? (id, version)
+                : null;
+        }
+        catch (YamlException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ReadScalar(YamlMappingNode node, string name) =>
+        node.Children.TryGetValue(new YamlScalarNode(name), out var value)
+            ? (value as YamlScalarNode)?.Value
+            : null;
 
     private static string[] SplitLines(string text) =>
         text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

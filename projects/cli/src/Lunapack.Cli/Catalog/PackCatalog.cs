@@ -819,7 +819,11 @@ internal sealed class PackCatalog : IDisposable
 
         return isRenamed || requestedVersion is null
             ? null
-            : new PackRedirectIndex(candidates).DescribeUncoveredVersion(packId, requestedVersion);
+            : new PackRedirectIndex(candidates).DescribeUncoveredVersion(
+                packId,
+                requestedVersion,
+                source: null
+            );
     }
 
     private async Task<
@@ -1474,7 +1478,7 @@ internal sealed class PackCatalog : IDisposable
             {
                 var uncovered =
                     rename is null && requestedVersion is not null
-                        ? index.DescribeUncoveredVersion(packId, requestedVersion)
+                        ? index.DescribeUncoveredVersion(packId, requestedVersion, source: null)
                         : null;
                 var resolved = ResolveFromCatalog(
                     rename is null

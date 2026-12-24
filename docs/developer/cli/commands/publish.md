@@ -47,7 +47,9 @@ When `pack.yml` declares `replaces`, Luna also redirects each earlier ID:
 
 The credentials need push access to all of these repositories. Luna warns about
 versions of an earlier ID that are not renamed yet. Draft packs cannot replace
-published packs.
+published packs. Enable
+[immutable tags](../../advanced/publish-private-packs.md) in the registry so that
+two publishers cannot replace each other's redirects.
 
 If a redirect fails after the pack was published, the command returns nonzero
 and lists what is missing. Run it again with unchanged content to add the missing

@@ -50,6 +50,12 @@ version of an installed ID is renamed but the installed version is not, the upda
 fails. A lock that already records a rename stays usable after the renamed version
 leaves the catalog. `luna audit` stays offline and does not look for renames.
 
+Project policy is checked before sources are searched for renames. A directly
+requested pack cannot move to a release with `directInstallable: false`, but a
+dependency can. A prompted update that applies nothing also migrates nothing. Any
+applied update migrates every rename it finds, because the graph must be resolved
+again and earlier releases may be gone.
+
 Commands that save project state also save the renames they find, in the existing
 project transaction. The renamed pack counts as the same pack: a rename at the
 same version runs no hooks, and a later version runs only update hooks. User
@@ -74,7 +80,15 @@ selecting the earlier release.
 
 Publication checks every replaced release and write access first, then publishes `new:V`, then the
 redirects. A repeated run accepts an existing `new:V` only if its pack content
-digest matches, and adds the missing redirects.
+digest and metadata match, and adds the missing redirects.
+
+The OCI protocol cannot create a tag only if it is absent. Luna checks again
+directly before it adds a redirect, but only registry-enforced immutable tags
+exclude concurrent publishers.
+
+Before a renamed OCI pack is updated, Luna compares the locked `old:V` with the
+registry. A changed release is an integrity violation. A deleted one is accepted,
+because the redirect replaces it.
 
 ### Consequences
 

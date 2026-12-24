@@ -234,7 +234,7 @@ internal sealed class PackUpdateSelectionService(
     {
         var violations = new List<OciReleaseIntegrityViolation>();
         var manifestBudget = new CatalogManifestBudget(state.EffectiveResourceLimits);
-        foreach (var lockedPack in state.LockFile.Packs)
+        foreach (var lockedPack in (state.BeforeRenames ?? state).LockFile.Packs)
         {
             if (lockedPack.OciSource is null)
             {
@@ -257,7 +257,7 @@ internal sealed class PackUpdateSelectionService(
                 );
             }
 
-            var violation = CompareLockedOciRelease(lockedPack, observed.Value);
+            var violation = CompareLockedOciRelease(state, lockedPack, observed.Value);
             if (violation is not null)
             {
                 violations.Add(violation);
@@ -269,12 +269,25 @@ internal sealed class PackUpdateSelectionService(
         );
     }
 
+    /// <summary>
+    /// Compares a locked release, as it was before renames, with its current tag. A renamed release
+    /// may be deleted from the registry, but it must not change.
+    /// </summary>
     internal static OciReleaseIntegrityViolation? CompareLockedOciRelease(
+        ProjectState state,
         ProjectLockFile.ResolvedPack lockedPack,
         CatalogPack? observedPack
     )
     {
         if (lockedPack.OciSource is not { } lockedProvenance)
+        {
+            return null;
+        }
+
+        var isRenamed = state.Renames.Any(rename =>
+            string.Equals(rename.OldId, lockedPack.Id, StringComparison.Ordinal)
+        );
+        if (observedPack is null && isRenamed)
         {
             return null;
         }

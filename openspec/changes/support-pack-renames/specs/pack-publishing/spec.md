@@ -21,6 +21,11 @@ earlier release.
 - **WHEN** the credentials cannot write to the repository of an earlier ID
 - **THEN** publication fails before the new release is published
 
+#### Scenario: Keep a redirect added by another publisher
+
+- **WHEN** another redirect for the same release appears before publication ends
+- **THEN** LunaPack reports the conflict and does not replace that redirect
+
 #### Scenario: Report a partial publication
 
 - **WHEN** the new release is published but a redirect fails

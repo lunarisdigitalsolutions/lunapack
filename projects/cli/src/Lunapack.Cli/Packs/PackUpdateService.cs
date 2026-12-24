@@ -105,11 +105,7 @@ internal sealed class PackUpdateService(
             return UpdateResult.Failure(policyError);
         }
 
-        var migration = await new PackRenameMigrator(packCatalog, console).MigrateAsync(
-            projectDirectory,
-            state,
-            requireRegistryChecks: true
-        );
+        var migration = await MigrateRenamesAsync(projectDirectory, state, packReference);
         if (migration.Value is not { } migratedState)
         {
             return UpdateResult.Failure(migration.Error ?? "Unable to check for renamed packs.");
@@ -119,6 +115,11 @@ internal sealed class PackUpdateService(
         packReference = packReference is null
             ? null
             : PackRenameMigrator.Translate(packReference, state.Renames);
+        if (DescribeOtherRenamedVersion(state, packReference) is { } otherVersion)
+        {
+            return UpdateResult.Failure(otherVersion);
+        }
+
         selectedUpdateIds = selectedUpdateIds
             ?.Select(id =>
                 PackRenameMigrator.Translate(new PackReference(id, null), state.Renames).Id
@@ -166,6 +167,20 @@ internal sealed class PackUpdateService(
             );
     }
 
+    private Task<ManifestOperationResult<ProjectState>> MigrateRenamesAsync(
+        string projectDirectory,
+        ProjectState state,
+        PackReference? packReference
+    ) =>
+        new PackRenameMigrator(packCatalog, console).MigrateAsync(
+            projectDirectory,
+            state,
+            requireRegistryChecks: true,
+            requestedRoots: packReference?.Version is { } version
+                ? ReplaceRootVersion(state, packReference.Id, version)
+                : null
+        );
+
     private string? FindPolicyError(ProjectState state, ScriptExecutionMode scriptMode)
     {
         var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
@@ -186,7 +201,7 @@ internal sealed class PackUpdateService(
         GetLockedOciIntegrityErrorAsync(
             projectDirectory,
             state,
-            update.CurrentPack,
+            update.CurrentPack.Id,
             new CatalogManifestBudget(state.EffectiveResourceLimits)
         );
 
@@ -414,6 +429,36 @@ internal sealed class PackUpdateService(
                 string.Equals(root.Id, nextRoot.Id, StringComparison.Ordinal) ? nextRoot : root
             ),
         ];
+
+    private static List<ProjectConfiguration.RequestedPack> ReplaceRootVersion(
+        ProjectState state,
+        string packId,
+        string version
+    ) =>
+        [
+            .. state.Configuration.Packs.Select(root =>
+                string.Equals(root.Id, packId, StringComparison.Ordinal)
+                    ? root with
+                    {
+                        Version = version,
+                    }
+                    : root
+            ),
+        ];
+
+    /// <summary>
+    /// Explains a request for the earlier ID in a version that was not renamed, although the
+    /// installed version was.
+    /// </summary>
+    private static string? DescribeOtherRenamedVersion(ProjectState state, PackReference? reference)
+    {
+        var rename = state.Renames.FirstOrDefault(rename =>
+            string.Equals(rename.OldId, reference?.Id, StringComparison.Ordinal)
+        );
+        return rename is null
+            ? null
+            : $"Pack '{rename.OldId}' was renamed to '{rename.NewId}' at version '{rename.Version}', which is installed. Use '{rename.NewId}@{reference!.Version}' to select another version.";
+    }
 
     private static List<ProjectConfiguration.RequestedPack> UnpinRoots(
         ProjectState state,
@@ -722,31 +767,42 @@ internal sealed class PackUpdateService(
     private async Task<string?> GetLockedOciIntegrityErrorAsync(
         string projectDirectory,
         ProjectState state,
-        ProjectLockFile.ResolvedPack lockedPack,
+        string packId,
         CatalogManifestBudget manifestBudget
     )
     {
-        if (lockedPack.OciSource is null)
+        foreach (var lockedPack in PackRenameMigrator.FindOriginalLockedPacks(state, packId))
         {
-            return null;
+            if (lockedPack.OciSource is null)
+            {
+                continue;
+            }
+
+            var observed = await packCatalog.ResolveLockedOciTagAsync(
+                projectDirectory,
+                state.Configuration,
+                lockedPack,
+                state.EffectiveResourceLimits,
+                manifestBudget
+            );
+            if (!observed.IsSuccess)
+            {
+                return observed.Error
+                    ?? $"Unable to verify locked OCI release '{lockedPack.Id}@{lockedPack.Version}'.";
+            }
+
+            var violation = PackUpdateSelectionService.CompareLockedOciRelease(
+                state,
+                lockedPack,
+                observed.Value
+            );
+            if (violation is not null)
+            {
+                return violation.Message;
+            }
         }
 
-        var observed = await packCatalog.ResolveLockedOciTagAsync(
-            projectDirectory,
-            state.Configuration,
-            lockedPack,
-            state.EffectiveResourceLimits,
-            manifestBudget
-        );
-        if (!observed.IsSuccess)
-        {
-            return observed.Error
-                ?? $"Unable to verify locked OCI release '{lockedPack.Id}@{lockedPack.Version}'.";
-        }
-
-        return PackUpdateSelectionService
-            .CompareLockedOciRelease(lockedPack, observed.Value)
-            ?.Message;
+        return null;
     }
 
     private async Task<string?> ValidateUnchangedRootOciIntegrityAsync(
@@ -772,7 +828,7 @@ internal sealed class PackUpdateService(
             var integrityError = await GetLockedOciIntegrityErrorAsync(
                 projectDirectory,
                 state,
-                currentPack,
+                currentPack.Id,
                 manifestBudget
             );
             if (integrityError is not null)

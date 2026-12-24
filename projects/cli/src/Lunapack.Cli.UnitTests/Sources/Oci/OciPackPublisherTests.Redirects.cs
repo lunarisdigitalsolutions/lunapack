@@ -4,6 +4,7 @@ using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Catalog;
+using Lunapack.Cli.Packs;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Packs.Publishing;
@@ -106,6 +107,105 @@ public sealed partial class OciPackPublisherTests
         await Assert.That(result.Error).Contains("already exists");
         await Assert.That(registry.FindManifest(OldRepository, RedirectTag)).IsNull();
     }
+
+    [Test]
+    public async Task Publish_WhenExistingReleaseHasInvalidMetadata_AddsNoRedirect()
+    {
+        var registry = new FakeOciRegistryClient();
+        await PublishAsync(registry, "old", "1.0.0");
+        await PublishAsync(registry, "new", "1.0.0", "old");
+        registry.RemoveTag(OldRepository, RedirectTag);
+        var release = registry.FindManifest(NewRepository, "1.0.0").RequireNotNull();
+        var artifact = OciPackArtifact.ReadManifest(release.Content).RequireValue();
+        registry.SubstituteBlob(NewRepository, artifact.Config.Digest, "{}"u8.ToArray());
+
+        var result = await TryPublishAsync(registry, "new", "1.0.0", "old");
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("already exists");
+        await Assert.That(registry.FindManifest(OldRepository, RedirectTag)).IsNull();
+    }
+
+    [Test]
+    public async Task PublishRedirect_WhenOtherRedirectAppeared_DoesNotOverwriteIt()
+    {
+        var registry = new FakeOciRegistryClient();
+        await PushRedirectAsync(registry, "old", "other", "1.0.0");
+        var existing = registry.FindManifest(OldRepository, RedirectTag);
+
+        var result = await TryPushRedirectAsync(registry, "old", "new", "1.0.0");
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("already redirects to 'other'");
+        await Assert.That(registry.FindManifest(OldRepository, RedirectTag)).IsEqualTo(existing);
+    }
+
+    [Test]
+    public async Task Update_WhenRenamedReleaseWasMoved_ReportsIntegrityViolation()
+    {
+        var registry = new FakeOciRegistryClient { ReturnPublishedRepositories = true };
+        var oldRelease = await PublishAsync(registry, "old", "1.0.0");
+        await PublishAsync(registry, "new", "1.0.0", "old");
+        var movedRelease = oldRelease with { ManifestDigest = $"sha256:{new string('0', 64)}" };
+
+        var (availability, all, named) = await CheckUpdatesAsync(registry, movedRelease);
+
+        var violation = availability.RequireValue().IntegrityViolations.Single();
+        await Assert.That(violation.LockedPack.Id).IsEqualTo("old");
+        await Assert.That(all.Error).IsEqualTo(violation.Message);
+        await Assert.That(named.Error).IsEqualTo(violation.Message);
+    }
+
+    [Test]
+    public async Task Update_WhenRenamedReleaseWasDeleted_ReportsNoIntegrityViolation()
+    {
+        var registry = new FakeOciRegistryClient { ReturnPublishedRepositories = true };
+        var oldRelease = await PublishAsync(registry, "old", "1.0.0");
+        await PublishAsync(registry, "new", "1.0.0", "old");
+        registry.RemoveTag(OldRepository, "1.0.0");
+
+        var (availability, _, _) = await CheckUpdatesAsync(registry, oldRelease);
+
+        await Assert.That(availability.RequireValue().IntegrityViolations).IsEmpty();
+        await Assert
+            .That(availability.RequireValue().Updates.Single().RenamedFrom)
+            .IsEqualTo("old");
+    }
+
+    private static Task<(
+        ManifestOperationResult<PackUpdateAvailability> Availability,
+        PackUpdateService.UpdateResult All,
+        PackUpdateService.UpdateResult Named
+    )> CheckUpdatesAsync(FakeOciRegistryClient registry, OciSourceProvenance lockedRelease) =>
+        WithCatalogAsync(registry, async catalog =>
+        {
+            var fileSystem = CreateFileSystem();
+            var console = TestConsole.Create();
+            var stateStore = new ProjectStateStore(fileSystem);
+            var saved = await stateStore.SaveAsync(
+                _projectDirectory,
+                CreateRenameState(lockedRelease)
+            );
+            await Assert.That(saved.IsSuccess).IsTrue().Because(saved.Error ?? string.Empty);
+            var lifecycle = CreatePackLifecycleService(fileSystem, catalog, stateStore, console);
+            var selection = new PackUpdateSelectionService(catalog, stateStore, lifecycle, console);
+            var updates = new PackUpdateService(
+                fileSystem,
+                catalog,
+                lifecycle,
+                stateStore,
+                console
+            );
+            return (
+                await selection.GetAvailableAsync(_projectDirectory),
+                await updates.UpdateAsync(_projectDirectory, packReference: null, dryRun: true),
+                await updates.UpdateAsync(
+                    _projectDirectory,
+                    new PackReference("old", null),
+                    dryRun: true
+                )
+            );
+        });
 
     [Test]
     public async Task Publish_WhenOtherPackAlreadyReplacesRelease_Fails()
@@ -446,9 +546,20 @@ public sealed partial class OciPackPublisherTests
         string version
     )
     {
+        var pushed = await TryPushRedirectAsync(registry, oldId, newId, version);
+        await Assert.That(pushed.IsSuccess).IsTrue().Because(pushed.Error ?? string.Empty);
+    }
+
+    private static async Task<ManifestOperationResult<bool>> TryPushRedirectAsync(
+        FakeOciRegistryClient registry,
+        string oldId,
+        string newId,
+        string version
+    )
+    {
         var source = CreateSource();
         using var coordinator = CreateCoordinator();
-        var pushed = await new OciPackRedirectStore(registry, coordinator).PublishAsync(
+        return await new OciPackRedirectStore(registry, coordinator).PublishAsync(
             _projectDirectory,
             source,
             new OciPackRedirectStore.Location(new Uri(source.Url), "partition"),
@@ -457,7 +568,6 @@ public sealed partial class OciPackPublisherTests
             version,
             CancellationToken.None
         );
-        await Assert.That(pushed.IsSuccess).IsTrue().Because(pushed.Error ?? string.Empty);
     }
 
     private static Task<ManifestOperationResult<DiscoveredPack>> ResolveAsync(
