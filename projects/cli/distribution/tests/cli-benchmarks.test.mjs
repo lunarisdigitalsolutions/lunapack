@@ -951,11 +951,8 @@ test('a report without samples or compared counters does not read as clean', () 
   // The harness stopped right after its first write.
   const early = createResults([], { finished: false })
   assert.match(render(early), /- \*\*No operation was measured\.\*\*/)
-  assert.match(
-    render(early),
-    /- \*\*3 baseline operations are missing from the result\*\*/
-  )
-  assert.doesNotMatch(render(early), /\nNone: /)
+  // It had not listed its operations yet, which is not the same as losing them.
+  assert.doesNotMatch(render(early), /\nNone: |are missing from the result\*\*/)
 
   // Measured, but nothing the baseline knows.
   const unknown = createResults([

@@ -561,7 +561,8 @@ function renderFindings(result, { scaling, counters, failures }) {
       '- **No counter was compared with the committed baseline.** None of the measured operations has baseline counters.'
     )
   }
-  if (counters?.absent.length > 0) {
+  // A harness that stopped before it listed its operations lost none of them.
+  if (counters?.absent.length > 0 && result.measurements.length > 0) {
     lines.push(
       `- **${counters.absent.length} baseline operations are missing from the result** although its tiers and scenarios cover them: ` +
         `${idList(counters.absent)}. The harness no longer runs them, or the baseline is out of date.`
