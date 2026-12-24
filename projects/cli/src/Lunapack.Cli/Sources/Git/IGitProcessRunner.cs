@@ -1,4 +1,3 @@
-using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
 
 namespace Lunapack.Cli.Sources.Git;
@@ -46,85 +45,15 @@ internal interface IGitProcessRunner
             )
         );
 
-    async Task<ManifestOperationResult<GitProcessOutput>> RunBoundedAsync(
-        IReadOnlyList<string> arguments,
-        TimeSpan timeout,
-        long standardOutputByteLimit,
-        string outputName,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var result = await RunAsync(arguments, timeout, cancellationToken);
-        if (result.Value is not { } output)
-        {
-            return result;
-        }
-
-        var byteCount = Encoding.UTF8.GetByteCount(output.StandardOutput);
-        return output.StandardOutputTruncated || byteCount > standardOutputByteLimit
-            ? ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} exceeds its {standardOutputByteLimit} byte limit (at least {byteCount} bytes read).",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            )
-            : result;
-    }
-
-    async Task<ManifestOperationResult<GitProcessOutput>> RunBoundedRecordsAsync(
-        IReadOnlyList<string> arguments,
-        TimeSpan timeout,
-        long recordLimit,
-        string outputName,
-        byte recordSeparator,
-        long? outputByteLimit = null,
-        long? recordByteLimit = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var result = await RunAsync(arguments, timeout, cancellationToken);
-        if (result.Value is not { } output)
-        {
-            return result;
-        }
-
-        var records = output.StandardOutput.Split(
-            (char)recordSeparator,
-            StringSplitOptions.RemoveEmptyEntries
-        );
-        if (records.Length > recordLimit)
-        {
-            return ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} exceeds its {recordLimit} record limit (at least {records.Length} records read).",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            );
-        }
-
-        var outputByteCount = Encoding.UTF8.GetByteCount(output.StandardOutput);
-        if (
-            output.StandardOutputTruncated
-            || (outputByteLimit is { } byteLimit && outputByteCount > byteLimit)
-        )
-        {
-            var effectiveLimit = outputByteLimit ?? outputByteCount;
-            return ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} exceeds its {effectiveLimit} byte limit (at least {outputByteCount} bytes read).",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            );
-        }
-
-        if (
-            recordByteLimit is { } singleRecordByteLimit
-            && records.Any(record => Encoding.UTF8.GetByteCount(record) > singleRecordByteLimit)
-        )
-        {
-            return ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} record exceeds its {singleRecordByteLimit} byte limit.",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            );
-        }
-
-        return result;
-    }
-
+    /// <summary>
+    /// Runs Git and returns its standard output, failing when it exceeds
+    /// <paramref name="standardOutputByteLimit"/>.
+    /// </summary>
+    /// <remarks>
+    /// The default applies the limit to what <see cref="RunAsync(IReadOnlyList{string}, TimeSpan, GitTransportMode, string?, CancellationToken)"/>
+    /// captured, which suits runners that return complete output. A runner whose capture is
+    /// smaller than the limit must implement this member and size its capture to the limit.
+    /// </remarks>
     async Task<ManifestOperationResult<GitProcessOutput>> RunBoundedAsync(
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
@@ -133,90 +62,42 @@ internal interface IGitProcessRunner
         GitTransportMode transportMode,
         string? repositoryUrl,
         CancellationToken cancellationToken
-    )
-    {
-        var result = await RunAsync(
-            arguments,
-            timeout,
-            transportMode,
-            repositoryUrl,
-            cancellationToken
+    ) =>
+        GitBoundedOutput.ApplyByteLimit(
+            await RunAsync(arguments, timeout, transportMode, repositoryUrl, cancellationToken),
+            standardOutputByteLimit,
+            outputName
         );
-        if (result.Value is not { } output)
-        {
-            return result;
-        }
 
-        var byteCount = Encoding.UTF8.GetByteCount(output.StandardOutput);
-        return output.StandardOutputTruncated || byteCount > standardOutputByteLimit
-            ? ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} exceeds its {standardOutputByteLimit} byte limit (at least {byteCount} bytes read).",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            )
-            : result;
-    }
-
+    /// <summary>
+    /// Runs Git and returns its standard output as records split by
+    /// <paramref name="recordSeparator"/>, failing when the output exceeds
+    /// <paramref name="recordLimit"/>, <paramref name="outputByteLimit"/> or
+    /// <paramref name="recordByteLimit"/>.
+    /// </summary>
+    /// <remarks>
+    /// The default applies the limits to what <see cref="RunAsync(IReadOnlyList{string}, TimeSpan, GitTransportMode, string?, CancellationToken)"/>
+    /// captured, which suits runners that return complete output. A runner whose capture is
+    /// smaller than the limit must implement this member and size its capture to the limit.
+    /// </remarks>
     async Task<ManifestOperationResult<GitProcessOutput>> RunBoundedRecordsAsync(
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
         long recordLimit,
         string outputName,
         byte recordSeparator,
-        long? outputByteLimit,
+        long outputByteLimit,
         long? recordByteLimit,
         GitTransportMode transportMode,
         string? repositoryUrl,
         CancellationToken cancellationToken
-    )
-    {
-        var result = await RunAsync(
-            arguments,
-            timeout,
-            transportMode,
-            repositoryUrl,
-            cancellationToken
+    ) =>
+        GitBoundedOutput.ApplyRecordLimits(
+            await RunAsync(arguments, timeout, transportMode, repositoryUrl, cancellationToken),
+            recordLimit,
+            outputName,
+            recordSeparator,
+            outputByteLimit,
+            recordByteLimit
         );
-        if (result.Value is not { } output)
-        {
-            return result;
-        }
-
-        var records = output.StandardOutput.Split(
-            (char)recordSeparator,
-            StringSplitOptions.RemoveEmptyEntries
-        );
-        if (records.Length > recordLimit)
-        {
-            return ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} exceeds its {recordLimit} record limit (at least {records.Length} records read).",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            );
-        }
-
-        var outputByteCount = Encoding.UTF8.GetByteCount(output.StandardOutput);
-        if (
-            output.StandardOutputTruncated
-            || (outputByteLimit is { } byteLimit && outputByteCount > byteLimit)
-        )
-        {
-            var effectiveLimit = outputByteLimit ?? outputByteCount;
-            return ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} exceeds its {effectiveLimit} byte limit (at least {outputByteCount} bytes read).",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            );
-        }
-
-        if (
-            recordByteLimit is { } singleRecordByteLimit
-            && records.Any(record => Encoding.UTF8.GetByteCount(record) > singleRecordByteLimit)
-        )
-        {
-            return ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} record exceeds its {singleRecordByteLimit} byte limit.",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            );
-        }
-
-        return result;
-    }
 }

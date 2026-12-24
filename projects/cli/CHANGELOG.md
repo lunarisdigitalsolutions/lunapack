@@ -27,6 +27,12 @@ Update this section before creating a release tag.
   not managed by LunaPack". Luna reports the target as skipped and does not
   record it in `lunapack-lock.yml`, so later updates and `luna uninstall` leave
   the file unchanged.
+- `luna install` and `luna update` now work with an external Git source whose
+  source path holds many files. Before, they failed as soon as the file listing
+  of that path was longer than 65,536 characters, at about 770 files, with
+  "External source snapshot enumeration exceeds its 67108864 byte limit (at
+  least 65536 bytes read)". A listing that does exceed the 64 MiB limit still
+  fails, and the error now states how many bytes were read.
 
 ## Version 1.12.0 - 2026-12-24
 

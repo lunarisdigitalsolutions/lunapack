@@ -183,18 +183,7 @@ internal sealed class GitProcessRunner : IGitProcessRunner
             ProcessCapture.ForByteLimit(standardOutputByteLimit),
             cancellationToken
         );
-        if (result.Value is not { } output)
-        {
-            return result;
-        }
-
-        var byteCount = Encoding.UTF8.GetByteCount(output.StandardOutput);
-        return output.StandardOutputTruncated || byteCount > standardOutputByteLimit
-            ? ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} exceeds its {standardOutputByteLimit} byte limit (at least {byteCount} bytes read).",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            )
-            : result;
+        return GitBoundedOutput.ApplyByteLimit(result, standardOutputByteLimit, outputName);
     }
 
     public async Task<ManifestOperationResult<GitProcessOutput>> RunBoundedRecordsAsync(
@@ -203,7 +192,7 @@ internal sealed class GitProcessRunner : IGitProcessRunner
         long recordLimit,
         string outputName,
         byte recordSeparator,
-        long? outputByteLimit,
+        long outputByteLimit,
         long? recordByteLimit,
         GitTransportMode transportMode,
         string? repositoryUrl,
@@ -215,53 +204,17 @@ internal sealed class GitProcessRunner : IGitProcessRunner
             timeout,
             transportMode,
             repositoryUrl,
-            outputByteLimit is { } captureLimit
-                ? ProcessCapture.ForByteLimit(captureLimit)
-                : ProcessCapture.Diagnostic,
+            ProcessCapture.ForByteLimit(outputByteLimit),
             cancellationToken
         );
-        if (result.Value is not { } output)
-        {
-            return result;
-        }
-
-        var records = output.StandardOutput.Split(
-            (char)recordSeparator,
-            StringSplitOptions.RemoveEmptyEntries
+        return GitBoundedOutput.ApplyRecordLimits(
+            result,
+            recordLimit,
+            outputName,
+            recordSeparator,
+            outputByteLimit,
+            recordByteLimit
         );
-        if (records.Length > recordLimit)
-        {
-            return ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} exceeds its {recordLimit} record limit (at least {records.Length} records read).",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            );
-        }
-
-        var outputByteCount = Encoding.UTF8.GetByteCount(output.StandardOutput);
-        if (
-            output.StandardOutputTruncated
-            || (outputByteLimit is { } byteLimit && outputByteCount > byteLimit)
-        )
-        {
-            var effectiveLimit = outputByteLimit ?? outputByteCount;
-            return ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} exceeds its {effectiveLimit} byte limit (at least {outputByteCount} bytes read).",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            );
-        }
-
-        if (
-            recordByteLimit is { } singleRecordByteLimit
-            && records.Any(record => Encoding.UTF8.GetByteCount(record) > singleRecordByteLimit)
-        )
-        {
-            return ManifestOperationResult<GitProcessOutput>.Failure(
-                $"{outputName} record exceeds its {singleRecordByteLimit} byte limit.",
-                ManifestOperationErrorKind.ResourceLimitExceeded
-            );
-        }
-
-        return result;
     }
 
     private async Task<ManifestOperationResult<GitProcessOutput>> ExecuteConfiguredAsync(
