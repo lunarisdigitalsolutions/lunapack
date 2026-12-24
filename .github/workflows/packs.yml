@@ -6,7 +6,8 @@ on:
       - main
     paths:
       - 'projects/packs/**'
-      - '.github/actions/packs/**'
+      - '.github/actions/packs/validate/**'
+      - '.github/actions/packs/catalog/**'
       - '.github/workflows/packs.yml'
       - 'scripts/packs/**'
       - 'CATALOG.md'
