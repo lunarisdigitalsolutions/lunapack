@@ -1187,6 +1187,25 @@ function Read-RegistryLog {
     }
 }
 
+# Marker requests carry no data, but like the CLI they only talk to a server
+# whose certificate chains to the root generated for this registry and names
+# the loopback address. No certificate store of the machine is consulted.
+function New-FixtureTlsHandler {
+    param(
+        [Parameter(Mandatory)]
+        [string]$CaCertificatePath
+    )
+
+    $policy = [System.Security.Cryptography.X509Certificates.X509ChainPolicy]::new()
+    $policy.TrustMode = [System.Security.Cryptography.X509Certificates.X509ChainTrustMode]::CustomRootTrust
+    $policy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+    $policy.DisableCertificateDownloads = $true
+    $policy.CustomTrustStore.ImportFromPemFile($CaCertificatePath)
+    $handler = [System.Net.Http.SocketsHttpHandler]::new()
+    $handler.SslOptions.CertificateChainPolicy = $policy
+    return $handler
+}
+
 # Zot logs a request after answering it, so the log can trail the client by a
 # moment. A marker request that has become visible in the log bounds everything
 # Zot logged before it. Returns the log text from the offset up to the end of
@@ -1967,11 +1986,9 @@ try {
             StateDirectory    = $registryState.StateDirectory
             LogPath           = Join-Path $registryState.StateDirectory 'registry-stdout.log'
         }
-        # Marker requests only reach the fixture on loopback and carry no data.
-        $handler = [System.Net.Http.HttpClientHandler]::new()
-        $handler.ServerCertificateCustomValidationCallback =
-            [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
-        $registryClient = [System.Net.Http.HttpClient]::new($handler)
+        $registryClient = [System.Net.Http.HttpClient]::new(
+            (New-FixtureTlsHandler -CaCertificatePath $registry.CaCertificatePath)
+        )
         $registryClient.Timeout = [TimeSpan]::FromSeconds(10)
         # Minutes can pass between two markers; a kept connection would be stale.
         $registryClient.DefaultRequestHeaders.ConnectionClose = $true

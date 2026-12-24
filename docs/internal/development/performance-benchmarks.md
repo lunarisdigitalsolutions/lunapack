@@ -193,7 +193,9 @@ group has `stable: false` and lists every sampled value under `unstable`.
 
 Zot writes a request to its log after answering it. The harness sends a marker
 request before and after each OCI command and waits until the markers appear
-in the log, so that the lines in between belong to that command.
+in the log, so that the lines in between belong to that command. Like the CLI,
+the marker client accepts only a certificate that chains to the root generated
+for this registry.
 
 ## Read the comparison
 
