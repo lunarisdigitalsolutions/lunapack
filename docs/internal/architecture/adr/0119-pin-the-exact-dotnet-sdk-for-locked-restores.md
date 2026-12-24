@@ -57,8 +57,12 @@ refresh steps when they differ. CI actions run it before each locked restore.
 PowerShell is installed.
 
 An SDK change updates `global.json` and the lock files together, as described
-in [Build and lock files](../../development/build-lock-files.md). This
-replaces the feature-band selection of ADR-0115; its other decisions stand.
+in [Build and lock files](../../development/build-lock-files.md).
+
+This decision supersedes [ADR-0115](0115-target-dotnet-11.md). Its .NET 11
+target for the CLI and its tests and its use of the framework's default stable
+C# language version remain in force. Only its feature-band SDK selection is
+replaced.
 
 ### Consequences
 
