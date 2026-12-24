@@ -47,26 +47,65 @@ runtime. SDK `11.0.101` requests `11.0.1`, for example. The CLI lock file
 records these versions for every release runtime, so another SDK patch makes
 locked restore fail with `NU1004`.
 
-Install the pinned SDK from the repository root with the official
-[dotnet-install script](https://learn.microsoft.com/dotnet/core/tools/dotnet-install-script),
-or pick the same version from the
-[.NET download page](https://dotnet.microsoft.com/download/dotnet):
-
-```powershell
-./dotnet-install.ps1 -JSonFile global.json
-```
-
-```bash
-./dotnet-install.sh --jsonfile global.json
-```
-
-SDK versions install side by side, so the pinned SDK does not replace a newer
-one that other repositories use.
-
 In CI, every workflow and action passes `global.json` to `actions/setup-dotnet`
 through `global-json-file`. With roll-forward disabled the action installs
 that exact version, and SDKs preinstalled on the runner image are ignored. Do
 not add a `dotnet-version` input.
+
+### Install the pinned SDK
+
+Install the version that `sdk.version` in `global.json` names. The examples
+use `11.0.101`. SDK versions install side by side, so the pinned SDK does not
+replace a newer one that other repositories use.
+
+Prefer a machine-wide installation. It works in every new shell without
+further setup:
+
+- Download the installer for the exact version from the
+  [.NET 11 download page](https://dotnet.microsoft.com/download/dotnet/11.0).
+  The page lists every SDK release.
+- On Windows, WinGet installs an exact version:
+
+  ```powershell
+  winget install Microsoft.DotNet.SDK.11 --version 11.0.101
+  ```
+
+- Package managers that offer only the newest patch cannot install an older
+  pin. Use the download page or the script below instead.
+
+Run `dotnet --list-sdks` to confirm that the pinned version is listed.
+
+Without administrator rights, use the official
+[dotnet-install script](https://learn.microsoft.com/dotnet/core/tools/dotnet-install-script).
+Microsoft intends it for CI. It copies the SDK into a directory, registers
+nothing, and changes `PATH` only for the session that runs it. Run these
+commands from the repository root.
+
+Windows PowerShell:
+
+```powershell
+Invoke-WebRequest 'https://dot.net/v1/dotnet-install.ps1' -OutFile "$env:TEMP/dotnet-install.ps1"
+& "$env:TEMP/dotnet-install.ps1" -JSonFile global.json -InstallDir "$HOME/.dotnet"
+$env:DOTNET_ROOT = "$HOME/.dotnet"
+$env:PATH = "$env:DOTNET_ROOT;$env:PATH"
+```
+
+Linux and macOS:
+
+```bash
+curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+bash /tmp/dotnet-install.sh --jsonfile global.json --install-dir "$HOME/.dotnet"
+export DOTNET_ROOT="$HOME/.dotnet"
+export PATH="$DOTNET_ROOT:$PATH"
+```
+
+The last two lines put that directory's `dotnet` ahead of a machine-wide one.
+They apply to the current shell only. A new shell selects the machine-wide
+`dotnet` again and the check fails, so add both lines to your shell profile to
+keep the setting. That `dotnet` finds only the SDKs in its own directory;
+install any other version you need there as well. If the directory already
+holds a newer SDK, add `-SkipNonVersionedFiles` (`--skip-non-versioned-files`
+in Bash) so that older host files do not replace the newer ones.
 
 ### Check the alignment
 

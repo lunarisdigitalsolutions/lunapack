@@ -19,7 +19,9 @@ questions and [Security](SECURITY.md) for vulnerability reports.
 Install the exact .NET SDK version pinned in `global.json` and a supported
 Node.js release. A newer SDK patch alone is not accepted, because the SDK
 selects package versions that the lock files record. SDK versions install side
-by side. From the repository root, restore pinned dependencies and local tools:
+by side; see
+[Install the pinned SDK](docs/internal/development/build-lock-files.md#install-the-pinned-sdk).
+From the repository root, restore pinned dependencies and local tools:
 
 ```powershell
 dotnet restore projects/cli/src/Lunapack.slnx --locked-mode

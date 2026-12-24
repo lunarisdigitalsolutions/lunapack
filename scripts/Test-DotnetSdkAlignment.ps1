@@ -149,9 +149,9 @@ function Write-Remediation {
     $lines = @(
         ''
         "If you did not intend to change the SDK, install .NET SDK $RequestedSdk, the version pinned in global.json, and retry:"
-        '  PowerShell:  ./dotnet-install.ps1 -JSonFile global.json   (script: https://dot.net/v1/dotnet-install.ps1)'
-        '  Bash:        ./dotnet-install.sh --jsonfile global.json   (script: https://dot.net/v1/dotnet-install.sh)'
-        "  Installers:  https://dotnet.microsoft.com/download/dotnet/$channel"
+        "  Installers:       https://dotnet.microsoft.com/download/dotnet/$channel"
+        '  Other ways:       docs/internal/development/build-lock-files.md#install-the-pinned-sdk'
+        '  Installed SDKs:   dotnet --list-sdks'
         ''
         'To move to another SDK deliberately, change the pin and the locks in one commit:'
         '  1. Set sdk.version in global.json to the new SDK and keep "rollForward": "disable".'

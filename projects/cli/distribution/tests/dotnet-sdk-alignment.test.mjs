@@ -209,8 +209,15 @@ function assertExplainsRecovery(output) {
     output,
     /install \.NET SDK 11\.0\.101, the version pinned in global\.json/
   )
-  assert.match(output, /dotnet-install\.ps1 -JSonFile global\.json/)
-  assert.match(output, /dotnet-install\.sh --jsonfile global\.json/)
+  assert.match(
+    output,
+    /https:\/\/dotnet\.microsoft\.com\/download\/dotnet\/11\.0/
+  )
+  assert.match(
+    output,
+    /docs\/internal\/development\/build-lock-files\.md#install-the-pinned-sdk/
+  )
+  assert.match(output, /dotnet --list-sdks/)
   assert.match(
     output,
     /dotnet restore projects\/cli\/src\/Lunapack\.slnx --force-evaluate/
