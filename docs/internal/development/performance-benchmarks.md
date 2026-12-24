@@ -363,15 +363,35 @@ many Git processes or registry requests a command needs, or after a Zot or Git
 update changes them:
 
 ```powershell
+./build.ps1
+./scripts/Measure-CliPerformance.ps1 `
+  -LunaPath ./publish/luna.exe `
+  -ResultPath ./artifacts/cli-benchmark.json
 node projects/cli/benchmarks/compare-results.mjs `
   --results ./artifacts/cli-benchmark.json `
   --write-baseline projects/cli/benchmarks/baseline-counters.json
 ```
 
-Use a run with the default tiers and tag count and without a time budget, so
-that every operation has cold and warm counters, and explain the new numbers
-in the pull request. The fixture digests in the baseline are checked by
-`projects/cli/distribution/tests/cli-benchmarks.test.mjs`.
+Use a run with the default tiers and tag count and without a time budget, as
+shown, so that every operation has cold and warm counters, and explain the new
+numbers in the pull request. Until the pull request for issue #203 a run
+without a time budget stopped with `Value was either too large or too small
+for an Int32` when it started the registry for `oci-tags`; a run with
+`-TimeBudgetSeconds` was not affected. Check before you commit that every
+operation has cold and warm counters. The fixture digests in the baseline are
+checked by `projects/cli/distribution/tests/cli-benchmarks.test.mjs`.
+
+`source` in the baseline records the run the counters were taken from: the
+Luna, Git and Zot versions, the runtime identifier, and a commit.
+`--write-baseline` copies it from the result, and nothing compares it.
+`commit` is the value of `GITHUB_SHA`, otherwise the `HEAD` of the checkout
+that holds the harness script, and `null` when there is neither; the baseline
+of the released Luna 1.12.0 had `null`. A baseline refreshed in a pull request
+names a commit of that branch, in `commit` and in the build metadata of
+`lunaVersion`. After a squash merge that commit is not part of `main`; it
+stays reachable through the pull request. Do not edit `source` by hand, for
+example to `null` or to a commit on `main`: the counters were not measured
+there.
 
 An operation that fails has no baseline entry. When a failure is a known CLI
 defect, add it to `projects/cli/benchmarks/expected-failures.json` with the
@@ -498,7 +518,10 @@ The committed baseline has since been refreshed from a Linux run, in the same
 container, of a build with the fix for issue #203. Its 44 earlier counter sets
 did not change, and the three `git-external` operations of the 1,000 tier
 were added. A Windows x64 run of the `git-external` scenario with that build
-matched all nine of its counter sets. The last row was measured with the first
+matched all nine of its counter sets. A full Windows x64 run without a time
+budget, which the harness can start since the same pull request, completed all
+47 operations in 431 seconds and matched the refreshed baseline in all 47
+counter sets and 482 counters. The last row was measured with the first
 version of the harness, which reached the external sources over the `file`
 transport. Those two Windows runs took 1,053 and 687 seconds, and the median
 warm coefficient of variation was 8.0 and 5.4 percent, with single operations
