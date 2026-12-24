@@ -54,7 +54,13 @@ public sealed class ExternalSourceCliProcessTests
     [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenListingExceedsDiagnosticCapture_DryRunInstallAndAuditSucceed()
     {
-        const int addedFileCount = 1000;
+        // The Git process runner captures 65,536 characters of diagnostic output. Long file names
+        // carry the listing well past that with few files. They sort before the managed file, so
+        // its entry lies beyond the capture and can only be found in a complete listing.
+        const int diagnosticCaptureCharacters = 64 * 1024;
+        const int addedFileCount = 500;
+        const string managedFilePath = "standards/external.txt";
+        var longName = new string('a', 120);
         using var workspace = new TestWorkspace();
         using var repository = new TestWorkspace();
         await CreateExternalRepositoryAsync(repository.Path, "external content");
@@ -62,7 +68,7 @@ public sealed class ExternalSourceCliProcessTests
         for (var index = 0; index < addedFileCount; index++)
         {
             File.WriteAllText(
-                Path.Combine(repository.Path, "standards", $"listing-regression-{index:D4}.txt"),
+                Path.Combine(repository.Path, "standards", $"{index:D3}-{longName}.txt"),
                 $"content {index}"
             );
         }
@@ -70,34 +76,32 @@ public sealed class ExternalSourceCliProcessTests
         var listing = await GitProcess.InvokeAsync(repository.Path, "ls-tree", "-r", "HEAD");
         CreateCatalog(workspace.Path, repository.Path, transitive: false);
         await InitializeCatalogAsync(workspace.Path);
+        var installedPath = Path.Combine(workspace.Path, "external.txt");
 
         var dryRun = await CliProcess.InvokeAsync(
             workspace.Path,
             "install",
             "external-pack",
             "--accept-sources",
-            "--dry-run",
-            "--log-level",
-            "debug"
+            "--dry-run"
         );
+        var existsAfterDryRun = File.Exists(installedPath);
         var install = await CliProcess.InvokeAsync(
             workspace.Path,
             "install",
             "external-pack",
             "--accept-sources"
         );
-        var audit = await CliProcess.InvokeAsync(workspace.Path, "audit");
+        var audit = await CliProcess.InvokeAsync(workspace.Path, "audit", "--strict");
 
-        // The Git process runner captures 65,536 characters of diagnostic output.
-        await Assert.That(listing.Length).IsGreaterThan(64 * 1024);
+        await Assert
+            .That(listing.IndexOf(managedFilePath, StringComparison.Ordinal))
+            .IsGreaterThan(diagnosticCaptureCharacters * 5 / 4);
         await Assert.That(dryRun.ExitCode).IsEqualTo(0);
-        await Assert
-            .That(dryRun.StandardOutput)
-            .Contains($"Materializing external source 'upstream': {addedFileCount + 1} files.");
+        await Assert.That(dryRun.StandardOutput).Contains("external.txt");
+        await Assert.That(existsAfterDryRun).IsFalse();
         await Assert.That(install.ExitCode).IsEqualTo(0);
-        await Assert
-            .That(File.ReadAllText(Path.Combine(workspace.Path, "external.txt")))
-            .IsEqualTo("external content");
+        await Assert.That(File.ReadAllText(installedPath)).IsEqualTo("external content");
         await Assert.That(audit.ExitCode).IsEqualTo(0);
     }
 
