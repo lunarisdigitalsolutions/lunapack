@@ -60,6 +60,7 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             new PackUpdatePlan(actions)
             {
                 Remappings = CreateEffectiveRemappings(previousTargetMap, installationPlan),
+                SkippedExistingTargets = installationPlan.SkippedExistingTargets,
             }
         );
     }

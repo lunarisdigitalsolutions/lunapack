@@ -17,7 +17,9 @@ luna install docs-clean-code-guidelines@1.0.0 `
 For a non-merge pack target, Luna renders the selected source first and compares
 the resulting bytes with the existing unmanaged file. Luna Links compare the
 existing file's SHA-256 digest with the selected source digest. Adoption fails
-when any target differs.
+when any target differs. The one exception is a pack target with the `copy`
+method `skip-if-exists`: Luna keeps a differing file unchanged, reports it as
+skipped, and does not take ownership of it.
 
 Merge strategies already combine source and target content and do not require
 `--adopt-existing`.
