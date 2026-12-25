@@ -1,0 +1,26 @@
+id: docs-link-check
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check that links between Markdown files point to files and headings that exist, with a lint step.
+tags: [documentation, links, remark]
+packs:
+  - id: repository-tasks
+    version: 1.0.0
+managedFiles:
+  - source: fragments/.remarkrc.json/docs-link-check.json
+    target: .remarkrc.json
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/package.json/docs-link-check.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+  - source: targets/eng/tasks/lint.d/60-link-check.ps1
+    target: eng/tasks/lint.d/60-link-check.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

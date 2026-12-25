@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Four checks protect the maintained packs under `projects/packs`, in addition
+Five checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -125,10 +125,59 @@ packages come from `package.json` alone. It downloads them from the npm
 registry and takes about half a minute. It has its own file for that reason.
 Without `LUNA_CLI` it is skipped locally and fails in CI.
 
+## Documentation foundation test
+
+`scripts/packs/tests/foundation-documentation.test.mjs` installs
+`foundation-documentation` with the `core` tier into a new, empty Git
+repository with the documented command, runs `npm install`, and runs the root
+tasks:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/foundation-documentation.test.mjs
+```
+
+- `lint.ps1` must pass on the files that the packs installed. This keeps the
+  skeletons free of markdownlint findings, formatting differences, unknown
+  words, and broken links.
+- A misspelled word, a link to a missing file, a link to a missing heading,
+  and a markdownlint finding must each make `lint.ps1` fail.
+- Every step must select the same files in every scope: a file in a folder
+  whose name starts with a dot is checked with `all` and with `staged`, and a
+  file that Git ignores or whose extension is `.MD` is checked with neither.
+- `-Scope staged` must ignore a file that is not staged, for linting and for
+  formatting.
+- `format.ps1` must correct a file that `lint.ps1` reports.
+
+Further cases in the same file:
+
+- **Existing README.** A `README.md` with one line and one line break gets the
+  sections directly below that line. The case pins what follows: `lint.ps1`
+  fails once, `format.ps1` corrects the file, and uninstall then stops because
+  the file changed. Change this case when Luna separates an appended section
+  from the existing content.
+- **Both foundations, with packages.** One case for each install order installs
+  `foundation-repository` and `foundation-documentation`, runs `lint.ps1`, and
+  makes real commits. The pre-commit hook must correct a staged Markdown file,
+  must stop a commit on a markdownlint finding, and must let a misspelled word
+  through, because the hook runs no spelling check. The case also checks that
+  Luna refuses `projectName` in the second install.
+- **Both foundations, without packages.** One case for each order installs and
+  uninstalls both composites.
+- **`docs-cspell` alone.** Without a parameter the pack writes only its own
+  keys. With `additionalLanguages=de`, English and German text pass, and the
+  step also finds its files in a folder that is not a Git repository.
+- **Step scripts.** The helper functions that select the files must be the
+  same text in all four Markdown step scripts.
+
+The test needs the Luna CLI, PowerShell 7, Git, and the npm registry. It
+installs packages five times and takes about six minutes on Windows. Without
+`LUNA_CLI` or `pwsh` it is skipped locally and fails in CI.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all four checks. The
-catalog check is a separate job. The fixture tests, the task script tests, and
-the foundation commit test run in the `Validate packs` job, after pack
-validation. The fixture tests and the foundation commit test use the CLI built
-from the same commit.
+The `PR: Packs` and `Packs: Validate` workflows run all five checks. The
+catalog check is a separate job. The fixture tests, the task script tests, the
+foundation commit test, and the documentation foundation test run in the
+`Validate packs` job, after pack validation. The fixture tests and the two
+foundation tests use the CLI built from the same commit.

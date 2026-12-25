@@ -180,12 +180,32 @@ const sidebars = {
           label: 'Maintained packs',
           items: [
             'packs/reference/packs/index',
-            'packs/reference/packs/foundation-repository',
-            'packs/reference/packs/repository-gitattributes',
-            'packs/reference/packs/repository-readme',
-            'packs/reference/packs/repository-tasks',
-            'packs/reference/packs/husky-commitlint',
-            'packs/reference/packs/repository-blame-ignore'
+            {
+              type: 'category',
+              label: 'Repository foundation',
+              items: [
+                'packs/reference/packs/foundation-repository',
+                'packs/reference/packs/repository-gitattributes',
+                'packs/reference/packs/repository-readme',
+                'packs/reference/packs/repository-tasks',
+                'packs/reference/packs/husky-commitlint',
+                'packs/reference/packs/repository-blame-ignore'
+              ]
+            },
+            {
+              type: 'category',
+              label: 'Documentation foundation',
+              items: [
+                'packs/reference/packs/foundation-documentation',
+                'packs/reference/packs/docs-structure',
+                'packs/reference/packs/docs-adr-index',
+                'packs/reference/packs/docs-arc42',
+                'packs/reference/packs/docs-adr-exception',
+                'packs/reference/packs/docs-markdown-tasks',
+                'packs/reference/packs/docs-cspell',
+                'packs/reference/packs/docs-link-check'
+              ]
+            }
           ]
         }
       ]
