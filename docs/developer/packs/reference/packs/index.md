@@ -108,6 +108,11 @@ Checks for every pull request:
 - [`github-required-check`](github-required-check.md): one job that waits for
   all other checks, for a ruleset to require.
 
+Install `github-required-check` or the earlier pack
+`github-pull-request-gate-workflow`, not both. Each of the two jobs would
+wait for, or fail on, the other. The page of `github-required-check`
+[compares them](github-required-check.md#with-github-pull-request-gate-workflow).
+
 ## What every page says about uninstall
 
 Luna removes a file or a marked section only while the file still has the

@@ -42,7 +42,7 @@ when no workflow file has a job with that name.
 
 ## Compare and apply
 
-The script needs PowerShell 7 or later and the
+The script needs PowerShell 7.4 or later and the
 [GitHub CLI](https://cli.github.com) with a sign-in (`gh auth login`).
 
 ```powershell
@@ -101,7 +101,11 @@ lists every rule and its properties.
 | `requireUpToDate`        | bool   | No       | `true`            | `false` lets a branch merge that is behind the default branch.               |
 | `requiredCheck`          | string | No       | `Required checks` | The name of the job that must pass.                                          |
 
-With `requiredApprovals=0`, the ruleset still requires a pull request.
+With `requiredApprovals=0`, the ruleset still requires a pull request. With
+`1` or `2`, the ruleset sets `require_last_push_approval`: the person who
+pushed last cannot give the approval. In a team of two, a reviewer who pushes
+a commit to the branch can therefore not approve it afterwards. The author
+then pushes last, or the ruleset file sets the property to `false`.
 [`repository-codeowners`](repository-codeowners.md) adds the file that
 `requireCodeOwnerReview` needs.
 
@@ -113,6 +117,11 @@ With `requiredApprovals=0`, the ruleset still requires a pull request.
   nothing is not a difference.
 - **Repository settings.** The ruleset does not turn off the other merge
   methods in the repository settings, and it does not change who may push.
+- **Merge queue.** The ruleset has no merge queue rule. When you add one,
+  the required check must also report for merge groups. The job of
+  `github-required-check` does, and it waits there only for workflows that
+  have the `merge_group` trigger. See
+  [With a merge queue](github-required-check.md#with-a-merge-queue).
 - **Plans.** GitHub enforces rulesets in public repositories on every plan. A
   private repository needs a paid plan.
 - **Rulesets of an organization.** The script reads and writes rulesets of the

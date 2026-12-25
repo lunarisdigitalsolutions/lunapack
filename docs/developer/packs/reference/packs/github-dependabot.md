@@ -1,8 +1,9 @@
 # github-dependabot
 
 Adds a Dependabot configuration for version updates: one check a week for
-each package ecosystem, grouped pull requests, conventional commit prefixes,
-and a wait of five days for a new release.
+each package ecosystem, grouped pull requests, commit prefixes that pass the
+commit rules of `repository-commitlint`, and a wait of five days for a new
+release.
 
 ```powershell
 luna install github-dependabot@1.0.0 --parameter ecosystems=github-actions --parameter ecosystems=npm
@@ -21,15 +22,15 @@ Renovate.
 
 Each entry has the same settings:
 
-| Setting        | Value                                                                    |
-| -------------- | ------------------------------------------------------------------------ |
-| Directory      | The repository root                                                      |
-| Schedule       | Weekly                                                                   |
-| Cooldown       | Five days after the release was published. Security updates do not wait. |
-| Groups         | One pull request for all minor updates, and one for all patch updates    |
-| Major updates  | One pull request for each dependency                                     |
-| Commit message | `ci(deps): …` for GitHub Actions, `build(deps): …` for the others        |
-| Labels         | The default of Dependabot, which includes `dependencies`                 |
+| Setting        | Value                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| Directory      | The repository root                                                                                 |
+| Schedule       | Weekly                                                                                              |
+| Cooldown       | Five days after the release was published. Security updates do not wait.                            |
+| Groups         | One pull request for all minor updates, and one for all patch updates                               |
+| Major updates  | One pull request for each dependency                                                                |
+| Commit message | `ci: Dependencies:` and a text for GitHub Actions, `build: Dependencies:` and a text for the others |
+| Labels         | The default of Dependabot, which includes `dependencies`                                            |
 
 The cooldown keeps a release away for some days after it was published. A
 release that was published with harmful content is often found and removed in
@@ -41,11 +42,35 @@ that time.
   file is merged.
 - When your package files are not in the repository root, change `directory`,
   or use `directories` with a list.
-- When a commit rule of your repository has a fixed list of scopes, allow
-  `deps` and `deps-dev` there.
 - To add an ecosystem later, copy one entry in the file and change
   `package-ecosystem`, `directory`, the commit prefix, and the two group
   names. The parameter cannot change a file that exists.
+
+### Commit messages and titles
+
+A pull request of Dependabot has a title such as
+`build: Dependencies: bump example from 1.2.3 to 1.2.4` or
+`ci: Dependencies: bump the github-actions-minor group with 2 updates`.
+
+The prefix has this form because of how Dependabot writes a title:
+
+- Dependabot puts the prefix before a text that starts with `bump` or
+  `update`. It decides from the earlier commits of the repository whether
+  that word starts with a capital letter. No setting fixes it.
+- The commit rules of `repository-commitlint` ask for a subject that starts
+  with a capital letter. With the plain prefix `build`, the title
+  `build: bump example from 1.2.3 to 1.2.4` fails that rule.
+- With `include: scope`, Dependabot adds the scope `deps` or `deps-dev`. The
+  commit rules of `repository-commitlint` allow only the scopes that a
+  project selected, and `deps` is not one of them.
+
+The prefix `build: Dependencies:` therefore has no scope and ends with a
+word that starts with a capital letter. The subject of the title is then
+`Dependencies: bump` or `Dependencies: Bump` and the rest of the text, and
+both pass.
+
+When your repository has no such commit rules, replace the prefix in the
+file with a shorter one, for example `build`.
 
 ## Parameters
 

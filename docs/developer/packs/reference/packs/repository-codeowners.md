@@ -26,8 +26,10 @@ The section is between the lines `# BEGIN Lunapack code owners` and
 - Add your own rules below the `END` line. The last line that matches a file
   decides its owners, so a narrower rule goes below the wider one.
 - When the file already had rules, the section is now at the end, and its `*`
-  rule wins over every rule above it. Move the whole section, from its `BEGIN`
-  line to its `END` line, to the top of the file.
+  rule wins over every rule above it: every file then has the default owner,
+  and the earlier rules have no effect. Move the whole section, from its
+  `BEGIN` line to its `END` line, to the top of the file. The comment in the
+  section says the same, so the warning is also visible in the file.
 - Check that each owner has write access to the repository. GitHub ignores a
   line with an owner that has none.
 

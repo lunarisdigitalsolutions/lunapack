@@ -1,8 +1,8 @@
 # repository-renovate-config
 
-Adds a Renovate configuration: weekly grouped updates, conventional commits,
-actions pinned to a digest, lock file maintenance, and a minimum release age
-of five days.
+Adds a Renovate configuration: weekly grouped updates, conventional commits
+with the type `build`, actions pinned to a digest, lock file maintenance, and
+a minimum release age of five days.
 
 ```powershell
 luna install repository-renovate-config@1.0.0
@@ -27,6 +27,9 @@ two pull requests for the same update.
 | `config:recommended`             | The base preset of Renovate, with its dependency dashboard                  |
 | `helpers:pinGitHubActionDigests` | Actions are pinned to a full commit SHA, with the version as a comment      |
 | `:semanticCommits`               | Commit messages follow Conventional Commits                                 |
+| `semanticCommitType`             | Every commit and pull request title has the type `build`                    |
+| `semanticCommitScope`            | No scope, so no `(deps)` behind the type                                    |
+| `commitMessageLowerCase`         | `never`: the title keeps its capital letter, as in `Update`                 |
 | `schedule:weekly`                | Renovate opens pull requests once a week                                    |
 | `minimumReleaseAge`              | A release is proposed five days after it was published at the earliest      |
 | `vulnerabilityAlerts`            | Security updates do not wait for the release age or the schedule            |
@@ -35,6 +38,27 @@ two pull requests for the same update.
 | `labels`                         | `dependencies`, and `security` on security updates                          |
 
 Major updates arrive one by one.
+
+### Commit messages and titles
+
+A pull request of Renovate has a title such as
+`build: Update dependency example to v1.2.4`, `build: Update npm minor`, or
+`build: Lock file maintenance`. These titles pass the commit rules of
+`repository-commitlint`, which allow the type `build`, allow a scope only
+from the list of the project, and ask for a subject that starts with a
+capital letter.
+
+Three settings and one rule give this form, and each is needed:
+
+- Without `semanticCommitType` and the first entry of `packageRules`,
+  Renovate uses `chore` and `fix`. The preset `config:recommended` sets these
+  two types with package rules of its own, so the configuration needs a
+  package rule after them, and not only the setting.
+- Without `semanticCommitScope`, Renovate adds the scope `deps`.
+- Without `commitMessageLowerCase`, Renovate writes the whole title in lower
+  case.
+
+Change the type in both places when your commit rules use another one.
 
 The release age keeps a release away for some days after it was published. A
 release that was published with harmful content is often found and removed in

@@ -55,7 +55,7 @@ files.
 - **Settings as files.** A pack for a setting on GitHub installs the setting
   as a file in the form that the GitHub API takes, below `.github/`. The file
   is the source, and it is changed in a pull request.
-- **Explicit scripts.** The pack installs a PowerShell 7 script at
+- **Explicit scripts.** The pack installs a PowerShell 7.4 script at
   `eng/github/<name>.ps1` that uses the GitHub CLI of the person who runs it.
   Without an option, the script is a dry run: it reads from GitHub, prints
   each difference, and changes nothing. Only `-Apply` changes GitHub. An
@@ -70,19 +70,37 @@ files.
   The checks of the family that run in a workflow use the same three codes:
   `0` for nothing found, `1` for a finding, `2` for a check that could not
   run.
-- **Place.** Every script of the `github` family that a person or a workflow
-  calls is at `eng/github/`. A workflow of a pack only calls such a script, so
-  a developer runs the same check.
+- **Place.** Every script of the `github` family that a person calls is at
+  `eng/github/`. A workflow of a pack only calls such a script, so a
+  developer runs the same check. There is one exception:
+  `.github/scripts/required-check.mjs` of `github-required-check`. Only its
+  workflow runs it. It needs the token and the identity of a workflow run, so
+  nobody runs it by hand. It is at `.github/scripts/` so that the workflow
+  checks out that one folder and no other file of the pull request, and it
+  is JavaScript because it runs with the Node.js of the runner, without a
+  package and without PowerShell.
 - **Tools.** A check that needs a tool downloads it as ADR-0126 says: at a
   pinned version, with a SHA-256 checksum, into `.tools/`.
 - **Triggers.** A workflow of these packs that runs for a pull request uses
   the `pull_request` event, never `pull_request_target`, and asks for read
   permissions only.
 - **The required job.** `github-required-check` installs one job that asks
-  GitHub for the check runs and the commit statuses of the head commit, waits
-  until they are complete, and fails when one of them failed or was
-  cancelled. A check that was skipped, or that did not start because of a
-  path filter, does not block. A ruleset requires this one job by name.
+  GitHub for the workflow runs, the check runs, and the commit statuses of
+  the head commit, waits until they are complete, and fails when one of them
+  failed or was cancelled. A check that was skipped, or that did not start
+  because of a path filter, does not block. A ruleset requires this one job
+  by name.
+- **What the required job counts.** The job never lets one check stand for
+  another. Checks are told apart by their app, their workflow run, and their
+  name, so the newest attempt of the same job counts, and a job of the same
+  name in another workflow counts on its own. The job leaves out only its
+  own workflow, which it finds by the ID of its workflow run and not by a
+  name. A rate limit of the API is a reason to wait, not to fail.
+- **Findings in released workflows.** A check of the family can report a
+  finding in a workflow of a pack that was released earlier. A released
+  version does not change. The page of the check lists such findings with
+  the entries that accept them in a project, the test pins the list, and a
+  new version of the earlier pack removes the cause.
 
 ### Consequences
 
@@ -94,7 +112,9 @@ files.
   change to the ruleset.
 - Bad, because a setting is applied by hand, so the file and GitHub can
   differ until someone runs the script.
-- Bad, because the scripts need PowerShell 7 and the GitHub CLI.
+- Bad, because the scripts need PowerShell 7.4 and the GitHub CLI. Earlier
+  versions change an empty argument and an argument with quotes on the way
+  to a program.
 - Bad, because the required job holds a runner while it waits, and does not
   start again on its own when a failed job is run again.
 - Bad, because the workflow and the script of the required job come from the
@@ -108,7 +128,11 @@ stand-in for the GitHub CLI and checks that a run without `-Apply` makes no
 changing call, that `-Apply` makes exactly the expected calls, that a second
 run makes none, and that each failure gives exit code `2`. It checks that
 neither pack has a hook or a workflow that starts its script. It runs the
-decision of the required job on simulated sets of checks. Review confirms
+decision of the required job on simulated sets of checks and workflow runs,
+and its requests on simulated answers of GitHub with a rate limit. It
+compares what zizmor finds in every workflow of the catalog with a list of
+expected findings, and fails on a new finding and on a listed finding that is
+gone. Review confirms
 that a new pack for a setting on GitHub follows the rules above, and that its
 page names the dry run, the rights, and the exit codes.
 

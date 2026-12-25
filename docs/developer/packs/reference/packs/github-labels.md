@@ -47,8 +47,10 @@ Each entry has three properties:
 
 ## Compare and sync
 
-The script needs PowerShell 7 or later and the
+The script needs PowerShell 7.4 or later and the
 [GitHub CLI](https://cli.github.com) with a sign-in (`gh auth login`).
+Earlier versions of PowerShell change an empty description and a text with
+quotes on the way to `gh`, so the script does not start with them.
 
 ```powershell
 ./eng/github/sync-labels.ps1
@@ -82,10 +84,14 @@ request, and GitHub cannot bring it back.
 | `-Repository` | The repository as `owner/name`. The default is the one of this folder.             |
 | `-File`       | Another labels file.                                                               |
 
-| Rights                    | Needed for  |
-| ------------------------- | ----------- |
-| Read access               | The dry run |
-| The Triage role or higher | `-Apply`    |
+| Rights                   | Needed for  |
+| ------------------------ | ----------- |
+| Read access              | The dry run |
+| The Write role or higher | `-Apply`    |
+
+The Triage role is not enough. It can put a label on an issue or a pull
+request, and it cannot create, edit, or delete a label. See
+[Repository roles for an organization](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization).
 
 | Exit code | Meaning                                                                            |
 | --------- | ---------------------------------------------------------------------------------- |
@@ -108,6 +114,8 @@ missing and keeps an existing file unchanged.
   and lower case. A label with a new name in the file is a new label. Rename
   the label on GitHub first, then in the file.
 - **1000 labels.** The script reads the first 1000 labels of a repository.
+- **Names.** A name can start with `-`. A name that is empty, has a space at
+  an end, or is longer than 50 characters stops the script.
 - **Labels of an organization.** Default labels of an organization apply to
   new repositories only. The script does not change them.
 - **`ready-to-merge`.** The file does not have the label that

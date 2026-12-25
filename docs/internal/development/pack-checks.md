@@ -262,24 +262,50 @@ node --test scripts/packs/tests/github-governance.test.mjs
   file against the schema of the `renovate` npm package. Both must have the
   wait of five days. The ruleset is installed for each parameter value and
   compared with the documented fields. The labels file must have every label
-  that another pack sets.
+  that another pack sets. The `CODEOWNERS` section must carry its warning
+  about earlier rules as a comment.
+- **Titles of update pull requests.** The test builds the titles that
+  Dependabot and Renovate write for the installed configurations, and checks
+  them with the commit rules that `repository-commitlint` installed. The
+  titles come from two small functions in the test that follow the title
+  rules of both tools, because neither tool runs in the test. Titles with
+  the default settings of each tool must fail.
 - **Workflows.** The workflows of the three new workflow packs must use
   `pull_request`, read permissions only, and pinned actions. Every workflow
   and action file of the catalog must pass actionlint and the pin check of
   `github-workflow-hygiene`. The pin check, actionlint, and zizmor must each
   report a planted problem, and a download whose checksum differs must stop
   the script.
+- **Pin check.** One case for each way to write an unpinned action or image
+  must fail: flow style, keys in quotes, a value on the next line, a
+  container, and a service. Pinned forms, and the same words inside a
+  `run: |` block or a comment, must pass.
+- **Expected zizmor findings.** zizmor runs on every workflow of the catalog
+  with the configuration of the pack. `knownZizmorFindings` in the test lists
+  each finding in a workflow of a pack that was released earlier. The test
+  fails on a finding that is not listed, and on a listed finding that is
+  gone. Do not add a pack of a new pull request to the list: correct its
+  workflow. Remove an entry when a new version of its pack has no finding,
+  and remove it from the page of `github-workflow-hygiene` as well. A second
+  case takes the entries for `.github/zizmor.yml` from that page and checks
+  that they hide exactly the listed findings.
 - **Scripts that change GitHub.** `apply-ruleset.ps1` and `sync-labels.ps1`
   run against `scripts/packs/tests/fixtures/github/gh`, a stand-in for the
   GitHub CLI that keeps rulesets and labels in a file and writes down every
   call. Without `-Apply`, a script must make no call that changes something.
   With `-Apply`, it must make exactly the expected calls, and none in a
   second run. A missing sign-in, missing rights, and a file with an error
-  must each give exit code 2. The test never calls GitHub with a token.
+  must each give exit code 2. The test never calls GitHub with a token. The
+  stand-in reads options as `gh` does, so a label whose name starts with `-`
+  must arrive as a name.
 - **Gate.** The decision of `github-required-check` runs on simulated sets of
-  checks, with a clock that the test moves: all passed, one failed, one
-  cancelled, skipped checks, no other check, a check that never ends, a
-  workflow that starts late, a job that ran again, and commit statuses.
+  checks and workflow runs, with a clock that the test moves: all passed,
+  one failed, one cancelled, skipped checks, no other check, a check that
+  never ends, a workflow that starts late, a job that ran again, the same
+  job name in two workflows, a check of another tool with the name of the
+  gate, and commit statuses. Its requests run on simulated answers of
+  GitHub: a used-up rate limit, a `retry-after` header, a missing
+  permission, and an error of the server.
 - **All together.** The nine packs install together with the three
   foundations at the `core` tier. The workflow check and `lint.ps1` must
   pass. The format check must pass on a formatted repository, fail on a
@@ -292,7 +318,8 @@ stops on a keyword that it does not know.
 
 The test needs the Luna CLI, PowerShell 7, Git, the releases of actionlint and
 zizmor on GitHub, the two schema addresses, and the npm registry. It installs
-Node.js packages once and takes about two minutes on Windows. Without
+Node.js packages once. The last run took about eleven minutes on Windows,
+most of it in the case that installs the Node.js packages. Without
 `LUNA_CLI` or `pwsh` the cases that need them are skipped locally and fail in
 CI.
 
