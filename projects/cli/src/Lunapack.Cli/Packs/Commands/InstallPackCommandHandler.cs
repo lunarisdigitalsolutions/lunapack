@@ -332,7 +332,8 @@ internal sealed class InstallPackCommandHandler(
             packReference,
             adoptExisting,
             targetRemapping,
-            saveRemapping
+            saveRemapping,
+            dryRun
         );
         if (linkExitCode is not null)
         {

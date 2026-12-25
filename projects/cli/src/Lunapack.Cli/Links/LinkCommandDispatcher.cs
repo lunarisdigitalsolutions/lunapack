@@ -18,12 +18,18 @@ internal sealed class LinkCommandDispatcher(
         string name,
         bool adoptExisting,
         ManagedFileTargetRemapping targetRemapping,
-        bool saveRemapping
+        bool saveRemapping,
+        bool dryRun
     )
     {
         if (!await IsConfiguredLinkAsync(projectDirectory, name))
         {
             return null;
+        }
+
+        if (dryRun)
+        {
+            return console.Fail("--dry-run is not available for named link installs.");
         }
 
         TimeSpan? managedFileChangesDuration = null;

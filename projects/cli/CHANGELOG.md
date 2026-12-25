@@ -38,6 +38,8 @@ Update this section before creating a release tag.
   they had processed the packs and links before it. For example,
   `luna uninstall <pack> --dry-run` removed the pack. `luna trust pack` and
   `luna trust revoke pack` now reject unknown options too.
+- `luna install <link> --dry-run` (`-D`) now fails without changing files or
+  state. Before, it ignored the option and installed the link.
 
 ## Version 1.13.0 - 2026-12-24
 

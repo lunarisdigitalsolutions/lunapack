@@ -608,8 +608,9 @@ the configured allow-list and run with a per-hook timeout. Use
 without changing script consent behavior. Uninstall also accepts repeatable
 `--parameter` (`-p`), `--no-variables` (`-nv`), and repeatable
 `--skip-variable` (`-sv`) inputs.
-`--dry-run` and `--remove-modified` are pack-update options. Named link updates
-reject either option before changing files or state. `uninstall` has no `--dry-run` option.
+`--dry-run` and `--remove-modified` apply only to packs. Named link installs
+reject `--dry-run`, and named link updates reject either option, before changing
+files or state. `uninstall` has no `--dry-run` option.
 Pack IDs never start with `-`. `install`, `update`, and `uninstall` reject an
 unknown option with exit code `1` before they process any reference.
 

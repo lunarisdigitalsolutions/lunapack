@@ -81,8 +81,8 @@ When an update stops selecting an installed link target, Luna deletes it only
 when its current digest matches the lock record. A locally modified target is
 preserved with a warning and becomes user-owned because Luna removes its stale
 lock entry. An already absent target needs no file action. `--dry-run` and
-`--remove-modified` are pack-update-only and are rejected for named link
-updates before files or state change.
+`--remove-modified` apply only to packs. Named link updates reject both options,
+and named link installs reject `--dry-run`, before files or state change.
 
 ## Remove or recover
 

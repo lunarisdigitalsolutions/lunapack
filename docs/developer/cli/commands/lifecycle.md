@@ -14,9 +14,9 @@ Key options include `--dry-run`, `--destination`, `--adopt-existing`,
 `--save-remap`, `--accept-sources`, and `--allow-hidden-characters`.
 
 Install resolves and applies each requested pack. `--dry-run` performs planning
-without file or state changes. Script modes are `prompt`, `run`, and `skip`.
-Project policy is evaluated before source approval, script authorization, hook
-execution, or mutation. With `policy.enforcement: report`, findings warn and
+without file or state changes for packs and is rejected for links. Script modes
+are `prompt`, `run`, and `skip`. Project policy is evaluated before source
+approval, script authorization, hook execution, or mutation. With `policy.enforcement: report`, findings warn and
 planning continues. With `block`, planning stops unless the exact finding has
 an active waiver.
 

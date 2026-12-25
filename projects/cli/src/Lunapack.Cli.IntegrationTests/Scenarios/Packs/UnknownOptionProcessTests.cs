@@ -61,6 +61,21 @@ public sealed class UnknownOptionProcessTests
     }
 
     [Test]
+    [Arguments("install raw-link -D")]
+    [Arguments("install raw-link --dry-run")]
+    [Arguments("install -D raw-link first")]
+    public async Task Install_WhenLinkIsPreviewed_ChangesNothing(string command)
+    {
+        using var workspace = await CreateWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(
+            workspace.Path,
+            command,
+            "error: --dry-run is not available for named link installs."
+        );
+    }
+
+    [Test]
     [Arguments("-D")]
     [Arguments("--dry-run")]
     public async Task InstallAndUpdate_WhenPackIsPreviewed_ShowPlanWithoutProjectChanges(
