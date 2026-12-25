@@ -132,8 +132,8 @@ public sealed class PackPlanJsonMapperTests
             .That(document.Result.Sources)
             .IsEquivalentTo(
                 [
-                    new CliJsonPackPlanResult.Source("alpha", "git", "unused", false),
-                    new CliJsonPackPlanResult.Source("zeta", "git", "unused", false),
+                    new CliJsonPackPlanResult.Source("alpha", "git", "unused", null, null, false),
+                    new CliJsonPackPlanResult.Source("zeta", "git", "unused", null, null, false),
                 ],
                 CollectionOrdering.Matching
             );
@@ -242,14 +242,19 @@ public sealed class PackPlanJsonMapperTests
     }
 
     [Test]
-    public async Task MapUpdate_WhenSourceSwitches_NamesTheSelectedSource()
+    [Arguments("source", "first")]
+    [Arguments("no-longer-configured", "recorded")]
+    public async Task MapUpdate_WhenSourceSwitches_NamesPackAndBothSources(
+        string currentPath,
+        string previousName
+    )
     {
         var result = PackUpdateService.UpdateResult.Success(
             [],
             new PackUpdatePlan([]),
             new LockedSourceUpdateSelector.SourceSwitch(
                 "example",
-                ConfiguredSourceIdentity.CreateLocal("source"),
+                ConfiguredSourceIdentity.CreateLocal(currentPath),
                 ConfiguredSourceIdentity.CreateLocal("other")
             )
         );
@@ -258,7 +263,23 @@ public sealed class PackPlanJsonMapperTests
 
         await Assert
             .That(document.Result.Sources)
-            .IsEquivalentTo([new CliJsonPackPlanResult.Source("second", "local", "switch", true)]);
+            .IsEquivalentTo([
+                new CliJsonPackPlanResult.Source(
+                    "second",
+                    "local",
+                    "switch",
+                    "example",
+                    previousName,
+                    true
+                ),
+            ]);
+        await Assert.That(document.Result.Outcome).IsEqualTo("planned");
+        var finding = document.Findings.Single();
+        await Assert.That(finding.Code).IsEqualTo("plan.source.switch-confirmation-required");
+        await Assert.That(finding.Disposition).IsEqualTo("report-only");
+        await Assert
+            .That(finding.Subject)
+            .IsEqualTo(new CliJsonFinding.SubjectInfo("source", "second", "example"));
     }
 
     [Test]
@@ -489,6 +510,7 @@ public sealed class PackPlanJsonMapperTests
                             Id = "example",
                             Version = "1.0.0",
                             PackPath = "source/example",
+                            SourceName = "recorded",
                         },
                     ],
                 },

@@ -16,6 +16,7 @@ internal static class PackPlanJsonMapper
     public const string Rejected = "rejected";
     private const string Planned = "planned";
     private const string Partial = "partial";
+    private const string SourceSwitch = "switch";
 
     public static PackPlanJsonDocument MapInstall(
         PackPlanTrace trace,
@@ -30,7 +31,7 @@ internal static class PackPlanJsonMapper
                 trace,
                 (plan?.Lifecycle)?.Changes ?? PlanChanges(trace)
             ),
-            MapSources((plan ?? trace.UpdatePlan)?.ExternalSources ?? trace.ExternalSources, null),
+            MapSources((plan ?? trace.UpdatePlan)?.ExternalSources ?? trace.ExternalSources),
             requested.Id,
             failure
         );
@@ -54,7 +55,7 @@ internal static class PackPlanJsonMapper
             ),
             MapSources(
                 plan?.ExternalSources ?? trace.ExternalSources,
-                FindSwitchedSource(trace.State, result)
+                MapSourceSwitch(trace.State, result.ProposedSourceSwitch)
             ),
             requested?.Id,
             isRejected ? new PackPlanFailure(result.Rejection) : null
@@ -81,6 +82,8 @@ internal static class PackPlanJsonMapper
                         name,
                         ProjectConfigurationSourceTypes.Git,
                         "unused",
+                        PackId: null,
+                        PreviousName: null,
                         ApprovalRequired: false
                     )),
             ],
@@ -150,7 +153,15 @@ internal static class PackPlanJsonMapper
                 ),
                 hooks
             ),
-            PackPlanFindingJsonMapper.Map(trace, requestedId, failure, areHooksUnavailable)
+            PackPlanFindingJsonMapper.Map(
+                trace,
+                requestedId,
+                failure,
+                sources.FirstOrDefault(source =>
+                    string.Equals(source.Change, SourceSwitch, StringComparison.Ordinal)
+                ),
+                areHooksUnavailable
+            )
         );
     }
 
@@ -159,19 +170,47 @@ internal static class PackPlanJsonMapper
             ? PackLifecyclePlanner.Plan(graph, state.LockFile).Changes
             : [];
 
-    private static ProjectConfiguration.Source? FindSwitchedSource(
+    private static CliJsonPackPlanResult.Source? MapSourceSwitch(
         ProjectState? state,
-        PackUpdateService.UpdateResult result
+        LockedSourceUpdateSelector.SourceSwitch? sourceSwitch
+    )
+    {
+        if (
+            sourceSwitch is null
+            || FindSource(state, sourceSwitch.SelectedSource) is not { } selected
+        )
+        {
+            return null;
+        }
+
+        // The previous source may no longer be configured. The lock file keeps its name.
+        var previousName = FindSource(state, sourceSwitch.CurrentSource)?.Name
+            ?? state
+                ?.LockFile.Packs.Find(pack =>
+                    string.Equals(pack.Id, sourceSwitch.PackId, StringComparison.Ordinal)
+                )
+                ?.SourceName;
+        return new CliJsonPackPlanResult.Source(
+            selected.Name,
+            ProjectSourceKindMap.GetType(selected.Kind),
+            SourceSwitch,
+            sourceSwitch.PackId,
+            previousName,
+            ApprovalRequired: true
+        );
+    }
+
+    private static ProjectConfiguration.Source? FindSource(
+        ProjectState? state,
+        ConfiguredSourceIdentity identity
     ) =>
-        result.ProposedSourceSwitch is { } sourceSwitch
-            ? state?.Configuration.Sources.Find(source =>
-                ConfiguredSourceIdentity.Create(source) == sourceSwitch.SelectedSource
-            )
-            : null;
+        state?.Configuration.Sources.Find(source =>
+            ConfiguredSourceIdentity.Create(source) == identity
+        );
 
     private static List<CliJsonPackPlanResult.Source> MapSources(
         ExternalSourceRequirementPlan? externalSources,
-        ProjectConfiguration.Source? switchedSource
+        CliJsonPackPlanResult.Source? switchedSource = null
     )
     {
         var sources = (externalSources?.Groups ?? []).Select(
@@ -179,6 +218,8 @@ internal static class PackPlanJsonMapper
                 group.WorkspaceSourceName,
                 ProjectConfigurationSourceTypes.Git,
                 group.IsExisting ? "unchanged" : "add",
+                PackId: null,
+                PreviousName: null,
                 ApprovalRequired: !group.IsExisting
             )
         );
@@ -188,14 +229,7 @@ internal static class PackPlanJsonMapper
                 .Where(source =>
                     !string.Equals(source.Name, switchedSource.Name, StringComparison.Ordinal)
                 )
-                .Append(
-                    new CliJsonPackPlanResult.Source(
-                        switchedSource.Name,
-                        ProjectSourceKindMap.GetType(switchedSource.Kind),
-                        "switch",
-                        ApprovalRequired: true
-                    )
-                );
+                .Append(switchedSource);
         }
 
         return [.. sources.OrderBy(source => source.Name, StringComparer.Ordinal)];

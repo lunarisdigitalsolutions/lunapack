@@ -35,6 +35,8 @@
         "name": "upstream",
         "type": "git",
         "change": "add",
+        "packId": null,
+        "previousName": null,
         "approvalRequired": true
       }
     ],

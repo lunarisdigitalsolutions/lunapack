@@ -58,6 +58,12 @@ internal sealed record CliJsonPackPlanResult(
         [property: JsonPropertyName("name")] string Name,
         [property: JsonPropertyName("type")] string Type,
         [property: JsonPropertyName("change")] string Change,
+        [property: JsonPropertyName("packId")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+            string? PackId,
+        [property: JsonPropertyName("previousName")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+            string? PreviousName,
         [property: JsonPropertyName("approvalRequired")] bool ApprovalRequired
     );
 

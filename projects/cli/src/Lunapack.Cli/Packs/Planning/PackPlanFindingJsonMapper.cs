@@ -12,10 +12,12 @@ internal static class PackPlanFindingJsonMapper
     private const string Command = "plan";
 
     /// <param name="requestedId">The requested pack, or null when all packs are updated.</param>
+    /// <param name="sourceSwitch">The planned change of the pack's own source, if any.</param>
     public static IReadOnlyList<CliJsonFinding> Map(
         PackPlanTrace trace,
         string? requestedId,
         PackPlanFailure? failure,
+        CliJsonPackPlanResult.Source? sourceSwitch,
         bool areHooksUnavailable
     )
     {
@@ -31,6 +33,23 @@ internal static class PackPlanFindingJsonMapper
         if (failure is not null && failure.Rejection?.Kind != PackPlanRejectionKind.PolicyDenied)
         {
             findings.Add(MapRejection(failure.Rejection, requestedId));
+        }
+
+        if (sourceSwitch is not null)
+        {
+            findings.Add(
+                new CliJsonFinding(
+                    "plan.source.switch-confirmation-required",
+                    "warning",
+                    new CliJsonFinding.SubjectInfo(
+                        "source",
+                        sourceSwitch.Name,
+                        sourceSwitch.PackId
+                    ),
+                    "The pack would switch to another source. The command asks for confirmation in a terminal and fails without one. No option confirms the switch.",
+                    Disposition: CliJsonDisposition.ReportOnly
+                )
+            );
         }
 
         if (areHooksUnavailable)
