@@ -39,6 +39,10 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
                 ProjectPath.Normalize(remapping.DeclaredTarget)
             ))
             .ToHashSet();
+        var localChanges = new LocalFileChangeTracker(
+            fileSystem,
+            previousTargetMap.Values.Select(target => target.ManagedFile)
+        );
 
         var updateActions = CreateActions(
             projectDirectory,
@@ -46,6 +50,7 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             installationPlan.ManagedFiles,
             installationPlan.IgnoredDeclaredTargets,
             commandRemappedTargets,
+            localChanges,
             removeUnplannedManagedFiles,
             removeModified
         );
@@ -59,6 +64,7 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         return ManifestOperationResult<PackUpdatePlan>.Success(
             new PackUpdatePlan(actions)
             {
+                KeptLocalChanges = localChanges.KeptFiles,
                 Remappings = CreateEffectiveRemappings(previousTargetMap, installationPlan),
                 SkippedExistingTargets = installationPlan.SkippedExistingTargets,
             }
@@ -120,6 +126,7 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         IReadOnlyList<PlannedManagedFile> plannedManagedFiles,
         IReadOnlySet<string> ignoredDeclaredTargets,
         IReadOnlySet<PackTargetKey> commandRemappedTargets,
+        LocalFileChangeTracker localChanges,
         bool removeUnplannedManagedFiles,
         bool removeModified
     )
@@ -135,7 +142,8 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             plannedManagedFiles,
             actions,
             plannedResultingContents,
-            commandRemappedTargets
+            commandRemappedTargets,
+            localChanges
         );
         if (!plannedUpdates.IsSuccess)
         {
@@ -172,7 +180,8 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         IReadOnlyList<PlannedManagedFile> plannedManagedFiles,
         List<PlannedPackUpdateAction> actions,
         Dictionary<string, byte[]> plannedResultingContents,
-        IReadOnlySet<PackTargetKey> commandRemappedTargets
+        IReadOnlySet<PackTargetKey> commandRemappedTargets,
+        LocalFileChangeTracker localChanges
     )
     {
         foreach (var managedFile in plannedManagedFiles)
@@ -183,7 +192,8 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
                 managedFile,
                 actions,
                 plannedResultingContents,
-                commandRemappedTargets
+                commandRemappedTargets,
+                localChanges
             );
             if (!plannedUpdate.IsSuccess)
             {
@@ -202,7 +212,8 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         PlannedManagedFile managedFile,
         List<PlannedPackUpdateAction> actions,
         Dictionary<string, byte[]> plannedResultingContents,
-        IReadOnlySet<PackTargetKey> commandRemappedTargets
+        IReadOnlySet<PackTargetKey> commandRemappedTargets,
+        LocalFileChangeTracker localChanges
     )
     {
         var key = new PackTargetKey(
@@ -229,12 +240,9 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             );
         }
 
-        if (!plannedResultingContents.TryGetValue(targetPath, out var targetContents))
-        {
-            targetContents = fileSystem.File.Exists(effectiveManagedFile.TargetPath)
-                ? fileSystem.File.ReadAllBytes(effectiveManagedFile.TargetPath)
-                : null;
-        }
+        var targetContents = plannedResultingContents.GetValueOrDefault(targetPath)
+            ?? ReadTarget(effectiveManagedFile.TargetPath);
+        localChanges.Observe(targetPath, targetContents, managedFile.Contents);
 
         var relocation = TargetWasRelocated(projectDirectory, previousTarget, targetPath);
         if (!relocation.IsSuccess)
@@ -256,6 +264,7 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             );
         if (managedFileDoesNotRequireUpdate)
         {
+            localChanges.KeepIfChanged(targetPath, effectiveManagedFile);
             return ManifestOperationResult<bool>.Success(true);
         }
 
@@ -271,7 +280,14 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             );
         }
 
-        actions.Add(action);
+        actions.Add(
+            localChanges.Describe(
+                action,
+                targetPath,
+                targetContents,
+                targetWasRelocated ? previousTarget?.ManagedFile : null
+            )
+        );
         if (action.ResultingContents is { } contents)
         {
             plannedResultingContents[targetPath] = contents;
@@ -279,6 +295,9 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
 
         return ManifestOperationResult<bool>.Success(true);
     }
+
+    private byte[]? ReadTarget(string targetPath) =>
+        fileSystem.File.Exists(targetPath) ? fileSystem.File.ReadAllBytes(targetPath) : null;
 
     private ManifestOperationResult<bool> TargetWasRelocated(
         string projectDirectory,
@@ -425,6 +444,9 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             {
                 actions.Add(
                     new PreserveManagedFileUpdateAction(previousOwner, previousFile, targetPath)
+                    {
+                        LocalChange = LocalFileChange.Preserved,
+                    }
                 );
                 return ManifestOperationResult<bool>.Success(true);
             }
@@ -437,6 +459,9 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
                     plannedTargetSha256,
                     wasModified
                 )
+                {
+                    LocalChange = wasModified ? LocalFileChange.Deleted : LocalFileChange.None,
+                }
             );
             return ManifestOperationResult<bool>.Success(true);
         }

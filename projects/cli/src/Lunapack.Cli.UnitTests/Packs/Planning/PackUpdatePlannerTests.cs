@@ -704,6 +704,154 @@ public sealed class PackUpdatePlannerTests
         await Assert.That(result.Error).Contains("link or reparse point");
     }
 
+    [Test]
+    [Arguments("overwrite", "local edit", nameof(LocalFileChange.Overwritten))]
+    [Arguments("overwrite", "new content", nameof(LocalFileChange.None))]
+    [Arguments("overwrite", "old content", nameof(LocalFileChange.None))]
+    [Arguments("backup-and-overwrite", "local edit", nameof(LocalFileChange.BackedUp))]
+    [Arguments("backup-and-overwrite", "old content", nameof(LocalFileChange.None))]
+    [Arguments("skip-if-exists", "local edit", nameof(LocalFileChange.Preserved))]
+    [Arguments("skip-if-exists", "old content", nameof(LocalFileChange.None))]
+    public async Task Plan_WhenTargetIsCopied_DescribesTheLocalEdit(
+        string method,
+        string contents,
+        string expected
+    )
+    {
+        var planner = new PackUpdatePlanner(
+            CreateFileSystem((ProjectPath("target.txt"), contents))
+        );
+        var strategy = new PackManifest.PackManagedFileStrategy { Type = "copy", Method = method };
+
+        var result = planner.Plan(
+            _projectDirectory,
+            CreateLockFile("example", "target.txt", "old content"),
+            new PackInstallationPlan([
+                CreateManagedFile("example", "target.txt", "new content", strategy),
+            ])
+        );
+
+        var plan = result.RequireValue();
+        await Assert.That(plan.Actions.Single().LocalChange.ToString()).IsEqualTo(expected);
+        await Assert.That(plan.KeptLocalChanges).IsEmpty();
+    }
+
+    [Test]
+    public async Task Plan_WhenUnrecordedTargetIsMerged_DescribesItsContentAsLocal()
+    {
+        var planner = new PackUpdatePlanner(
+            CreateFileSystem((ProjectPath("target.txt"), "own line\n"))
+        );
+        var strategy = new PackManifest.PackManagedFileStrategy
+        {
+            Type = "merge",
+            Method = "lines",
+        };
+
+        var result = planner.Plan(
+            _projectDirectory,
+            new ProjectLockFile { SchemaVersion = 1 },
+            new PackInstallationPlan([
+                CreateManagedFile("first", "target.txt", "first\n", strategy),
+                CreateManagedFile("second", "target.txt", "second\n", strategy),
+            ])
+        );
+
+        await Assert
+            .That(result.RequireValue().Actions.Select(action => action.LocalChange))
+            .IsEquivalentTo([LocalFileChange.Merged, LocalFileChange.Merged]);
+    }
+
+    [Test]
+    public async Task Plan_WhenPackContentIsUnchanged_ListsTheKeptLocalEdit()
+    {
+        var planner = new PackUpdatePlanner(
+            CreateFileSystem((ProjectPath("target.txt"), "local edit"))
+        );
+
+        var result = planner.Plan(
+            _projectDirectory,
+            CreateLockFile("example", "target.txt", "same content"),
+            new PackInstallationPlan([CreateManagedFile("example", "target.txt", "same content")])
+        );
+
+        var plan = result.RequireValue();
+        await Assert.That(plan.Actions).IsEmpty();
+        await Assert
+            .That(plan.KeptLocalChanges)
+            .IsEquivalentTo([
+                new KeptManagedFile(
+                    new ManagedRootOwner(ManagedRootKind.Pack, "example", "2.0.0"),
+                    "target.txt"
+                ),
+            ]);
+    }
+
+    [Test]
+    [Arguments(false, nameof(LocalFileChange.Preserved))]
+    [Arguments(true, nameof(LocalFileChange.Deleted))]
+    public async Task Plan_WhenObsoleteTargetIsEdited_DescribesTheLocalEdit(
+        bool removeModified,
+        string expected
+    )
+    {
+        var planner = new PackUpdatePlanner(
+            CreateFileSystem((ProjectPath("target.txt"), "local edit"))
+        );
+
+        var result = planner.Plan(
+            _projectDirectory,
+            CreateLockFile("example", "target.txt", "old content"),
+            new PackInstallationPlan([]),
+            removeModified: removeModified
+        );
+
+        await Assert
+            .That(result.RequireValue().Actions.Single().LocalChange.ToString())
+            .IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Plan_WhenCommandMovesTarget_RecordsThePreviousPath()
+    {
+        var planner = new PackUpdatePlanner(
+            CreateFileSystem((ProjectPath("target.txt"), "old content"))
+        );
+        var managedFile = CreateManagedFile(
+            "example",
+            "moved.txt",
+            "old content",
+            declaredTarget: "target.txt"
+        );
+
+        var result = planner.Plan(
+            _projectDirectory,
+            CreateLockFile("example", "target.txt", "old content"),
+            new PackInstallationPlan([managedFile])
+            {
+                Remappings =
+                [
+                    new ManagedFileRemapping(
+                        "example",
+                        "target.txt",
+                        "moved.txt",
+                        ManagedFileRemappingOrigin.Command
+                    ),
+                ],
+            }
+        );
+
+        await Assert
+            .That(
+                result
+                    .RequireValue()
+                    .Actions.Select(action =>
+                        (action.TargetPathRelativeToProject, action.PreviousTargetPath)
+                    )
+            )
+            .IsEquivalentTo([("moved.txt", "target.txt"), ("target.txt", (string?)null)]);
+    }
+
     private static PlannedManagedFile CreateManagedFile(
         string packId,
         string target,

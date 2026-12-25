@@ -243,23 +243,13 @@ internal static class PackDryRunFormatter
         lines.AddRange(
             lifecycle.PostMutation.SelectMany(hook => FormatHook("Post-hook", hook, lifecycle))
         );
-        foreach (var change in lifecycle.Changes)
-        {
-            if (change.DisabledHooks.Count > 0)
-            {
-                var incomingPack = change.IncomingPack
-                    ?? throw new InvalidOperationException(
-                        "A lifecycle change with disabled hooks must include an incoming pack."
-                    );
-                var disabledHooks = string.Join(
-                    ", ",
-                    change.DisabledHooks.OrderBy(value => value, StringComparer.Ordinal)
-                );
-                lines.Add(
-                    $"[grey]-[/] Suppressed  {Markup.Escape(incomingPack.Manifest.Id)}@{Markup.Escape(incomingPack.Manifest.Version)} {Markup.Escape(disabledHooks)}"
-                );
-            }
-        }
+        lines.AddRange(
+            LifecycleHookPreview
+                .GetSuppressedEvents(lifecycle)
+                .Select(suppressed =>
+                    $"[grey]-[/] Suppressed  {Markup.Escape(suppressed.PackId)}@{Markup.Escape(suppressed.Version)} {Markup.Escape(string.Join(", ", suppressed.Events))}"
+                )
+        );
 
         return lines;
     }
@@ -282,23 +272,14 @@ internal static class PackDryRunFormatter
             yield return $"    Script       {GetConsentStatus(lifecycle, hook)}";
         }
 
-        if (hook.RuntimeCondition is { } condition)
+        if (LifecycleHookPreview.GetConditionState(lifecycle, hook) is { } condition)
         {
-            var result =
-                condition.DependsOnPreviousScriptState ? "runtime-dependent"
-                : condition.Evaluate(
-                    hook.ParameterValues
-                        ?? new Dictionary<string, ResolvedPackParameterValue>(
-                            StringComparer.Ordinal
-                        ),
-                    new(
-                        lifecycle.ScriptMode == ScriptExecutionMode.Skip
-                            || lifecycle.ScriptDenialScopes?.Count > 0,
-                        LifecycleScriptState.None
-                    )
-                )
-                    ? "true"
-                : "false";
+            var result = condition switch
+            {
+                LifecycleHookConditionState.Met => "true",
+                LifecycleHookConditionState.NotMet => "false",
+                _ => "runtime-dependent",
+            };
             yield return $"    Condition    {Markup.Escape(hook.Script.Condition ?? string.Empty)} ({result})";
         }
     }
@@ -307,12 +288,15 @@ internal static class PackDryRunFormatter
         LifecycleDryRunPlan lifecycle,
         LifecycleHookInvocation hook
     ) =>
-        lifecycle.ScriptDenialScopes is { Count: > 0 } denyingScopes
-            ? $"blocked (policy: {string.Join(", ", denyingScopes.Select(ScriptDenialOriginFormatter.Format))})"
-        : lifecycle.ScriptMode == ScriptExecutionMode.Skip ? "skipped (--scripts skip)"
-        : lifecycle.ScriptMode == ScriptExecutionMode.Run ? "allowed (--scripts run)"
-        : lifecycle.ScriptTrustScopes?.TryGetValue(hook, out var trustScopes) == true
-        && trustScopes.Count > 0
-            ? $"allowed (trust: {string.Join(", ", trustScopes.Select(TrustOutputFormatter.FormatScope))})"
-        : "confirmation required";
+        LifecycleHookPreview.GetDisposition(lifecycle, hook) switch
+        {
+            LifecycleHookDisposition.Blocked =>
+                $"blocked (policy: {string.Join(", ", (lifecycle.ScriptDenialScopes ?? []).Select(ScriptDenialOriginFormatter.Format))})",
+            LifecycleHookDisposition.Skipped => "skipped (--scripts skip)",
+            LifecycleHookDisposition.Allowed when lifecycle.ScriptMode == ScriptExecutionMode.Run =>
+                "allowed (--scripts run)",
+            LifecycleHookDisposition.Allowed =>
+                $"allowed (trust: {string.Join(", ", LifecycleHookPreview.GetTrustScopes(lifecycle, hook).Select(TrustOutputFormatter.FormatScope))})",
+            _ => "confirmation required",
+        };
 }
