@@ -26,5 +26,8 @@ internal enum PackPlanRejectionKind
     PackNotDirectlyInstallable,
     ParameterRequired,
     HiddenCharacters,
+
+    /// <summary>The resulting project state fails the checks that precede a save.</summary>
+    InvalidState,
     PolicyDenied,
 }

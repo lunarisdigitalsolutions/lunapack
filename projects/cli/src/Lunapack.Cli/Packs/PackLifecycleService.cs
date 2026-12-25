@@ -90,6 +90,8 @@ internal sealed class PackLifecycleService(
 
     private readonly PackUninstallPlanner _uninstallPlanner = new(fileSystem);
 
+    private const string InvalidStateMessage = "Resulting project state cannot be persisted.";
+
     private readonly PackRenameMigrator _renameMigrator = new(graphResolver.PackCatalog, console);
 
     private async Task<ManifestOperationResult<ProjectState>> LoadMigratedStateAsync(
@@ -272,6 +274,15 @@ internal sealed class PackLifecycleService(
                 return ManifestOperationResult<PackInstallDryRunResult>.FailureFrom(
                     lifecycle,
                     "Unable to plan lifecycle hooks."
+                );
+            }
+
+            var preflight = await PreflightPreviewAsync(projectDirectory, preparedInstallation);
+            if (!preflight.IsSuccess)
+            {
+                return ManifestOperationResult<PackInstallDryRunResult>.FailureFrom(
+                    preflight,
+                    InvalidStateMessage
                 );
             }
 
@@ -1142,10 +1153,15 @@ internal sealed class PackLifecycleService(
             >.FailureFrom(graph, "Unable to resolve pack graph.", graph.ErrorKind);
     }
 
+    /// <param name="savesState">
+    /// Decides whether the update would save the state of the plan, or null when it always does.
+    /// The preview then also checks that this state can be saved.
+    /// </param>
     public async Task<ManifestOperationResult<PackUpdatePlan>> DryRunUpdateAsync(
         string projectDirectory,
         IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
-        PackInstallationRequest updateRequest
+        PackInstallationRequest updateRequest,
+        Func<PackUpdatePlan, bool>? savesState = null
     )
     {
         var preparation = await PrepareUpdateAsync(
@@ -1188,18 +1204,41 @@ internal sealed class PackLifecycleService(
                 updateRequest.ScriptMode,
                 updateRequest.SkipInstructions
             );
-            return lifecycle.Value is { } dryRunLifecycle
-                ? ManifestOperationResult<PackUpdatePlan>.Success(
-                    preparedUpdate.UpdatePlan with
-                    {
-                        Lifecycle = dryRunLifecycle,
-                        ExternalSources = preparedUpdate.ExternalSources,
-                    }
-                )
-                : ManifestOperationResult<PackUpdatePlan>.FailureFrom(
+            if (lifecycle.Value is not { } dryRunLifecycle)
+            {
+                return ManifestOperationResult<PackUpdatePlan>.FailureFrom(
                     lifecycle,
                     "Unable to plan lifecycle hooks."
                 );
+            }
+
+            if (savesState?.Invoke(preparedUpdate.UpdatePlan) is not false)
+            {
+                var preflight = await TryPreflightUpdateAsync(
+                    projectDirectory,
+                    preparedUpdate.State,
+                    preparedUpdate.Configuration,
+                    preparedUpdate.Graph,
+                    preparedUpdate.InstallationPlan,
+                    preparedUpdate.UpdatePlan,
+                    preserveExistingLock: false
+                );
+                if (!preflight.IsSuccess)
+                {
+                    return ManifestOperationResult<PackUpdatePlan>.FailureFrom(
+                        preflight,
+                        InvalidStateMessage
+                    );
+                }
+            }
+
+            return ManifestOperationResult<PackUpdatePlan>.Success(
+                preparedUpdate.UpdatePlan with
+                {
+                    Lifecycle = dryRunLifecycle,
+                    ExternalSources = preparedUpdate.ExternalSources,
+                }
+            );
         }
     }
 
@@ -2112,6 +2151,18 @@ internal sealed class PackLifecycleService(
             return ManifestOperationResult<PackUninstallPlan>.Failure(unsafePathError);
         }
 
+        var validation = await projectStateStore.ValidateForSaveAllowingUnavailableSourcesAsync(
+            projectDirectory,
+            prepared.Plan.NextState
+        );
+        if (!validation.IsSuccess)
+        {
+            return ManifestOperationResult<PackUninstallPlan>.Failure(
+                validation.Error ?? InvalidStateMessage,
+                new PackPlanRejection(PackPlanRejectionKind.InvalidState)
+            );
+        }
+
         if (prepared.Hooks is not { } hookPlan)
         {
             return ManifestOperationResult<PackUninstallPlan>.Success(prepared.Plan);
@@ -2678,10 +2729,27 @@ internal sealed class PackLifecycleService(
         return preflight.IsSuccess
             ? ManifestOperationResult<bool>.Success(true)
             : ManifestOperationResult<bool>.Failure(
-                preflight.Error ?? "Resulting project state cannot be persisted.",
+                preflight.Error ?? InvalidStateMessage,
                 preflight.ErrorKind
-            );
+            ) with
+            {
+                Rejection = new PackPlanRejection(PackPlanRejectionKind.InvalidState),
+            };
     }
+
+    private Task<ManifestOperationResult<bool>> PreflightPreviewAsync(
+        string projectDirectory,
+        PreparedPackInstallation installation
+    ) =>
+        TryPreflightUpdateAsync(
+            projectDirectory,
+            installation.State,
+            installation.Configuration,
+            installation.Graph,
+            installation.InstallationPlan,
+            installation.UpdatePlan,
+            preserveExistingLock: true
+        );
 
     private async Task<ManifestOperationResult<ProjectState>> PreflightUpdateAsync(
         string projectDirectory,
@@ -2729,7 +2797,7 @@ internal sealed class PackLifecycleService(
         return validation.IsSuccess
             ? ManifestOperationResult<ProjectState>.Success(plannedState)
             : ManifestOperationResult<ProjectState>.Failure(
-                validation.Error ?? "Resulting project state cannot be persisted.",
+                validation.Error ?? InvalidStateMessage,
                 validation.ErrorKind
             );
     }

@@ -414,6 +414,19 @@ public sealed class PackPlanJsonMapperTests
     }
 
     [Test]
+    public async Task MapInstall_WhenStateCannotBeSaved_ReportsTheWorkspace()
+    {
+        var document = MapRejection(
+            new PackPlanRejection(PackPlanRejectionKind.InvalidState),
+            CreateTrace()
+        );
+
+        var finding = document.Findings.Single();
+        await Assert.That(finding.Code).IsEqualTo("plan.state.invalid");
+        await Assert.That(finding.Subject.Kind).IsEqualTo("workspace");
+    }
+
+    [Test]
     [Arguments("source-denied", "policy-origin", "origin")]
     [Arguments("script-mode-not-allowed", "policy-subject", "local:C:/origin")]
     public async Task MapInstall_WhenPolicyMatches_UsesWaiverSubjectOnlyWithoutLocation(

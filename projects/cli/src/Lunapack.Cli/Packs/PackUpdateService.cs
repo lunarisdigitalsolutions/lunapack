@@ -409,7 +409,7 @@ internal sealed class PackUpdateService(
             promptParameters,
             options,
             update.SourceSwitch,
-            cancellationToken
+            cancellationToken: cancellationToken
         );
     }
 
@@ -581,6 +581,7 @@ internal sealed class PackUpdateService(
             acceptSources,
             promptParameters,
             options,
+            savesState: plan => dryRun && plan.Actions.Count > 0,
             cancellationToken: cancellationToken
         );
         if (preview.Error is not null || preview.IsLifecycleFailure)
@@ -954,6 +955,7 @@ internal sealed class PackUpdateService(
             acceptSources,
             promptParameters,
             options,
+            savesState: plan => dryRun && (versionUpdateCount > 0 || plan.Actions.Count > 0),
             cancellationToken: cancellationToken
         );
         if (preview.Error is not null || preview.IsLifecycleFailure)
@@ -976,6 +978,10 @@ internal sealed class PackUpdateService(
             : null;
     }
 
+    /// <param name="savesState">
+    /// Decides whether a preview also checks that the planned state can be saved. By default it
+    /// does. A plan without changes is not saved, and the real update checks its state itself.
+    /// </param>
     private async Task<UpdateResult> ApplyAsync(
         string projectDirectory,
         IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
@@ -988,6 +994,7 @@ internal sealed class PackUpdateService(
         PackParameterPromptCallback? promptParameters,
         PackUpdateOptions options,
         LockedSourceUpdateSelector.SourceSwitch? proposedSourceSwitch = null,
+        Func<PackUpdatePlan, bool>? savesState = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -1033,7 +1040,8 @@ internal sealed class PackUpdateService(
             var plannedUpdate = await packLifecycleService.DryRunUpdateAsync(
                 projectDirectory,
                 selectedRequestedRoots,
-                updateRequest
+                updateRequest,
+                savesState
             );
             return plannedUpdate.Value is { } updatePlan
                 ? UpdateResult.Success(outcomes, updatePlan, proposedSourceSwitch)

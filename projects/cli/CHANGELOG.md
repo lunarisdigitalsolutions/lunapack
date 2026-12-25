@@ -23,7 +23,7 @@ Update this section before creating a release tag.
   plan is `planned`, `partial`, or `rejected`. Exit codes are the same as for the
   text preview. JSON plans support one pack, or all packs for `luna update`, and
   never ask questions. `--format json` without `--dry-run` fails before anything
-  changes. Text output does not change.
+  changes.
 
 - `luna uninstall --dry-run` (`-D`) now shows which packs and files an uninstall
   would remove, which files stay, and how uninstall hooks are handled. It also says
@@ -33,6 +33,10 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- `luna install --dry-run` and `luna update --dry-run` now fail with the error of
+  the real command when the resulting `lunapack.yml` or `lunapack-lock.yml` could
+  not be saved, for example because it exceeds `resource-limits.lock-file-bytes`.
+  Before, they showed a plan and exited with code `0`.
 - `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
   `luna publish` now work with a pack whose external Git source holds many
   files under its source path, also with `--dry-run`. Before, they failed as

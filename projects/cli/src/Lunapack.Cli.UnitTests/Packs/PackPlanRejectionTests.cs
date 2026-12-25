@@ -166,6 +166,41 @@ public sealed class PackPlanRejectionTests
     }
 
     [Test]
+    public async Task Preview_WhenResultingStateIsTooLarge_FailsLikeTheCommand()
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        WritePack(workspace, "owner", "shared.txt");
+        await RunAsync(workspace, "install", "owner");
+        WritePack(workspace, "owner", $"{new string('a', 100)}.txt", version: "2.0.0");
+        WritePack(workspace, "example", "example.txt");
+        var limit = new FileInfo(Path.Combine(workspace.Path, "lunapack-lock.yml")).Length + 50;
+        await RunAsync(workspace, "config", "set", "resource-limits.lock-file-bytes", $"{limit}");
+        var error = $"lunapack-lock.yml serialized content exceeds its {limit} byte limit";
+        var expected = new PackPlanRejection(PackPlanRejectionKind.InvalidState);
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+
+        var install = await PreviewInstallAsync(workspace, "example");
+        var update = await CreateUpdateService(workspace)
+            .UpdateAsync(workspace.Path, null, dryRun: true);
+        var unsaved = await CreateLifecycleService(workspace)
+            .DryRunUpdateAsync(
+                workspace.Path,
+                state.Configuration.Packs,
+                CreateRequest("owner"),
+                savesState: _ => false
+            );
+
+        await Assert.That(install.Error).Contains(error);
+        await Assert.That(install.Rejection).IsEqualTo(expected);
+        await Assert.That(update.Error).Contains(error);
+        await Assert.That(update.Rejection).IsEqualTo(expected);
+        await Assert.That(unsaved.IsSuccess).IsTrue();
+        await Assert
+            .That(await workspace.Application.RunAsync(["install", "example"], workspace.Path))
+            .IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Install_WhenParameterIsMissing_NamesTheParameter()
     {
         using var workspace = await CreateWorkspaceAsync();

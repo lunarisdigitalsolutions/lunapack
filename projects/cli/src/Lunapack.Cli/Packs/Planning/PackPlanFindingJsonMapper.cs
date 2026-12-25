@@ -10,6 +10,7 @@ namespace Lunapack.Cli.Packs.Planning;
 internal static class PackPlanFindingJsonMapper
 {
     private const string Command = "plan";
+    private const string Workspace = "workspace";
 
     /// <param name="requestedId">The requested pack, or null when all packs are updated.</param>
     /// <param name="sourceSwitch">The planned change of the pack's own source, if any.</param>
@@ -89,8 +90,9 @@ internal static class PackPlanFindingJsonMapper
         return new CliJsonFinding(
             code,
             "error",
-            rejection?.Subject is { } subject
-                ? CreateSubject(subjectKind, subject)
+            rejection?.Subject is { } subject ? CreateSubject(subjectKind, subject)
+                : string.Equals(subjectKind, Workspace, StringComparison.Ordinal)
+                    ? CreateSubject(subjectKind, null)
                 : CreateSubject("pack", requestedId),
             message,
             Disposition: CliJsonDisposition.Blocking,
@@ -99,7 +101,8 @@ internal static class PackPlanFindingJsonMapper
     }
 
     private static CliJsonFinding.SubjectInfo CreateSubject(string kind, string? id) =>
-        id is null ? new("workspace", "workspace")
+        id is null || string.Equals(kind, Workspace, StringComparison.Ordinal)
+            ? new(Workspace, Workspace)
         : string.Equals(kind, "file", StringComparison.Ordinal) ? new(kind, id, Path: id)
         : new(kind, id);
 
@@ -162,6 +165,11 @@ internal static class PackPlanFindingJsonMapper
                 "plan.content.hidden-characters",
                 "file",
                 "The content contains hidden characters. Use --allow-hidden-characters after a review."
+            ),
+            PackPlanRejectionKind.InvalidState => (
+                "plan.state.invalid",
+                Workspace,
+                "The resulting project state cannot be saved. Standard error has details."
             ),
             _ => DescribePack(kind.Value),
         };
