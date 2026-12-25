@@ -48,11 +48,22 @@ adds:
 ./eng/security/secret-scan.ps1 --log-opts "origin/main..HEAD"
 ```
 
-| Exit code | Meaning                                                                   |
-| --------- | ------------------------------------------------------------------------- |
-| `0`       | No finding.                                                               |
-| `1`       | At least one finding.                                                     |
-| `2`       | The scan could not run: no Git repository, no download, or another error. |
+The script does not accept `--exit-code`, because it sets that option itself.
+It ends with exit code `2` when you pass it.
+
+| Exit code | Meaning                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------- |
+| `0`       | No finding.                                                                                                 |
+| `1`       | At least one finding.                                                                                       |
+| `2`       | The scan could not run: no Git repository, no download, a `.gitleaks.toml` with an error, or another error. |
+
+A finding and an error have different exit codes. Gitleaks itself ends with
+the same code for both, so the script asks it for another code for findings.
+A `.gitleaks.toml` that Gitleaks cannot read therefore gives exit code `2`
+with the message of Gitleaks, and not a finding.
+
+The output has no color when it does not go to a terminal, or when the
+environment variable `NO_COLOR` is set.
 
 Each finding names the rule, the file, the line, the commit, and a
 fingerprint. The secret itself is not printed.
@@ -96,6 +107,11 @@ value that is written in the script, and unpacks the program to
 download, reports both values, and ends with exit code `2`. Later runs start
 the program from `.tools/` and need no network.
 
+The script checks the download and not the program that it keeps. When the
+kept file is empty or cannot be started, the script ends with exit code `2`
+and tells you to delete the folder `.tools/gitleaks`. The next run downloads
+the program again.
+
 The script has checksums for Windows, Linux, and macOS, each on x64 and Arm64.
 On another system it ends with exit code `2`.
 
@@ -131,8 +147,8 @@ it had the parameter `shells`. Version 2.0.0 has one PowerShell script in
 `eng/security/`, needs no container runtime, and has no parameter.
 
 `luna update` does not move a project to 2.0.0. An installed pack stays with
-the source that it came from, and Luna reports 1.0.0 as current. An install of
-2.0.0 on top stops:
+the source that it came from, and Luna prints `No updates are available.` An
+install of 2.0.0 on top stops:
 
 ```text
 error: Pack 'security-secret-scanning-gitleaks' is already installed as version '1.0.0', which conflicts with version '2.0.0'.
@@ -180,6 +196,9 @@ PowerShell 7.
   commit that already exists is found by the history scan.
 - The first run in a clone needs access to `github.com`. Behind a proxy that
   blocks it, the script ends with exit code `2`.
+- Gitleaks does not report a commit range that Git cannot read. With such a
+  value for `--log-opts`, it scans no commit and the scan passes. Check the
+  line `commits scanned` in the output when you pass a range.
 - A new Gitleaks version needs a new version of this pack, because the
   checksums are part of the script.
 

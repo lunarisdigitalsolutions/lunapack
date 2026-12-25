@@ -11,14 +11,16 @@
   network.
 
   The script ends with exit code 0 when no secret was found, with 1 when
-  Gitleaks reported a finding, and with 2 when the scan could not run.
+  Gitleaks reported a finding, and with 2 when the scan could not run, for
+  example because Gitleaks could not read .gitleaks.toml.
 
 .PARAMETER Scope
   What to scan. "history" is every commit of the Git repository and is the
   default. "staged" is what is staged for the next commit.
 
 .PARAMETER Arguments
-  Further arguments for Gitleaks, such as --verbose or --log-opts.
+  Further arguments for Gitleaks, such as --log-opts. The script sets
+  --exit-code itself and does not accept it.
 
 .EXAMPLE
   ./eng/security/secret-scan.ps1
@@ -135,9 +137,24 @@ catch {
     exit $scanError
 }
 
+# The script decides the exit code of a finding, so that a finding and an
+# error of Gitleaks cannot be mixed up. An argument that sets another code
+# could turn a finding into a success.
+if ($Arguments | Where-Object { $_ -match '^--exit-code(=|$)' }) {
+    Write-Host 'secret-scan: do not pass --exit-code. The script sets it, and its own exit codes are 0, 1 and 2.'
+    exit $scanError
+}
+
+# Gitleaks ends with this code for a finding. It uses 1 for its own errors,
+# such as a configuration that it cannot read.
+$findingCode = 3
+
 # "--verbose" prints each finding with its file, line and fingerprint, and
 # "--redact" keeps the secret itself out of the output.
-$options = @('git', '--no-banner', '--redact', '--verbose')
+$options = @('git', '--no-banner', '--redact', '--verbose', '--exit-code', "$findingCode")
+if ($env:NO_COLOR -or [Console]::IsOutputRedirected) {
+    $options += '--no-color'
+}
 if ($Scope -eq 'staged') {
     $options += @('--pre-commit', '--staged')
 }
@@ -146,21 +163,37 @@ if (Test-Path -LiteralPath $configuration -PathType Leaf) {
     $options += @('--config', $configuration)
 }
 
+$code = $null
+$startError = ''
 Push-Location -LiteralPath $root
 try {
+    if ((Get-Item -LiteralPath $gitleaks).Length -eq 0) {
+        throw 'the file is empty.'
+    }
     & $gitleaks @options @Arguments
     $code = $LASTEXITCODE
+}
+catch {
+    # The program could not be started at all, for example because the file
+    # in .tools/ is empty or damaged.
+    $startError = $_.Exception.Message
 }
 finally {
     Pop-Location
 }
 
+if ($startError -or $null -eq $code) {
+    Write-Host "secret-scan: the scan could not run. The Gitleaks program in .tools/gitleaks could not be started: $(($startError -split '\r?\n')[0])"
+    Write-Host 'secret-scan: delete the folder .tools/gitleaks and run the scan again.'
+    exit $scanError
+}
 if ($code -eq 0) {
     exit 0
 }
-if ($code -eq 1) {
+if ($code -eq $findingCode) {
     Write-Host 'secret-scan: the scan found a secret. Revoke it and replace it. See .gitleaks.toml for how to allow a value that is not a secret.'
     exit 1
 }
-Write-Host "secret-scan: the scan could not run. Gitleaks ended with exit code $code."
+Write-Host "secret-scan: the scan could not run. Gitleaks ended with exit code $code, which is an error and not a finding. Its message is above."
+Write-Host 'secret-scan: check .gitleaks.toml and the arguments. When the program itself is damaged, delete the folder .tools/gitleaks and run the scan again.'
 exit $scanError
