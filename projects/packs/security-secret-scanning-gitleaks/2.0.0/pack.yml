@@ -1,0 +1,29 @@
+# Version 1.0.0 of this pack was published in a private catalog, with other
+# content. The public pack starts at 2.0.0 so that no two releases share an ID
+# and a version. See the pack page for the steps from 1.0.0.
+id: security-secret-scanning-gitleaks
+version: 2.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Scan staged changes and the Git history for secrets with a pinned, checksum-verified Gitleaks and a project allow list.
+tags: [security, secrets, gitleaks]
+managedFiles:
+  # The project owns the configuration and its allow list. An existing file
+  # stays as it is.
+  - source: targets/.gitleaks.toml
+    target: .gitleaks.toml
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/eng/security/secret-scan.ps1
+    target: eng/security/secret-scan.ps1
+  # The script keeps the downloaded program in .tools/.
+  - source: fragments/.gitignore/security-secret-scanning-gitleaks.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

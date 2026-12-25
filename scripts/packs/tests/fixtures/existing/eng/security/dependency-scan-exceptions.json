@@ -1,0 +1,9 @@
+{
+  "exceptions": [
+    {
+      "advisory": "GHSA-0000-0000-0000",
+      "reason": "Existing exception",
+      "expires": "2999-12-31"
+    }
+  ]
+}
