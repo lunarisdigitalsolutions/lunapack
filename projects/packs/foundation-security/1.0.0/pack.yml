@@ -31,9 +31,11 @@ packs:
     version: 1.0.0
     condition: tier == "core" || tier == "advanced"
 managedFiles:
-  # The README names the checks, below the title that the README has.
+  # The README names the checks of the tier, below the title that the README
+  # has.
   - source: fragments/README.md/foundation-security.md
     target: README.md
+    template: true
     strategy:
       type: merge
       method: section

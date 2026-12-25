@@ -10,6 +10,11 @@ parameters:
     required: true
     displayName: Security contact
     description: 'Where to report a vulnerability, as an address that starts with "mailto:" or "https://".'
+  securityPolicyTitle:
+    type: bool
+    default: true
+    displayName: Add the policy title
+    description: 'Start the section with the title "Security policy". Set it to false when SECURITY.md already has a title.'
   securityTxt:
     type: bool
     default: false

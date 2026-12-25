@@ -81,10 +81,10 @@ cannot ask.
 
 The pack itself adds two marked sections:
 
-| File         | Section                                                         |
-| ------------ | --------------------------------------------------------------- |
-| `README.md`  | A Security checks heading that names the two foundational scans |
-| `.gitignore` | A line that ignores `node_modules/`                             |
+| File         | Section                                                           |
+| ------------ | ----------------------------------------------------------------- |
+| `README.md`  | A Security checks heading with the commands of the installed tier |
+| `.gitignore` | A line that ignores `node_modules/`                               |
 
 `security-secret-scanning-gitleaks` adds a second section to `.gitignore`, for
 the folder `.tools/` that holds the downloaded Gitleaks.
@@ -134,13 +134,16 @@ pwsh ./eng/security/dependency-scan.ps1
 | `tier`    | enum | No       | `foundational` | `foundational`, `core`, `advanced` |
 
 This is the only parameter that the pack declares. The packs it installs keep
-their own parameters, which you pass in the same command:
+their own parameters, which you pass in the same command with `-p`. This also
+holds for a parameter that is required at a higher tier only, such as
+`securityContact`: the foundation does not declare it again.
 
 | Parameter              | Pack                  | Tier           | Use                                                             |
 | ---------------------- | --------------------- | -------------- | --------------------------------------------------------------- |
 | `projectName`          | `repository-readme`   | `foundational` | The title of `README.md`. Empty adds no title.                  |
 | `prepareCommand`       | `husky`               | `foundational` | The `prepare` script in `package.json`. The default is `husky`. |
 | `securityContact`      | `security-disclosure` | `core`         | Required. Where to report a vulnerability.                      |
+| `securityPolicyTitle`  | `security-disclosure` | `core`         | `false` for a `SECURITY.md` that already has a title.           |
 | `securityTxt`          | `security-disclosure` | `core`         | `true` also installs `.well-known/security.txt`.                |
 | `securityTxtExpires`   | `security-disclosure` | `core`         | Required with `securityTxt=true`. When `security.txt` expires.  |
 | `securityTxtCanonical` | `security-disclosure` | `core`         | The address at which the site serves `security.txt`.            |
@@ -208,7 +211,11 @@ luna install security-license-check@1.0.0 security-disclosure@1.0.0 -p securityC
 - The pre-commit hook needs PowerShell 7 and, for the first commit in a clone,
   the network. It stops the commit when either is missing.
 - npm dependencies are covered through `package-lock.json`. A repository that
-  uses pnpm or Yarn has no such file, and its dependencies are not checked.
+  uses pnpm or Yarn has no such file. The dependency scan and the licence
+  check end with exit code `2` there and do not pass.
+- The foundation adds Husky to `package.json`. Until you ran `npm install`
+  and the lock file exists, the dependency scan ends with exit code `2` and
+  names the missing `package-lock.json`.
 - The packs install no update bot, no code scanning, and no software bill of
   materials.
 

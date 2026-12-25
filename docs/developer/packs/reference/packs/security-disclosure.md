@@ -32,7 +32,7 @@ ones that your team keeps.
 
 ### `SECURITY.md`
 
-The policy has a title and three parts:
+The policy has the title `# Security policy` and three parts:
 
 - **Supported versions:** the latest released version gets security fixes.
 - **Report a vulnerability:** not in public, but to the contact. It lists what
@@ -92,14 +92,22 @@ The pack does not sign the file.
 | Parameter              | Type   | Required                | Default | Use                                                                         |
 | ---------------------- | ------ | ----------------------- | ------- | --------------------------------------------------------------------------- |
 | `securityContact`      | string | Yes                     | None    | Where to report: an address that starts with `mailto:` or `https://`.       |
+| `securityPolicyTitle`  | bool   | No                      | `true`  | `false` leaves the title out, for a `SECURITY.md` that already has one.     |
 | `securityTxt`          | bool   | No                      | `false` | `true` also installs `.well-known/security.txt`.                            |
 | `securityTxtExpires`   | string | With `securityTxt=true` | None    | The expiry date, such as `2027-06-30T00:00:00Z`.                            |
 | `securityTxtCanonical` | string | No                      | Empty   | The `https://` address at which the site serves the file.                   |
 | `securityTxtLanguages` | string | No                      | `en`    | Language tags of the languages in which reports are read, such as `en, de`. |
 
-Luna writes the values as you pass them and does not check their form. In
-`SECURITY.md`, a contact that starts with `mailto:` is shown as the address
-alone.
+A pack manifest cannot describe the form of a string, so nothing checks these
+values. The pack does not check that the contact starts with `mailto:` or
+`https://`, that `securityTxtExpires` is a date, that the date is in the
+future, or that the languages are language tags. Check the installed files
+yourself.
+
+The pack changes a value in two ways only. It writes each value on one line:
+a line break inside a value becomes a space, so a value cannot add a field to
+`security.txt`. In `SECURITY.md`, a contact that starts with `mailto:` is
+shown as the address alone.
 
 ## How it shares files
 
@@ -109,9 +117,23 @@ alone.
 [Share files between packs](../../explanation/shared-files.md).
 
 When `SECURITY.md` existed before the install, its content stays, and the
-section is added below it. The file then has two policies and two first-level
-headings. To keep your own policy and install only `security.txt`, leave the
-section out:
+section is added below it. A Markdown file has one title. When your file
+already has one, install the section without its title:
+
+```powershell
+luna install security-disclosure@1.0.0 `
+  -p securityContact=mailto:security@example.com `
+  -p securityPolicyTitle=false
+```
+
+Without `securityPolicyTitle=false`, the file has two first-level headings,
+and a Markdown check such as markdownlint reports the second one (rule
+`MD025`). Luna cannot see whether the file has a title, so you make this
+choice. A file with your policy and the section still has two policies. Read
+both and remove what your own text says twice.
+
+To keep your own policy and install only `security.txt`, leave the section
+out:
 
 ```powershell
 luna install security-disclosure@1.0.0 `
@@ -123,20 +145,46 @@ luna install security-disclosure@1.0.0 `
 
 ### With `github-community-health`
 
-`github-community-health` also writes a security policy to `SECURITY.md`, with
-the reporting address from its `securityUrl` parameter. From version 1.1.0 it
-adds a marked section as well, so both packs install in either order. With
-both installed, `SECURITY.md` has both sections. Use `--remap-file
-SECURITY.md=@ignore` for one of the two packs when you want one policy.
+`github-community-health@1.0.0` copies a whole `SECURITY.md` with its own
+policy, which names the address from its `securityUrl` parameter. It does not
+share the file. What happens depends on the order:
 
-Version 1.0.0 of `github-community-health` copied the whole file instead. It
-installs before `security-disclosure`, and it stops with
-`Target 'SECURITY.md' is already managed by 'security-disclosure'` after it.
+| Order                                           | Result                                                                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `github-community-health` first, then this pack | Both install. `SECURITY.md` has the copied policy and, below it, the section of this pack: two policies and two first-level headings. |
+| This pack first, then `github-community-health` | The second install stops with `Target 'SECURITY.md' is already managed by 'security-disclosure'` and changes nothing.                 |
 
-`luna update` from 1.0.0 to 1.1.0 of `github-community-health` keeps the text
-that 1.0.0 copied and adds the marked section below it, so the policy is in
-the file twice. Luna no longer manages the upper copy. Delete it by hand, and
-keep the marked section.
+To end up with one policy, leave `SECURITY.md` out of one of the two packs.
+The option works in both orders.
+
+Keep the policy of `security-disclosure`:
+
+```powershell
+luna install security-disclosure@1.0.0 -p securityContact=mailto:security@example.com
+luna install github-community-health@1.0.0 `
+  -p projectName="My project" `
+  -p projectEmail=team@example.com `
+  -p securityUrl=https://example.com/security `
+  -p supportUrl=https://example.com/support `
+  --remap-file SECURITY.md=@ignore --save-remap
+```
+
+`github-community-health` then installs `CODE_OF_CONDUCT.md` and `SUPPORT.md`
+only. Luna prints the warning
+`Managed file target 'SECURITY.md' could not be resolved while rendering 'SUPPORT.md'`,
+and the link from `SUPPORT.md` to `SECURITY.md` is written as expected.
+
+Keep the policy of `github-community-health`, for example to add only
+`security.txt`:
+
+```powershell
+luna install security-disclosure@1.0.0 `
+  -p securityContact=mailto:security@example.com `
+  --remap-file SECURITY.md=@ignore --save-remap
+```
+
+`--save-remap` records the choice in `lunapack.yml`, so a later update keeps
+it. See [Remap managed targets](../../../remap-targets.md).
 
 ## Known limits
 

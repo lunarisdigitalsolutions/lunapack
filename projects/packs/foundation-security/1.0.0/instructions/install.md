@@ -5,7 +5,8 @@ Run the install command of the repository's Node package manager, such as
 Every developer runs it once after cloning. Commit `package.json` and the lock
 file; `node_modules/` is ignored.
 
-Then run both scans once from the repository root, with PowerShell 7 or later:
+Then run both scans once from the repository root, with PowerShell 7 or later.
+The dependency scan needs the lock file that the install command wrote:
 
 ```sh
 pwsh ./eng/security/secret-scan.ps1

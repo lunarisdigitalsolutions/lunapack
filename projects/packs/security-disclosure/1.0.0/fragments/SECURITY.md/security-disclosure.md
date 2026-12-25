@@ -1,7 +1,7 @@
 <!-- BEGIN Lunapack vulnerability reporting -->
-
+{{ if securityPolicyTitle }}
 # Security policy
-
+{{ end }}
 ## Supported versions
 
 Security fixes are made for the latest released version.
@@ -9,7 +9,7 @@ Security fixes are made for the latest released version.
 ## Report a vulnerability
 
 Do not report a vulnerability in a public issue, discussion, or pull request.
-Report it privately to <{{ securityContact | string.remove_first "mailto:" }}>.
+Report it privately to <{{ securityContact | string.replace "\r" "" | string.replace "\n" " " | string.strip | string.remove_first "mailto:" }}>.
 
 Include what helps to reproduce the problem:
 
