@@ -43,6 +43,7 @@ the contribution to work.
 | `cspell.json`              | None needed                             | `merge:json`                                     |
 | `.remarkrc.json`           | None needed                             | `merge:json`                                     |
 | `index.md` below `docs/`   | None needed                             | `merge:section`                                  |
+| `SECURITY.md`              | None needed                             | `merge:section`                                  |
 
 Prefer `merge:section` over `merge:lines` for text files. Luna removes a marker
 section on uninstall, but it leaves merged lines and merged JSON values in the
@@ -114,6 +115,16 @@ link never points to a page that is not installed. `foundation-documentation`
 adds the link from `docs/index.md` to the decision records for that reason. Pages that people
 fill in, such as a glossary, are not shared: the pack that owns one copies it
 with `skip-if-exists`.
+
+### `SECURITY.md`: one section for each pack
+
+`security-disclosure` and `github-community-health` each add a security policy
+to `SECURITY.md` as a marked section, so they install in either order and an
+existing file keeps its content. Each section is a complete policy. A consumer
+who wants one policy leaves the section of one pack out with
+`--remap-file SECURITY.md=@ignore`. Files that a project maintains after the
+install, such as `.gitleaks.toml` or a licence policy, are not shared: the
+pack that owns one copies it with `skip-if-exists`.
 
 ### `cspell.json` and `.remarkrc.json`: lists that grow
 

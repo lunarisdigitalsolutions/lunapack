@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Five checks protect the maintained packs under `projects/packs`, in addition
+Six checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -59,6 +59,11 @@ set `parameters`, `installs` (files that must exist after the install), and
 `omits` (files that the install must not add). The composite is then tested
 once for each variant, in both repositories, and not with its default values
 alone. A variant without `parameters` tests the default values.
+
+A required parameter is passed only when the pack that declares it takes part
+in the install. The test reads reference conditions that compare a parameter
+with `==` or `!=`, joined with `&&` or `||`, which is the form of the tier
+conditions. A reference with another kind of condition counts as active.
 
 A composite that is not directly installable is tested through the composites
 that include it. One test fails when a hidden pack cannot be reached from any
@@ -174,10 +179,56 @@ The test needs the Luna CLI, PowerShell 7, Git, and the npm registry. It
 installs packages five times and takes about six minutes on Windows. Without
 `LUNA_CLI` or `pwsh` it is skipped locally and fails in CI.
 
+## Security foundation test
+
+`scripts/packs/tests/foundation-security.test.mjs` installs
+`foundation-security` and its packs into new Git repositories and runs what
+they install:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/foundation-security.test.mjs
+```
+
+- **Secret scan.** The default tier is installed into a repository without a
+  `package.json`. A commit with a planted secret must stop at the pre-commit
+  hook, the history scan must find the secret after a later commit removed
+  it, and an allow list entry must hide it. The planted value is put together
+  in the test, so that the test file does not contain it. Further cases check
+  the exit code outside a Git repository, a download whose checksum differs,
+  and the hook on a computer without PowerShell.
+- **Dependency scan and licence check.** Each script runs against npm lock
+  files and a .NET project with packages of high and moderate severity, with
+  allowed and not allowed licences, with exceptions, and with a registry that
+  does not answer.
+- **Three foundations.** All six install orders of `foundation-repository`,
+  `foundation-documentation`, and `foundation-security` install and uninstall
+  with the `core` tier. One order also installs the Node.js packages, runs
+  `lint.ps1`, makes a real commit, and stops a commit with a planted secret.
+- **Workflows.** Each GitHub workflow pack installs a workflow that is valid
+  YAML, has only `contents: read`, passes no expression to a shell command,
+  and pins every action to a full commit SHA. When `actionlint` is on the
+  `PATH`, or the `ACTIONLINT` environment variable names it, the test runs it
+  as well.
+
+The advisories and the packages come from
+`scripts/packs/tests/fixtures/security/fake-registry.mjs`, which the test
+starts on a local port. It answers the advisory request of `npm audit`, and it
+is a NuGet feed with four packages and vulnerability data. The results
+therefore do not change when a real advisory is published. Add a package or an
+advisory there when a new case needs one.
+
+The test needs the Luna CLI, PowerShell 7, Git, the .NET SDK, the Gitleaks
+release on GitHub, and the npm registry. It downloads Gitleaks twice and
+installs Node.js packages twice, and it takes about three minutes on Windows.
+Without `LUNA_CLI` or `pwsh` it is skipped locally, and without `dotnet` the
+NuGet cases are skipped locally. In CI, each of them missing fails the run.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all five checks. The
+The `PR: Packs` and `Packs: Validate` workflows run all six checks. The
 catalog check is a separate job. The fixture tests, the task script tests, the
-foundation commit test, and the documentation foundation test run in the
-`Validate packs` job, after pack validation. The fixture tests and the two
-foundation tests use the CLI built from the same commit.
+foundation commit test, the documentation foundation test, and the security
+foundation test run in the `Validate packs` job, after pack validation. The
+fixture tests and the three foundation tests use the CLI built from the same
+commit.
