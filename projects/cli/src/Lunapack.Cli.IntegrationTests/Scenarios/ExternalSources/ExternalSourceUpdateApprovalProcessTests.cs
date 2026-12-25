@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.ExternalSources;
 
@@ -82,7 +83,7 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
         );
 
         var preview = await RunAsync(workspace.Path, $"{command} --dry-run");
-        await Assert.That(ReadSourceLines(preview)).Contains("approval required");
+        await Assert.That(await ReadSourceSectionAsync(preview)).Contains("approval required");
         await AssertApprovalRequiredAsync(workspace.Path, command, repository.Path);
         await Assert.That(ReadLockedPacks(workspace.Path)).IsEqualTo("old 0.9.0");
 
@@ -218,7 +219,7 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
         // The other branch has the same content, so only the source itself changes.
         WritePack(workspace.Path, "external", "1.0.0", Source("same", repository.Path, "same"));
         var preview = await RunAsync(workspace.Path, $"{command} --dry-run");
-        await Assert.That(preview.StandardOutput).Contains("approval required");
+        await Assert.That(await ReadSourceSectionAsync(preview)).Contains("approval required");
         await Assert.That(preview.StandardOutput).DoesNotContain("is current");
         await AssertApprovalRequiredAsync(workspace.Path, command, repository.Path);
 
@@ -251,10 +252,10 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
         );
         var installPreview = await RunAsync(installWorkspace.Path, "install external --dry-run");
 
-        var sourceLines = ReadSourceLines(preview);
-        await Assert.That(sourceLines).Contains("approval required");
-        await Assert.That(sourceLines).IsEqualTo(ReadSourceLines(installPreview));
-        await Assert.That(sourceLines).IsEqualTo(ReadSourceLines(acceptingPreview));
+        var sources = await ReadSourceSectionAsync(preview);
+        await Assert.That(sources).Contains("approval required");
+        await Assert.That(sources).IsEqualTo(await ReadSourceSectionAsync(installPreview));
+        await Assert.That(sources).IsEqualTo(await ReadSourceSectionAsync(acceptingPreview));
         await Assert.That(ReadTree(workspace.Path)).IsEqualTo(before);
         await AssertApprovalRequiredAsync(workspace.Path, command, repository.Path);
     }
@@ -505,14 +506,27 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     private static string ReadOutput(CliResult result) =>
         result.StandardOutput + result.StandardError;
 
-    private static string ReadSourceLines(CliResult result) =>
-        string.Join(
-            '\n',
-            result
-                .StandardOutput.ReplaceLineEndings("\n")
-                .Split("External sources\n")[1]
-                .Split("\n\n")[0]
-        );
+    /// <summary>
+    /// Reads the external sources of a preview as one line. In GitHub Actions, headings keep their
+    /// ANSI styles despite NO_COLOR. Long lines wrap at a position that depends on the temporary path.
+    /// </summary>
+    private static async Task<string> ReadSourceSectionAsync(CliResult result)
+    {
+        var parts = Regex
+            .Replace(
+                result.StandardOutput,
+                "\u001b\\[[0-9;]*m",
+                string.Empty,
+                RegexOptions.NonBacktracking
+            )
+            .ReplaceLineEndings("\n")
+            .Split("External sources\n");
+        await Assert.That(parts.Length).IsEqualTo(2).Because(ReadOutput(result));
+        var words = parts[1]
+            .Split("\n\n")[0]
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(' ', words);
+    }
 
     private static string ReadConfiguration(string workspacePath) =>
         File.ReadAllText(Path.Combine(workspacePath, "lunapack.yml"));
