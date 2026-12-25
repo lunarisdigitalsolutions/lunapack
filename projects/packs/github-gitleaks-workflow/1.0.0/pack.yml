@@ -1,0 +1,12 @@
+id: github-gitleaks-workflow
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Scan every pull request and every push to the default branch for secrets with Gitleaks in GitHub Actions.
+tags: [github-actions, security, gitleaks, composite]
+packs:
+  - id: security-secret-scanning-gitleaks
+    version: 2.0.0
+managedFiles:
+  - source: targets/.github/workflows/secret-scan.yml
+    target: .github/workflows/secret-scan.yml

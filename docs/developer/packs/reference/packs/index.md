@@ -44,6 +44,33 @@ for Markdown. Each of the packs below also installs on its own.
 - [`docs-link-check`](docs-link-check.md): a check of links between Markdown
   files.
 
+## Security foundation
+
+Install [`foundation-security`](foundation-security.md) to set up the security
+checks of a repository: a secret scan before every commit and a scan of the
+dependencies, and with the `core` tier a licence check and a security policy.
+Each of the packs below also installs on its own.
+
+- [`security-secret-scanning-gitleaks`](security-secret-scanning-gitleaks.md):
+  a secret scan of the Git history with Gitleaks and a project allow list.
+- [`husky-gitleaks`](husky-gitleaks.md): the secret scan before every commit.
+- [`security-dependency-scan`](security-dependency-scan.md): a check of npm
+  and NuGet dependencies for known vulnerabilities.
+- [`security-license-check`](security-license-check.md): a check of dependency
+  licences against a policy.
+- [`security-disclosure`](security-disclosure.md): a `SECURITY.md` and a
+  `security.txt`.
+
+The foundation does not depend on a platform. These packs run its checks in
+GitHub Actions, and you install them next to it:
+
+- [`github-gitleaks-workflow`](github-gitleaks-workflow.md): the secret scan
+  for every pull request and every push to the default branch.
+- [`github-dependency-scan-workflow`](github-dependency-scan-workflow.md): the
+  dependency scan for every pull request and once a day.
+- [`github-license-check-workflow`](github-license-check-workflow.md): the
+  licence check for every pull request.
+
 ## What every page says about uninstall
 
 Luna removes a file or a marked section only while the file still has the

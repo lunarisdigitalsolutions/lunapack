@@ -1,0 +1,52 @@
+id: foundation-security
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Set up the security checks of a repository with a secret scan and a dependency scan, with more added by tier.
+tags: [security, foundation, composite]
+parameters:
+  tier:
+    type: enum
+    required: false
+    default: foundational
+    displayName: Tier
+    description: How much to install. Each tier includes the tiers before it.
+    values:
+      - foundational
+      - core
+      - advanced
+packs:
+  # The README pack comes first, so that the title is above the section that
+  # this pack adds.
+  - id: repository-readme
+    version: 1.0.0
+  - id: husky-gitleaks
+    version: 1.0.0
+  - id: security-dependency-scan
+    version: 1.0.0
+  - id: security-license-check
+    version: 1.0.0
+    condition: tier == "core" || tier == "advanced"
+  - id: security-disclosure
+    version: 1.0.0
+    condition: tier == "core" || tier == "advanced"
+managedFiles:
+  # The README names the checks of the tier, below the title that the README
+  # has.
+  - source: fragments/README.md/foundation-security.md
+    target: README.md
+    template: true
+    strategy:
+      type: merge
+      method: section
+  # The hook runs on Husky, which is a Node.js package. Git must not track the
+  # folder that the package manager installs it into.
+  - source: fragments/.gitignore/foundation-security.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

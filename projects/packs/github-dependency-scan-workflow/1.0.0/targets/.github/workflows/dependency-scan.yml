@@ -1,0 +1,41 @@
+name: Dependency scan
+
+on:
+  pull_request:
+  # New advisories appear without a change to the code, so the default branch
+  # is scanned once a day as well.
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-scan:
+    name: Scan dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Without a global.json the scan uses the .NET SDK of the runner.
+      - name: Set up the .NET SDK that global.json names
+        if: ${{ hashFiles('global.json') != '' }}
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # A finding of severity high or critical ends the job with exit code 1.
+      # Exit code 2 means that a registry did not answer.
+      - name: Scan the dependencies
+        shell: pwsh
+        run: ./eng/security/dependency-scan.ps1

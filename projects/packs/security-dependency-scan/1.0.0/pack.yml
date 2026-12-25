@@ -1,0 +1,19 @@
+id: security-dependency-scan
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check npm and NuGet dependencies for known vulnerabilities and stop on severity high or critical.
+tags: [security, dependencies, vulnerabilities, npm, nuget]
+managedFiles:
+  - source: targets/eng/security/dependency-scan.ps1
+    target: eng/security/dependency-scan.ps1
+  # The project owns its exceptions. An existing file stays as it is.
+  - source: targets/eng/security/dependency-scan-exceptions.json
+    target: eng/security/dependency-scan-exceptions.json
+    strategy:
+      type: copy
+      method: skip-if-exists
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

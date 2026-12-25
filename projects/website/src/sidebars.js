@@ -205,6 +205,27 @@ const sidebars = {
                 'packs/reference/packs/docs-cspell',
                 'packs/reference/packs/docs-link-check'
               ]
+            },
+            {
+              type: 'category',
+              label: 'Security foundation',
+              items: [
+                'packs/reference/packs/foundation-security',
+                'packs/reference/packs/security-secret-scanning-gitleaks',
+                'packs/reference/packs/husky-gitleaks',
+                'packs/reference/packs/security-dependency-scan',
+                'packs/reference/packs/security-license-check',
+                'packs/reference/packs/security-disclosure',
+                {
+                  type: 'category',
+                  label: 'GitHub workflows',
+                  items: [
+                    'packs/reference/packs/github-gitleaks-workflow',
+                    'packs/reference/packs/github-dependency-scan-workflow',
+                    'packs/reference/packs/github-license-check-workflow'
+                  ]
+                }
+              ]
             }
           ]
         }

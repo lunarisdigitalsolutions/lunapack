@@ -72,7 +72,7 @@ made while naming one pack.
 | `github`       | GitHub Actions, community files, and GitHub Copilot                                                                      | `github-issue-forms`      |
 | `azure-devops` | Azure Pipelines templates and Azure DevOps setup                                                                         | No public pack yet        |
 | `azure`        | Azure infrastructure modules and Azure operational scripts                                                               | No public pack yet        |
-| `security`     | Scanning, software bills of materials, and vulnerability management                                                      | No public pack yet        |
+| `security`     | Scanning, software bills of materials, and vulnerability management                                                      | `security-disclosure`     |
 | `release`      | Versioning, release notes, and publishing                                                                                | No public pack yet        |
 | `ops`          | Running a system: monitoring, runbooks, and incident handling                                                            | No public pack yet        |
 | `agent`        | Coding-agent setup that does not depend on one platform                                                                  | No public pack yet        |

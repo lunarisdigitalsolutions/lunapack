@@ -1,0 +1,12 @@
+id: github-dependency-scan-workflow
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check dependencies for known vulnerabilities on every pull request and once a day in GitHub Actions.
+tags: [github-actions, security, dependencies, composite]
+packs:
+  - id: security-dependency-scan
+    version: 1.0.0
+managedFiles:
+  - source: targets/.github/workflows/dependency-scan.yml
+    target: .github/workflows/dependency-scan.yml
