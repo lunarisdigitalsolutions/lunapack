@@ -32,7 +32,8 @@ manager and no other dependency.
 ./format.ps1 -Scope changed -Base origin/release
 ```
 
-From another shell, start the script with `pwsh ./lint.ps1`.
+From another shell, start the script with `pwsh ./lint.ps1`. The scripts have
+no shebang line and are not installed as executable files.
 
 | Scope     | Files                                                                                                                                                               |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,15 +41,25 @@ From another shell, start the script with `pwsh ./lint.ps1`.
 | `staged`  | Files staged for the next commit.                                                                                                                                   |
 | `changed` | Files that differ from the merge base of `HEAD` and the base ref, including uncommitted and untracked files. The base ref is `origin/main` unless you pass `-Base`. |
 
-Deleted files are never in scope. Only `format.ps1` and `lint.ps1` take
-`-Scope` and `-Base`. Every root script passes arguments it does not know on to
-the steps.
+Deleted files are never in scope, and neither is a staged file that is no
+longer on disk. A renamed file is in scope under its new name. Files are
+sorted by character code, and names that differ only in case stay separate
+files.
 
-| Exit code | Meaning                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------- |
-| `0`       | Every step succeeded, or there was nothing to do.                                           |
-| `2`       | The files for the scope could not be read, for example because the base ref does not exist. |
-| Other     | The exit code of the first step that failed, or `1` when it threw an error.                 |
+Only `format.ps1` and `lint.ps1` take `-Scope` and `-Base`, and only by name.
+Every root script passes every other argument on to the steps, also an
+argument without a name: `./lint.ps1 docs -Scope staged --fix` runs the
+`staged` scope and gives the steps `docs` and `--fix`.
+
+The root scripts can be in a subfolder of the Git repository, for example in a
+repository that holds several projects. The scopes then select only files in
+that subfolder, with paths relative to it.
+
+| Exit code | Meaning                                                                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`       | Every step succeeded, or there was nothing to do.                                                                                                           |
+| `2`       | The files for the scope could not be read: the base ref does not exist, or the folder is not in a Git repository. The task prints one line with the reason. |
+| Other     | The exit code of the first step that failed, or `1` when it threw an error.                                                                                 |
 
 A task has nothing to do when it has no step scripts, or when no file is in
 the `staged` or `changed` scope. It says so and succeeds.
@@ -56,8 +67,8 @@ the `staged` or `changed` scope. It says so and succeeds.
 ## Add a step
 
 A step is a `*.ps1` file in `eng/tasks/<task>.d/`. Steps run in file name
-order, with the repository root as the current directory, and the task stops
-at the first step that fails.
+order, compared by character code, with the folder of the root scripts as the
+current directory. The task stops at the first step that fails.
 
 ```powershell
 # eng/tasks/lint.d/50-markdown.ps1
@@ -93,7 +104,7 @@ A pack that adds a step copies one file into `eng/tasks/<task>.d/` and depends
 on `repository-tasks`. Start the file name with a two-digit number and the
 name of the pack's concern, such as `50-markdown.ps1`, so that steps of
 different packs do not collide and run in a known order. This is the fragment
-way of [sharing files between packs](../explanation/shared-files.md).
+way of [sharing files between packs](../../explanation/shared-files.md).
 
 The Tasks section in `README.md` uses the `section` merge method, between the
 lines `<!-- BEGIN Lunapack repository tasks -->` and

@@ -35,7 +35,8 @@ the contribution to work.
 | `package.json`             | None needed                             | `merge:json`                                     |
 | `AGENTS.md`                | None needed                             | `merge:section`                                  |
 | `README.md`                | None needed                             | `merge:section`                                  |
-| `.husky/pre-commit`        | The pack that sets up the hook          | Fragments in `.husky/pre-commit.d/`              |
+| `.husky/pre-commit`        | `husky`                                 | Fragments in `.husky/pre-commit.d/`              |
+| `.husky/commit-msg`        | `husky-commitlint`                      | Fragments in `.husky/commit-msg.d/`              |
 | `Directory.Build.props`    | The pack that sets up the build         | Fragments in `eng/build/`, loaded by `Import`    |
 | `Directory.Packages.props` | The pack that sets up central packaging | Fragments in `eng/packages/`, loaded by `Import` |
 | Root task scripts          | `repository-tasks`                      | Fragments in `eng/tasks/<task>.d/`               |
@@ -76,6 +77,11 @@ Run `dotnet build` before you open a pull request.
 
 <!-- END Lunapack build commands -->
 ```
+
+Keep the merge input in `fragments/<target>/`, with one exception: the input
+for `.gitattributes` lives in `fragments/gitattributes/`, without the leading
+dot, because Git hosts reject a push that contains a directory named
+`.gitattributes`.
 
 Keep the markers unchanged in later versions. Changed markers give consumers a
 second section. In `.editorconfig`, each pack adds a section for its own file
@@ -134,6 +140,13 @@ managedFiles:
     target: .husky/pre-commit.d/50-lint-staged.sh
 ```
 
+`.husky/commit-msg` follows the same form. The `husky-commitlint` pack owns
+that hook. Its loader runs every script in `.husky/commit-msg.d/` and passes
+the path of the commit message file on to each of them. A pack that adds
+another check of the commit message adds one script to that folder and depends
+on `husky-commitlint`. See the
+[`husky-commitlint` page](../reference/packs/husky-commitlint.md).
+
 ### Root task scripts: fragments that the task runs
 
 The root scripts `init.ps1`, `format.ps1`, `lint.ps1`, `test.ps1`, `start.ps1`,
@@ -151,7 +164,7 @@ managedFiles:
     target: eng/tasks/lint.d/50-markdown.ps1
 ```
 
-See the [`repository-tasks` page](../catalog/repository-tasks.md) for what a
+See the [`repository-tasks` page](../reference/packs/repository-tasks.md) for what a
 step receives and when it fails.
 
 ### `Directory.Build.props` and `Directory.Packages.props`: fragments that MSBuild imports

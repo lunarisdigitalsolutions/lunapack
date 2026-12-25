@@ -23,7 +23,9 @@ One section in `.gitattributes`, between the lines
 The pack does not set up Git LFS.
 
 After the install, Luna shows how to convert files that are already committed:
-run `git add --renormalize .` and commit the result on its own.
+run `git add --renormalize .` and commit the result on its own. When the
+repository already had a `.gitattributes`, read
+[How it shares the file](#how-it-shares-the-file) first.
 
 ## Parameters
 
@@ -34,12 +36,23 @@ None.
 The pack uses the `section` merge method, so an existing `.gitattributes`
 keeps its content and the section is added at the end. Other packs add their
 own sections in the same way. See
-[Share files between packs](../explanation/shared-files.md).
+[Share files between packs](../../explanation/shared-files.md).
 
 In `.gitattributes`, a later line wins over an earlier line for the same file.
-The section comes after the existing content, so `* text=auto eol=lf` overrides
-earlier line-ending rules for single file types. Move such rules below the
-section to keep them.
+The section comes after the existing content, so its first rule,
+`* text=auto eol=lf`, overrides every earlier rule that sets `text`, `-text`,
+`eol`, or `binary`:
+
+- line-ending rules for single file types, such as `*.sln text eol=crlf`;
+- rules that switch conversion off, such as `*.dat -text` or `*.bin binary`.
+
+Move these rules below the section before you run `git add --renormalize .`.
+Otherwise Git converts the line endings of files that the earlier rules
+protected, and that can damage a file that is not text.
+
+The source of the section is in the pack folder `fragments/gitattributes/`,
+without the leading dot that other merge inputs have. Git hosts reject a push
+that contains a directory named `.gitattributes`.
 
 ## What uninstall leaves
 

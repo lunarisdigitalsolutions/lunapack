@@ -29,7 +29,7 @@ then starts with the Purpose heading.
 The pack uses the `section` merge method, so an existing `README.md` keeps its
 content and the section is added at the end. Other packs add their own
 sections in the same way; `repository-tasks` adds a Tasks section. See
-[Share files between packs](../explanation/shared-files.md).
+[Share files between packs](../../explanation/shared-files.md).
 
 ## What uninstall leaves
 

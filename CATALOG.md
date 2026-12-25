@@ -6,8 +6,8 @@ The packs that LunaPack maintains in `projects/packs`. See [Pack scope, taxonomy
 
 This file is generated from the pack manifests. Run `node scripts/packs/generate-catalog.mjs` after you change a manifest.
 
-- Packs: 57 (59 releases)
-- Composites: 25
+- Packs: 58 (60 releases)
+- Composites: 26
 - Parts: 32
 - Not directly installable: 10
 
@@ -23,9 +23,9 @@ No pack uses the `starter-` prefix yet.
 
 ### Foundation composites
 
-| Pack                    | Latest version | Description                                                                         | Role      | Directly installable | Dependencies                                                                                                                                                                                                                                    |
-| ----------------------- | -------------- | ----------------------------------------------------------------------------------- | --------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `foundation-repository` | 1.0.0          | Set up what any repository needs before the first feature, with more added by tier. | Composite | Yes                  | `repository-gitattributes@1.0.0`, `repository-gitignore@1.0.0`, `repository-editorconfig@1.0.0`, `repository-readme@1.0.0`, `repository-tasks@1.0.0`, `repository-commitlint@1.0.0`, `husky-lint-staged@1.0.0`, `repository-blame-ignore@1.0.0` |
+| Pack                    | Latest version | Description                                                                         | Role      | Directly installable | Dependencies                                                                                                                                                                                                                               |
+| ----------------------- | -------------- | ----------------------------------------------------------------------------------- | --------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `foundation-repository` | 1.0.0          | Set up what any repository needs before the first feature, with more added by tier. | Composite | Yes                  | `repository-gitattributes@1.0.0`, `repository-gitignore@1.0.0`, `repository-editorconfig@1.0.0`, `repository-readme@1.0.0`, `repository-tasks@1.0.0`, `husky-commitlint@1.0.0`, `husky-lint-staged@1.0.0`, `repository-blame-ignore@1.0.0` |
 
 ### Adopt composites
 
@@ -46,6 +46,7 @@ No pack uses the `adopt-` prefix yet.
 | `github-oci-publish-workflow`        | 1.0.0          | Publish changed LunaPack directories to generic OCI registries with GitHub Actions.    | Composite | Yes                  | `github-publish-changed-packs@1.0.0`                                                                                                                                                          |
 | `github-open-source-baseline`        | 1.0.0          | Install community policies, issue forms, and contribution guidance.                    | Composite | Yes                  | `github-community-health@1.0.0`, `github-issue-forms@1.0.0`, `repository-contribution-guide@1.0.0`                                                                                            |
 | `github-pull-request-quality`        | 1.0.0          | Validate pull request titles and gate external GitHub checks.                          | Composite | Yes                  | `github-commitlint-workflow@1.0.0`, `github-pull-request-gate-workflow@1.0.0`                                                                                                                 |
+| `husky-commitlint`                   | 1.0.0          | Check every commit message with Commitlint from a Husky commit-msg hook.               | Composite | Yes                  | `husky@1.0.0`, `repository-commitlint@1.0.0`                                                                                                                                                  |
 | `husky-lint-staged`                  | 1.0.0          | Run lint-staged from a Husky pre-commit hook.                                          | Composite | Yes                  | `husky@1.0.0`, `lint-staged@1.0.0`                                                                                                                                                            |
 | `husky-lint-staged-dotnet-quality`   | 1.0.0          | Run the .NET staged-file quality profile from Husky.                                   | Composite | Yes                  | `husky-lint-staged@1.0.0`, `lint-staged-dotnet-quality@1.0.0`                                                                                                                                 |
 | `lint-staged-csharp`                 | 1.0.0          | Format staged C# files with dotnet format and CSharpier.                               | Composite | No                   | `lint-staged@1.0.0`                                                                                                                                                                           |

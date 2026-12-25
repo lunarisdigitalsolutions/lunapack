@@ -9,7 +9,14 @@ git add --renormalize .
 git commit -m "Normalize line endings"
 ```
 
-In `.gitattributes`, a later line wins over an earlier line for the same file.
-If the file already had rules for single file types, such as
-`*.sln text eol=crlf`, move them below the Lunapack section so that they still
-apply.
+Check an existing `.gitattributes` before you run these commands. A later line
+wins over an earlier line for the same file, and the Lunapack section is at
+the end of the file. Its first rule, `* text=auto eol=lf`, therefore overrides
+every earlier rule that sets `text`, `-text`, `eol`, or `binary`:
+
+- line-ending rules for single file types, such as `*.sln text eol=crlf`;
+- rules that switch conversion off, such as `*.dat -text` or `*.bin binary`.
+
+Move these rules below the Lunapack section first. Otherwise
+`git add --renormalize .` converts the line endings of files that the earlier
+rules protected, and that can damage a file that is not text.

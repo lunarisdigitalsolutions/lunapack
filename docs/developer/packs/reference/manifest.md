@@ -44,6 +44,10 @@ packs/
         setup.md
 ```
 
+One target is an exception: keep the merge input for `.gitattributes` under
+`fragments/gitattributes/`, without the leading dot. Git hosts reject a push
+that contains a directory named `.gitattributes`.
+
 Omit directories the release does not use. Use `scripts/` for packed lifecycle
 programs, `fixtures/` for isolated lifecycle test workspaces, and `examples/`
 for content that is not installed. Folder names explain purpose; only manifest

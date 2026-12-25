@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Three checks protect the maintained packs under `projects/packs`, in addition
+Four checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -102,9 +102,33 @@ The tests need Git and PowerShell 7 (`pwsh`), and they do not need the Luna
 CLI. Without `pwsh` they are skipped locally. In CI a missing `pwsh` fails the
 run.
 
+The tests also cover an install below the top folder of the Git repository, a
+folder without a Git repository, renamed and deleted files, file names that
+differ only in case, and a caller that has PowerShell strict mode on.
+
+## Foundation commit test
+
+`scripts/packs/tests/foundation-repository.test.mjs` installs
+`foundation-repository` into a new Git repository, runs `npm install`, and
+makes real commits. A conventional commit must succeed, a message that is not
+a conventional commit must be rejected, and `git add --all` must not stage
+`node_modules`:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/foundation-repository.test.mjs
+```
+
+The composite fixture tests cannot show this, because they do not install
+packages or run Git hooks. The test installs with `--scripts skip`, so the
+packages come from `package.json` alone. It downloads them from the npm
+registry and takes about half a minute. It has its own file for that reason.
+Without `LUNA_CLI` it is skipped locally and fails in CI.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all three checks. The
-catalog check is a separate job. The fixture tests and the task script tests
-run in the `Validate packs` job, after pack validation. The fixture tests use
-the CLI built from the same commit.
+The `PR: Packs` and `Packs: Validate` workflows run all four checks. The
+catalog check is a separate job. The fixture tests, the task script tests, and
+the foundation commit test run in the `Validate packs` job, after pack
+validation. The fixture tests and the foundation commit test use the CLI built
+from the same commit.

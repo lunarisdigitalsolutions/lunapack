@@ -179,12 +179,13 @@ const sidebars = {
           type: 'category',
           label: 'Maintained packs',
           items: [
-            'packs/catalog/index',
-            'packs/catalog/foundation-repository',
-            'packs/catalog/repository-gitattributes',
-            'packs/catalog/repository-readme',
-            'packs/catalog/repository-tasks',
-            'packs/catalog/repository-blame-ignore'
+            'packs/reference/packs/index',
+            'packs/reference/packs/foundation-repository',
+            'packs/reference/packs/repository-gitattributes',
+            'packs/reference/packs/repository-readme',
+            'packs/reference/packs/repository-tasks',
+            'packs/reference/packs/husky-commitlint',
+            'packs/reference/packs/repository-blame-ignore'
           ]
         }
       ]
