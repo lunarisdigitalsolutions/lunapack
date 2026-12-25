@@ -1,0 +1,44 @@
+id: github-ruleset
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Keep the protection of the default branch as a GitHub ruleset file, with a script that shows the difference to the repository and applies the file only on request.
+tags: [github, ruleset, branch-protection]
+parameters:
+  requiredApprovals:
+    type: enum
+    default: '1'
+    values: ['0', '1', '2']
+    displayName: Required approvals
+    description: How many people other than the author must approve a pull request. Use 0 when one person works on the repository.
+  mergeMethod:
+    type: enum
+    default: squash
+    values: [squash, merge]
+    displayName: Merge method
+    description: The one merge method that pull requests may use. With squash, the ruleset also requires a linear history.
+  requireCodeOwnerReview:
+    type: bool
+    default: false
+    displayName: Require a code owner review
+    description: Require an approval by a code owner for files that the CODEOWNERS file names.
+  requireUpToDate:
+    type: bool
+    default: true
+    displayName: Require an up-to-date branch
+    description: Require that the required check ran with the newest commit of the default branch.
+  requiredCheck:
+    type: string
+    default: Required checks
+    displayName: Required status check
+    description: The name of the one job that must pass. The default is the job of the github-required-check pack.
+managedFiles:
+  - source: targets/.github/rulesets/default-branch.json
+    target: .github/rulesets/default-branch.json
+    template: true
+  - source: targets/eng/github/apply-ruleset.ps1
+    target: eng/github/apply-ruleset.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
