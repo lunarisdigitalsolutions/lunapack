@@ -10,11 +10,12 @@ difference between the file and the repository on GitHub:
 pwsh ./eng/github/sync-labels.ps1
 ```
 
-This is a dry run. It needs the GitHub CLI (`gh`) and a sign-in that can read
-the repository.
+This is a dry run. It needs PowerShell 7.4 or later, the GitHub CLI (`gh`),
+and a sign-in that can read the repository.
 
-Create the missing labels and update the others. This needs the Triage role
-or higher on the repository:
+Create the missing labels and update the others. This needs the Write role
+or higher on the repository. The Triage role can put labels on issues, and
+it cannot create or edit them:
 
 ```sh
 pwsh ./eng/github/sync-labels.ps1 -Apply

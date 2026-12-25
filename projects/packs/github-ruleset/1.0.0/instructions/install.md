@@ -9,8 +9,8 @@ Show the difference between the file and the repository on GitHub:
 pwsh ./eng/github/apply-ruleset.ps1
 ```
 
-This is a dry run. It needs the GitHub CLI (`gh`) and a sign-in that can read
-the repository.
+This is a dry run. It needs PowerShell 7.4 or later, the GitHub CLI (`gh`),
+and a sign-in that can read the repository.
 
 The ruleset requires the status check `Required checks`, or the name that you
 passed as `requiredCheck`. Apply the ruleset only when a workflow reports that

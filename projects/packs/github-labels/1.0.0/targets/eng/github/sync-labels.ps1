@@ -1,4 +1,4 @@
-#requires -Version 7.0
+#requires -Version 7.4
 
 <#
 .SYNOPSIS
@@ -15,9 +15,10 @@
   labels, and deletes them only with -Apply and -Prune together. Deleting a
   label removes it from every issue and pull request.
 
-  The script needs the GitHub CLI (gh) and a sign-in. The dry run needs read
-  access to the repository, and -Apply needs the right to manage labels
-  (the Triage role or higher).
+  The script needs PowerShell 7.4 or later, the GitHub CLI (gh), and a
+  sign-in. The dry run needs read access to the repository. -Apply needs the
+  Write role or higher: GitHub lets the Triage role put labels on issues, and
+  not create, edit, or delete them.
 
   Exit code 0 means that GitHub matches the file, or that -Apply succeeded.
   1 means that the dry run found a difference. 2 means that the script could
@@ -104,9 +105,8 @@ function Read-Labels {
         $name = [string] $entry['name']
         $color = ([string] $entry['color']).TrimStart('#')
         $description = [string] $entry['description']
-        # A name that starts with "-" would be read as an option of gh.
-        if ($name.Trim() -eq '' -or $name -ne $name.Trim() -or $name.StartsWith('-') -or $name.Length -gt 50) {
-            throw "the label name '$name' is empty, starts with '-', has a space at an end, or is longer than 50 characters."
+        if ($name.Trim() -eq '' -or $name -ne $name.Trim() -or $name.Length -gt 50) {
+            throw "the label name '$name' is empty, has a space at an end, or is longer than 50 characters."
         }
         if ($color -notmatch '^[0-9a-fA-F]{6}$') {
             throw "the color '$($entry['color'])' of the label '$name' is not six hexadecimal digits."
@@ -146,7 +146,8 @@ try {
         }
         $Repository = $view.Output.Trim()
     }
-    if ($Repository -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') {
+    # Exactly two parts, and neither is "." or "..".
+    if ($Repository -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' -or ($Repository -split '/') -match '^\.{1,2}$') {
         throw "'$Repository' is not a repository in the form owner/name."
     }
 
@@ -211,30 +212,32 @@ if (-not $Apply) {
     exit $differenceCode
 }
 
+# The name of a label comes last, behind "--". gh then takes it as a name,
+# also when it starts with "-" like an option.
 $failed = 0
 foreach ($label in $create) {
-    $result = Invoke-Gh @('label', 'create', $label.Name, '--repo', $Repository, '--color', $label.Color, '--description', $label.Description)
+    $result = Invoke-Gh @('label', 'create', '--repo', $Repository, '--color', $label.Color, '--description', $label.Description, '--', $label.Name)
     if ($result.Code -ne 0) {
         $failed++
         Write-Host "sync-labels: the label '$($label.Name)' could not be created. $($result.Errors)"
     }
 }
 foreach ($label in $update) {
-    $result = Invoke-Gh @('label', 'edit', $label.Name, '--repo', $Repository, '--color', $label.Color, '--description', $label.Description)
+    $result = Invoke-Gh @('label', 'edit', '--repo', $Repository, '--color', $label.Color, '--description', $label.Description, '--', $label.Name)
     if ($result.Code -ne 0) {
         $failed++
         Write-Host "sync-labels: the label '$($label.Name)' could not be updated. $($result.Errors)"
     }
 }
 foreach ($name in $delete) {
-    $result = Invoke-Gh @('label', 'delete', $name, '--repo', $Repository, '--yes')
+    $result = Invoke-Gh @('label', 'delete', '--repo', $Repository, '--yes', '--', $name)
     if ($result.Code -ne 0) {
         $failed++
         Write-Host "sync-labels: the label '$name' could not be deleted. $($result.Errors)"
     }
 }
 if ($failed -gt 0) {
-    Write-Host "sync-labels: $failed change(s) failed. Changing labels needs the Triage role or higher on $Repository."
+    Write-Host "sync-labels: $failed change(s) failed. Creating, editing, and deleting labels needs the Write role or higher on $Repository."
     exit $runError
 }
 Write-Host "sync-labels: created $($create.Count), updated $($update.Count), deleted $($delete.Count) label(s) in $Repository."

@@ -1,4 +1,4 @@
-#requires -Version 7.0
+#requires -Version 7.4
 
 <#
 .SYNOPSIS
@@ -11,8 +11,9 @@
   dry run that changes nothing. With -Apply the script creates the ruleset, or
   updates the one that has the same name.
 
-  The script needs the GitHub CLI (gh) and a sign-in. The dry run needs read
-  access to the repository, and -Apply needs admin rights.
+  The script needs PowerShell 7.4 or later, the GitHub CLI (gh), and a
+  sign-in. The dry run needs read access to the repository, and -Apply needs
+  admin rights.
 
   Exit code 0 means that the repository matches the file, or that -Apply
   succeeded. 1 means that the dry run found a difference. 2 means that the
@@ -207,7 +208,9 @@ try {
         }
         $Repository = $view.Output.Trim()
     }
-    if ($Repository -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') {
+    # The name becomes part of an API address. It has exactly two parts, and
+    # neither is "." or "..".
+    if ($Repository -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' -or ($Repository -split '/') -match '^\.{1,2}$') {
         throw "'$Repository' is not a repository in the form owner/name."
     }
 
