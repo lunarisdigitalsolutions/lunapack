@@ -444,7 +444,7 @@ link outdated.
 
 ### Requirement: Preview and confirm package changes
 
-LunaPack SHALL accept `--dry-run` on `luna install` and every form of `luna update`. Before planning, a dry run SHALL prompt for every consumer-configurable graph parameter and offer declared defaults unless the user passes `--skip-parameters`. The skip option SHALL be valid only with `--dry-run`, SHALL conflict with `--prompt-parameters`, and SHALL suppress prompts without disabling declared defaults, variables, composite bindings, explicit parameter values, or required-parameter validation. The dry run SHALL then perform dependency, source mapping, source resolution, selection, and target preflight; report reused source mappings, proposed source additions, whether approval would be required, selected pack versions, and each planned target action; and SHALL not prompt for final approval or modify project files, `lunapack.yml`, or `lunapack-lock.yml`.
+LunaPack SHALL accept `--dry-run` on every form of `luna install` and `luna update` that names no link. Before planning, a dry run SHALL prompt for every consumer-configurable graph parameter and offer declared defaults unless the user passes `--skip-parameters`. The skip option SHALL be valid only with `--dry-run`, SHALL conflict with `--prompt-parameters`, and SHALL suppress prompts without disabling declared defaults, variables, composite bindings, explicit parameter values, or required-parameter validation. The dry run SHALL then perform dependency, source mapping, source resolution, selection, and target preflight; report reused source mappings, proposed source additions, whether approval would be required, selected pack versions, and each planned target action; and SHALL not prompt for final approval or modify project files, `lunapack.yml`, or `lunapack-lock.yml`.
 
 LunaPack SHALL accept `--prompt` on `luna update` without a pack reference. It SHALL show each eligible pack and newest version or external-content reason, request confirmation before that pack's update, update only confirmed packs, and leave declined packs unchanged.
 
@@ -2131,3 +2131,43 @@ integrity scanning.
 - **WHEN** strict audit uses `--fail-fast` and multiple policy findings exist
 - **THEN** it reports all deterministic policy findings before applying the
   existing fail-fast managed-target scan
+
+### Requirement: Reject invalid lifecycle options before processing references
+
+`luna install`, `luna update`, and `luna uninstall` SHALL reject an unknown
+option, and an option of the command in place of a required option value, before
+they process the first reference. The rejected command SHALL return exit code `1`
+and SHALL NOT change project files, project state, or user state.
+
+#### Scenario: Reject an unknown option
+
+- **WHEN** a user runs `luna uninstall <pack> --dry-run`, or passes any other
+  option that the command does not define, before, between, or after references
+- **THEN** LunaPack reports the unrecognized option and changes nothing
+
+#### Scenario: Reject an option in place of a value
+
+- **WHEN** an option that requires a value is followed by an option of the command,
+  such as `luna install <pack> --destination --dry-run`
+- **THEN** LunaPack names the option without a value and the option it found, and
+  changes nothing
+
+### Requirement: Validate every lifecycle reference before processing any
+
+`luna install`, `luna update`, and `luna uninstall` SHALL accept references of the
+form `<id>` or `<id>@<version>` with pack-ID syntax and a semantic version. When
+any reference has another form, the command SHALL return exit code `1` without
+processing a reference. A reference with valid syntax that fails later SHALL NOT
+revert the references processed before it.
+
+#### Scenario: Reject an invalid reference among valid references
+
+- **WHEN** one of several references has invalid syntax, such as `/D`,
+  `pack@latest`, or an option written with a typographic dash
+- **THEN** LunaPack reports that reference and processes none of the references
+
+#### Scenario: Keep earlier results when a valid reference fails
+
+- **WHEN** every reference has valid syntax and a later one names an unknown pack
+- **THEN** LunaPack returns a non-success result and keeps the results of the
+  references processed before it
