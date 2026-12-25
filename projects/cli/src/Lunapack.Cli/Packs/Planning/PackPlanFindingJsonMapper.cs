@@ -153,6 +153,24 @@ internal static class PackPlanFindingJsonMapper
                 "source",
                 "The configured source does not match the source recorded in the lock file."
             ),
+            PackPlanRejectionKind.ParameterRequired => (
+                "plan.parameter.required",
+                "parameter",
+                "The required parameter has no value. Use --parameter to set it."
+            ),
+            PackPlanRejectionKind.HiddenCharacters => (
+                "plan.content.hidden-characters",
+                "file",
+                "The content contains hidden characters. Use --allow-hidden-characters after a review."
+            ),
+            _ => DescribePack(kind.Value),
+        };
+
+    private static (string Code, string SubjectKind, string Message) DescribePack(
+        PackPlanRejectionKind kind
+    ) =>
+        kind switch
+        {
             PackPlanRejectionKind.PackAlreadyInstalled => (
                 "plan.pack.already-installed",
                 "pack",
@@ -173,15 +191,10 @@ internal static class PackPlanFindingJsonMapper
                 "pack",
                 "The pack, or a pack that it requires, is not available from the configured sources."
             ),
-            PackPlanRejectionKind.ParameterRequired => (
-                "plan.parameter.required",
-                "parameter",
-                "The required parameter has no value. Use --parameter to set it."
-            ),
-            PackPlanRejectionKind.HiddenCharacters => (
-                "plan.content.hidden-characters",
-                "file",
-                "The content contains hidden characters. Use --allow-hidden-characters after a review."
+            PackPlanRejectionKind.PackNotDirectlyInstallable => (
+                "plan.pack.not-directly-installable",
+                "pack",
+                "The pack can only be installed through another pack that requires it."
             ),
             // Its policy findings are the rejection.
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),

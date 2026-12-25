@@ -71,7 +71,7 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
             {
                 return ManifestOperationResult<ResolvedPackGraph>.Failure(
                     $"Pack '{rootPack.Manifest.Id}' is not directly installable (directInstallable is false).",
-                    ManifestOperationErrorKind.PackNotFound
+                    ManifestOperationErrorKind.PackNotDirectlyInstallable
                 );
             }
 

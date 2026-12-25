@@ -957,12 +957,21 @@ internal sealed class PackLifecycleService(
         ManifestOperationResult<ResolvedPackGraph> graph,
         string? packId
     ) =>
-        graph.ErrorKind == ManifestOperationErrorKind.PackNotFound
-            ? graph with
+        graph.ErrorKind switch
+        {
+            ManifestOperationErrorKind.PackNotFound => graph with
             {
                 Rejection = new PackPlanRejection(PackPlanRejectionKind.PackUnavailable, packId),
-            }
-            : graph;
+            },
+            ManifestOperationErrorKind.PackNotDirectlyInstallable => graph with
+            {
+                Rejection = new PackPlanRejection(
+                    PackPlanRejectionKind.PackNotDirectlyInstallable,
+                    packId
+                ),
+            },
+            _ => graph,
+        };
 
     public async Task<int> UpdateAsync(
         string projectDirectory,

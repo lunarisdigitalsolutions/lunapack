@@ -21,6 +21,9 @@ internal enum PackPlanRejectionKind
 
     /// <summary>No configured source offers the pack, or one of the packs it requires.</summary>
     PackUnavailable,
+
+    /// <summary>The pack exists, but only other packs can require it.</summary>
+    PackNotDirectlyInstallable,
     ParameterRequired,
     HiddenCharacters,
     PolicyDenied,

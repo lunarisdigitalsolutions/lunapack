@@ -637,7 +637,12 @@ internal sealed class PackUpdateService(
         {
             return ManifestOperationResult<NamedPackUpdate>.Failure(
                 selected.Error ?? $"Pack '{packReference.Id}' is unavailable.",
-                new PackPlanRejection(PackPlanRejectionKind.PackUnavailable, packReference.Id)
+                new PackPlanRejection(
+                    selected.ErrorKind == ManifestOperationErrorKind.PackNotDirectlyInstallable
+                        ? PackPlanRejectionKind.PackNotDirectlyInstallable
+                        : PackPlanRejectionKind.PackUnavailable,
+                    packReference.Id
+                )
             );
         }
 
@@ -677,7 +682,14 @@ internal sealed class PackUpdateService(
                 new LockedSourceUpdateSelector.ExplicitSelection(candidate, null)
             )
             : ManifestOperationResult<LockedSourceUpdateSelector.ExplicitSelection>.Failure(
-                $"Pack '{currentPack.Id}' is unavailable from its locked source."
+                $"Pack '{currentPack.Id}' is unavailable from its locked source.",
+                // Only packs that are directly installable were considered.
+                catalog.Any(candidate =>
+                    string.Equals(candidate.Manifest.Id, currentPack.Id, StringComparison.Ordinal)
+                    && candidate.SourceIdentity == currentPack.SourceIdentity
+                )
+                    ? ManifestOperationErrorKind.PackNotDirectlyInstallable
+                    : ManifestOperationErrorKind.General
             );
     }
 

@@ -334,6 +334,7 @@ public sealed class PackPlanJsonMapperTests
     [Arguments("PackNotInstalled", "plan.pack.not-installed", "pack")]
     [Arguments("PackVersionConflict", "plan.pack.version-conflict", "pack")]
     [Arguments("PackUnavailable", "plan.pack.unavailable", "pack")]
+    [Arguments("PackNotDirectlyInstallable", "plan.pack.not-directly-installable", "pack")]
     [Arguments("ParameterRequired", "plan.parameter.required", "parameter")]
     [Arguments("HiddenCharacters", "plan.content.hidden-characters", "file")]
     public async Task MapInstall_WhenPlanIsRejected_ReportsCodeSubjectAndOwner(
@@ -366,7 +367,21 @@ public sealed class PackPlanJsonMapperTests
                     Path: subjectKind is "file" ? "subject" : null
                 )
             );
-        await Assert.That(Enum.GetValues<PackPlanRejectionKind>()).Count().IsEqualTo(15);
+    }
+
+    [Test]
+    public async Task Describe_WhenKindIsAnyRejection_HasOneCodeForEach()
+    {
+        var kinds = Enum.GetValues<PackPlanRejectionKind>()
+            .Where(kind => kind != PackPlanRejectionKind.PolicyDenied)
+            .ToList();
+
+        var codes = kinds
+            .Select(kind => PackPlanFindingJsonMapper.Describe(kind).Code)
+            .ToHashSet(StringComparer.Ordinal);
+
+        await Assert.That(codes).Count().IsEqualTo(kinds.Count);
+        await Assert.That(codes).DoesNotContain("plan.rejected");
     }
 
     [Test]

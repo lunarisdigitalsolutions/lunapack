@@ -126,6 +126,46 @@ public sealed class PackPlanRejectionTests
     }
 
     [Test]
+    public async Task Install_WhenPackIsNotDirectlyInstallable_NamesThePack()
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        WritePack(workspace, "example", "example.txt", "directInstallable: false\n");
+
+        var result = await PreviewInstallAsync(workspace, "example");
+
+        await AssertRejectedAsync(
+            result,
+            "Pack 'example' is not directly installable (directInstallable is false).",
+            new PackPlanRejection(PackPlanRejectionKind.PackNotDirectlyInstallable, "example")
+        );
+    }
+
+    [Test]
+    [Arguments("owner@2.0.0")]
+    [Arguments("owner")]
+    public async Task Update_WhenOnlyIndirectReleasesRemain_NamesThePack(string reference)
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        WritePack(workspace, "owner", "shared.txt");
+        await RunAsync(workspace, "install", "owner");
+        Directory.Delete(Path.Combine(workspace.Path, "source", "owner"), recursive: true);
+        WritePack(workspace, "owner", "shared.txt", "directInstallable: false\n", version: "2.0.0");
+
+        var result = await CreateUpdateService(workspace)
+            .UpdateAsync(
+                workspace.Path,
+                PackReference.Parse(reference).RequireValue(),
+                dryRun: true
+            );
+
+        await Assert
+            .That(result.Rejection)
+            .IsEqualTo(
+                new PackPlanRejection(PackPlanRejectionKind.PackNotDirectlyInstallable, "owner")
+            );
+    }
+
+    [Test]
     public async Task Install_WhenParameterIsMissing_NamesTheParameter()
     {
         using var workspace = await CreateWorkspaceAsync();

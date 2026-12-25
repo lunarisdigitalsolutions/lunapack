@@ -5,6 +5,9 @@ internal enum ManifestOperationErrorKind
     General,
     InvalidPackRename,
     PackNotFound,
+
+    /// <summary>The pack exists, but only other packs can require it.</summary>
+    PackNotDirectlyInstallable,
     ResourceLimitExceeded,
     SourceIntegrityMismatch,
 }

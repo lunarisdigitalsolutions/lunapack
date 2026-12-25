@@ -574,7 +574,11 @@ internal sealed class InstallPackCommandHandler(
         if (promptedParameters.Value is not { } parameters)
         {
             var exitCode = console.Fail(promptedParameters.Error);
-            if (promptedParameters.ErrorKind == ManifestOperationErrorKind.PackNotFound)
+            if (
+                promptedParameters.ErrorKind
+                is ManifestOperationErrorKind.PackNotFound
+                    or ManifestOperationErrorKind.PackNotDirectlyInstallable
+            )
             {
                 nextStepRenderer.Render(
                     nextStepAdvisor.Recommend(
