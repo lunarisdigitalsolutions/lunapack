@@ -1,0 +1,44 @@
+id: docs-cspell
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check the spelling of Markdown files with cspell, with a project dictionary and a lint step.
+tags: [documentation, spelling, cspell]
+parameters:
+  language:
+    type: enum
+    multiple: true
+    required: false
+    default: [en]
+    displayName: Languages
+    description: Languages that cspell checks. German adds the dictionary package @cspell/dict-de-de.
+    values:
+      - en
+      - de
+packs:
+  - id: repository-tasks
+    version: 1.0.0
+managedFiles:
+  - source: fragments/cspell.json/docs-cspell.json
+    target: cspell.json
+    template: true
+    strategy:
+      type: merge
+      method: json
+  - source: targets/cspell-dictionary.txt
+    target: cspell-dictionary.txt
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: fragments/package.json/docs-cspell.json
+    target: package.json
+    template: true
+    strategy:
+      type: merge
+      method: json
+  - source: targets/eng/tasks/lint.d/50-cspell.ps1
+    target: eng/tasks/lint.d/50-cspell.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

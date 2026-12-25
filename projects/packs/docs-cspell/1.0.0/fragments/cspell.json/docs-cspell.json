@@ -1,0 +1,21 @@
+{
+  "version": "0.2",
+  "language": "{{ if language contains "de" }}{{ if language contains "en" }}en,de{{ else }}de{{ end }}{{ else }}en{{ end }}",{{ if language contains "de" }}
+  "import": ["@cspell/dict-de-de/cspell-ext.json"],{{ end }}
+  "useGitignore": true,
+  "dictionaryDefinitions": [
+    {
+      "name": "project-words",
+      "path": "./cspell-dictionary.txt",
+      "addWords": true
+    }
+  ],
+  "dictionaries": ["project-words"],
+  "ignorePaths": [
+    "node_modules",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock"
+  ],
+  "words": ["commitlintrc", "LASTEXITCODE", "Lunapack"]
+}
