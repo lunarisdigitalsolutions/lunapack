@@ -609,7 +609,9 @@ without changing script consent behavior. Uninstall also accepts repeatable
 `--parameter` (`-p`), `--no-variables` (`-nv`), and repeatable
 `--skip-variable` (`-sv`) inputs.
 `--dry-run` and `--remove-modified` are pack-update options. Named link updates
-reject either option before changing files or state.
+reject either option before changing files or state. `uninstall` has no `--dry-run` option.
+Pack IDs never start with `-`. `install`, `update`, and `uninstall` reject an
+unknown option with exit code `1` before they process any reference.
 
 Lifecycle history is stored per user in
 `~/.lunapack/lifecycle-hook-history.jsonl` with at most 100 entries. It records

@@ -188,6 +188,7 @@ internal sealed class InstallPackCommandHandler(
             Description = "Pack IDs, optionally followed by @version.",
             HelpName = "pack-reference",
         };
+        argument.RejectUnknownOptions();
         argument.CompletionSources.Add(completionProvider.GetInstallReferences);
         return argument;
     }

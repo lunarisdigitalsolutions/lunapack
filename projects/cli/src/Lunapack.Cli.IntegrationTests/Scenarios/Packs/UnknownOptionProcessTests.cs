@@ -1,0 +1,174 @@
+using System.Security.Cryptography;
+
+namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
+
+[Property("FileSystem", "Real")]
+public sealed class UnknownOptionProcessTests
+{
+    private const string LinkName = "raw-link";
+    private const string ProfileDirectoryName = ".lunapack-test-profile";
+
+    [Test]
+    [Arguments("install first --format json", "--format")]
+    [Arguments("install first --bogus", "--bogus")]
+    [Arguments("install first --dryrun", "--dryrun")]
+    [Arguments("install --bogus first second", "--bogus")]
+    [Arguments("install first --bogus second", "--bogus")]
+    [Arguments("install first second --bogus", "--bogus")]
+    [Arguments("install first -- --dry-run", "--dry-run")]
+    [Arguments("install raw-link --bogus", "--bogus")]
+    public async Task Install_WhenOptionIsUnknown_ChangesNothing(string command, string option)
+    {
+        using var workspace = await CreateWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(
+            workspace.Path,
+            command,
+            $"Unrecognized command or argument '{option}'."
+        );
+    }
+
+    [Test]
+    [Arguments("uninstall first --dry-run", "--dry-run")]
+    [Arguments("uninstall first -D", "-D")]
+    [Arguments("uninstall raw-link -D", "-D")]
+    [Arguments("uninstall raw-link --dry-run", "--dry-run")]
+    [Arguments("uninstall first --bogus", "--bogus")]
+    [Arguments("uninstall --bogus first second", "--bogus")]
+    [Arguments("uninstall first --bogus second", "--bogus")]
+    [Arguments("uninstall first second --bogus", "--bogus")]
+    [Arguments("update first --bogus", "--bogus")]
+    [Arguments("update --bogus first second", "--bogus")]
+    [Arguments("update first --bogus second", "--bogus")]
+    [Arguments("update first second --bogus", "--bogus")]
+    [Arguments("update raw-link --bogus", "--bogus")]
+    [Arguments("update --bogus", "--bogus")]
+    public async Task InstalledRoots_WhenOptionIsUnknown_ChangesNothing(
+        string command,
+        string option
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        await RunAsync(workspace.Path, "install first second");
+        await RunAsync(workspace.Path, $"install {LinkName}");
+        PublishUpdates(workspace.Path);
+
+        await AssertRejectedWithoutChangesAsync(
+            workspace.Path,
+            command,
+            $"Unrecognized command or argument '{option}'."
+        );
+    }
+
+    [Test]
+    [Arguments("-D")]
+    [Arguments("--dry-run")]
+    public async Task InstallAndUpdate_WhenPackIsPreviewed_ShowPlanWithoutProjectChanges(
+        string option
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        var beforeInstall = ReadProject(workspace.Path);
+
+        var install = await RunAsync(workspace.Path, $"install first {option}");
+
+        await Assert.That(install.StandardOutput).Contains("Install plan");
+        await Assert.That(ReadProject(workspace.Path)).IsEqualTo(beforeInstall);
+
+        await RunAsync(workspace.Path, "install -- first");
+        PublishUpdates(workspace.Path);
+        var beforeUpdate = ReadProject(workspace.Path);
+
+        var update = await RunAsync(workspace.Path, $"update first {option}");
+
+        await Assert.That(update.StandardOutput).Contains("Update plan").And.Contains("2.0.0");
+        await Assert.That(ReadProject(workspace.Path)).IsEqualTo(beforeUpdate);
+    }
+
+    private static async Task AssertRejectedWithoutChangesAsync(
+        string workspacePath,
+        string command,
+        string expectedError
+    )
+    {
+        var before = ReadTree(workspacePath);
+
+        var result = await CliProcess.InvokeAsync(workspacePath, command.Split(' '));
+
+        var output = result.StandardOutput + result.StandardError;
+        await Assert.That(result.ExitCode).IsEqualTo(1).Because(output);
+        await Assert.That(output).Contains(expectedError);
+        await Assert.That(ReadTree(workspacePath)).IsEqualTo(before);
+    }
+
+    private static async Task<TestWorkspace> CreateWorkspaceAsync()
+    {
+        var workspace = new TestWorkspace();
+        WritePack(workspace.Path, "first", "1.0.0");
+        WritePack(workspace.Path, "second", "1.0.0");
+        File.WriteAllText(Path.Combine(workspace.Path, "source", "raw.txt"), "version one");
+        await RunAsync(workspace.Path, "init");
+        await RunAsync(workspace.Path, "sources add local local source");
+        await RunAsync(
+            workspace.Path,
+            $"links add {LinkName} --source local --include raw.txt --target managed"
+        );
+        return workspace;
+    }
+
+    private static void PublishUpdates(string workspacePath)
+    {
+        WritePack(workspacePath, "first", "2.0.0");
+        WritePack(workspacePath, "second", "2.0.0");
+        File.WriteAllText(Path.Combine(workspacePath, "source", "raw.txt"), "version two");
+    }
+
+    private static void WritePack(string workspacePath, string id, string version)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(workspacePath, "source", id));
+        File.WriteAllText(
+            Path.Combine(directory.FullName, "pack.yml"),
+            $"id: {id}\nversion: {version}\nlicense: MIT\nauthor: LunaPack Tests\nmanagedFiles:\n  - source: content.txt\n    target: {id}.txt\n"
+        );
+        File.WriteAllText(Path.Combine(directory.FullName, "content.txt"), $"{id} {version}\n");
+    }
+
+    private static async Task<CliResult> RunAsync(string workspacePath, string command)
+    {
+        var result = await CliProcess.InvokeAsync(workspacePath, command.Split(' '));
+        await Assert
+            .That(result.ExitCode)
+            .IsEqualTo(0)
+            .Because($"{command}: {result.StandardOutput}{result.StandardError}");
+        return result;
+    }
+
+    /// <summary>
+    /// Lists every directory and the hash of every file, including the user profile.
+    /// </summary>
+    private static string ReadTree(string workspacePath) => ReadTree(workspacePath, _ => true);
+
+    /// <summary>
+    /// Omits the user profile, where a dry run may write cache leases.
+    /// </summary>
+    private static string ReadProject(string workspacePath) =>
+        ReadTree(workspacePath, path =>
+            !path.StartsWith(ProfileDirectoryName, StringComparison.Ordinal)
+        );
+
+    private static string ReadTree(string workspacePath, Func<string, bool> includes) =>
+        string.Join(
+            '\n',
+            Directory
+                .EnumerateFileSystemEntries(workspacePath, "*", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(workspacePath, path))
+                .Where(includes)
+                .Order(StringComparer.Ordinal)
+                .Select(path => $"{path} {HashFile(Path.Combine(workspacePath, path))}")
+        );
+
+    private static string HashFile(string path) =>
+        Directory.Exists(path)
+            ? "directory"
+            : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+}

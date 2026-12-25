@@ -383,6 +383,7 @@ internal sealed class UpdatePackCommandHandler(
             Description = "Pack IDs, optionally followed by @version.",
             HelpName = "pack-reference",
         };
+        argument.RejectUnknownOptions();
         argument.CompletionSources.Add(completionProvider.GetInstalledReferences);
         return argument;
     }

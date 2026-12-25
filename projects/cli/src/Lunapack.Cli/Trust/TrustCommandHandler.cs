@@ -215,6 +215,7 @@ internal sealed class TrustCommandHandler(
             Description = "Bare pack IDs whose trust will be revoked.",
             HelpName = "id",
         };
+        idsArgument.RejectUnknownOptions();
         var sourceOption = new Option<string?>("--source", "-s")
         {
             Description = "Configured source name for the pack IDs.",
@@ -316,6 +317,7 @@ internal sealed class TrustCommandHandler(
             Description = "Bare pack IDs to trust.",
             HelpName = "id",
         };
+        idsArgument.RejectUnknownOptions();
         var sourceOption = new Option<string?>("--source", "-s")
         {
             Description = "Configured source name for the pack IDs.",

@@ -32,6 +32,12 @@ Update this section before creating a release tag.
   to `resource-limits.pack-manifest-bytes`, so it normally finds the earlier
   version. When it does not and the history is larger than it reads, it
   warns "Unable to verify that ... existed" instead.
+- `luna install`, `luna update`, and `luna uninstall` now reject an unknown option
+  before they change anything, with exit code `1` and "Unrecognized command or
+  argument '--dry-run'". Before, they read it as a pack ID and failed only after
+  they had processed the packs and links before it. For example,
+  `luna uninstall <pack> --dry-run` removed the pack. `luna trust pack` and
+  `luna trust revoke pack` now reject unknown options too.
 
 ## Version 1.13.0 - 2026-12-24
 
