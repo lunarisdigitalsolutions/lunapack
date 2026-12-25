@@ -26,10 +26,27 @@ packs:
     version: 1.0.0
   - id: repository-tasks
     version: 1.0.0
-  - id: repository-commitlint
+  - id: husky-commitlint
     version: 1.0.0
   - id: husky-lint-staged
     version: 1.0.0
   - id: repository-blame-ignore
     version: 1.0.0
     condition: tier == "core" || tier == "advanced"
+managedFiles:
+  # lint-staged stops every commit when it has no task. This entry matches no
+  # file; other packs merge their tasks next to it.
+  - source: fragments/package.json/foundation-repository.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/.gitignore/foundation-repository.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

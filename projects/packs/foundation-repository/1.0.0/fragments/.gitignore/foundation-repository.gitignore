@@ -1,0 +1,4 @@
+# BEGIN Lunapack Node.js package ignores
+# Packages that the Node package manager installs for the Git hooks
+node_modules/
+# END Lunapack Node.js package ignores

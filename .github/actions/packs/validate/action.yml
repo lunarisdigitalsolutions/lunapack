@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI, validate every pack in the repository, and test the composite installs and the task scripts.
+description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, and commits in a repository with the foundation.
 
 runs:
   using: composite
@@ -128,3 +128,9 @@ runs:
     - name: Test task scripts
       shell: bash
       run: node --test scripts/packs/tests/repository-tasks.test.mjs
+
+    - name: Test commits with the repository foundation
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/foundation-repository.test.mjs

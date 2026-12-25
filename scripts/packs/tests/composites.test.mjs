@@ -330,6 +330,10 @@ function exercise(composite, existingFiles, variant = {}) {
   )
   const installed = snapshot(workspace)
   // A variant names the files that its parameter values select or leave out.
+  // Only the empty repository proves "installs" and "omits". The existing
+  // repository has every shared file before the install, so "installs" holds
+  // whatever the variant selects, and "omits" is not checked for a file that
+  // was there before.
   for (const path of variant.installs ?? []) {
     assert.ok(installed.has(path), `${path} is missing after install.`)
   }
