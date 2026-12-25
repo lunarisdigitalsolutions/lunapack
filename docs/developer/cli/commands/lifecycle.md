@@ -16,9 +16,9 @@ Key options include `--dry-run`, `--destination`, `--adopt-existing`,
 Install resolves and applies each requested pack. `--dry-run` performs planning
 without file or state changes for packs and is rejected for links. Script modes
 are `prompt`, `run`, and `skip`. Project policy is evaluated before source
-approval, script authorization, hook execution, or mutation. With `policy.enforcement: report`, findings warn and
-planning continues. With `block`, planning stops unless the exact finding has
-an active waiver.
+approval, script authorization, hook execution, or mutation. With
+`policy.enforcement: report`, findings warn and planning continues. With
+`block`, planning stops unless the exact finding has an active waiver.
 
 ## `luna update`
 

@@ -608,11 +608,23 @@ the configured allow-list and run with a per-hook timeout. Use
 without changing script consent behavior. Uninstall also accepts repeatable
 `--parameter` (`-p`), `--no-variables` (`-nv`), and repeatable
 `--skip-variable` (`-sv`) inputs.
-`--dry-run` and `--remove-modified` apply only to packs. Named link installs
-reject `--dry-run`, and named link updates reject either option, before changing
-files or state. `uninstall` has no `--dry-run` option.
-Pack IDs never start with `-`. `install`, `update`, and `uninstall` reject an
-unknown option with exit code `1` before they process any reference.
+`--dry-run` and `--remove-modified` apply only to packs. `uninstall` has no
+`--dry-run` option.
+
+`install`, `update`, and `uninstall` check the command line before they process
+the first reference. They exit with code `1` and change nothing when:
+
+- an option is unknown;
+- an option that needs a value is followed by another option of the command, as
+  in `--destination --dry-run`. For a directory with such a name, use
+  `--destination ./--dry-run`;
+- a reference is not `<id>` or `<id>@<version>`. IDs consist of alphanumeric
+  segments separated by single hyphens, and the version must be a semantic
+  version;
+- a reference names a configured link that cannot use a supplied option:
+  `--dry-run` for `install`, `--dry-run` or `--remove-modified` for `update`.
+
+This check does not cover whether a pack or version exists or can be applied.
 
 Lifecycle history is stored per user in
 `~/.lunapack/lifecycle-hook-history.jsonl` with at most 100 entries. It records
@@ -636,9 +648,10 @@ When more than one reference is supplied, lifecycle commands process them in
 the order given. Install reuses already locked transient packs at the same
 version and reports a conflict when a new root requires a different version.
 An installed requested root in a multi-reference install emits a warning and is
-skipped. Earlier successful references remain applied if a later reference
-fails. When an explicit install version is unavailable but the pack exists,
-LunaPack suggests its latest available version.
+skipped. Earlier successful references remain applied if a later valid reference
+fails, for example because the pack is unknown or not installed. When an explicit
+install version is unavailable but the pack exists, LunaPack suggests its latest
+available version.
 When a required install parameter has no command-line, composite-pack, or
 project-variable value, LunaPack prompts for it. Prompts use the manifest's
 display name and description when available.

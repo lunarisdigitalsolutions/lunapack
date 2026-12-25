@@ -38,8 +38,22 @@ Update this section before creating a release tag.
   they had processed the packs and links before it. For example,
   `luna uninstall <pack> --dry-run` removed the pack. `luna trust pack` and
   `luna trust revoke pack` now reject unknown options too.
+- The same commands now reject an option in place of a missing option value, for
+  example "Option '--destination' requires a value, but found option
+  '--dry-run'". Before, `luna install <pack> --destination --dry-run` installed
+  the pack into a directory named `--dry-run`. For such a directory, use
+  `--destination ./--dry-run`.
+- `luna install`, `luna update`, and `luna uninstall` now check the syntax of all
+  references before they process the first one. A reference such as `/D`,
+  `pack@latest`, or `–dry-run` with a typographic dash now changes nothing.
+  Before, the packs and links before it were processed. A valid reference that
+  fails later, for example an unknown pack, still leaves earlier ones applied.
 - `luna install <link> --dry-run` (`-D`) now fails without changing files or
   state. Before, it ignored the option and installed the link.
+- `luna update <pack> <link>` with `--remove-modified` now fails before it updates
+  the pack. `luna install <link>` and `luna update <link>` now reject invalid
+  `--parameter` and `--skip-variable` values, and `luna install <link>` rejects an
+  invalid `--destination`. Before, they ignored them and changed the link.
 
 ## Version 1.13.0 - 2026-12-24
 
