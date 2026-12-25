@@ -86,9 +86,12 @@ manual steps elsewhere. This option does not change script behavior.
 
 Successful commands return exit code `0`. Invalid input, validation or
 resolution failures, denied trust, and Git, filesystem, or state-write failures
-return a nonzero code. Luna does not provide JSON output or stable diagnostic
-codes, so automation should use process success for control flow and retain
-human-readable logs for diagnosis.
+return a nonzero code. Retain the human-readable logs for diagnosis.
+
+Some commands also provide JSON output with stable codes. For example,
+`luna install`, `luna update`, and `luna uninstall` print their plan with
+`--dry-run --format json`. See
+[Read a plan as JSON](cli/commands/lifecycle.md#read-a-plan-as-json).
 
 Add `--workspace <directory>` when the project is not the process working
 directory. Add `--suppress-next-steps` to omit contextual guidance from logs.

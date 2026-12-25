@@ -31,7 +31,7 @@
 
 ## 5. Documentation and validation
 
-- [ ] 5.1 Update the command reference, the lifecycle guide, the automation guide,
+- [x] 5.1 Update the command reference, the lifecycle guide, the automation guide,
       and the CLI changelog; verify examples against real output.
-- [ ] 5.2 Run the Release build, all CLI test suites, `npm run lint`, a Native AOT
+- [x] 5.2 Run the Release build, all CLI test suites, `npm run lint`, a Native AOT
       publish, and `openspec validate emit-lifecycle-dry-run-plans --strict`.

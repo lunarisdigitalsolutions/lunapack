@@ -8,10 +8,11 @@ Install, preview, update, inspect, and remove installed packs.
 luna install <pack-reference>... [options]
 ```
 
-Key options include `--dry-run`, `--destination`, `--adopt-existing`,
-`--parameter`, `--prompt-parameters`, `--skip-parameters`, `--no-variables`,
-`--scripts`, `--skip-instructions`, `--remap-directory`, `--remap-file`,
-`--save-remap`, `--accept-sources`, and `--allow-hidden-characters`.
+Key options include `--dry-run`, `--format`, `--destination`,
+`--adopt-existing`, `--parameter`, `--prompt-parameters`,
+`--skip-parameters`, `--no-variables`, `--scripts`, `--skip-instructions`,
+`--remap-directory`, `--remap-file`, `--save-remap`, `--accept-sources`, and
+`--allow-hidden-characters`.
 
 Install resolves and applies each requested pack. `--dry-run` performs planning
 without file or state changes for packs and is rejected for links. Script modes
@@ -32,7 +33,7 @@ first reference is processed.
 luna update [<pack-reference>...] [options]
 ```
 
-Key options include `--prompt`, `--dry-run`, `--remove-modified`,
+Key options include `--prompt`, `--dry-run`, `--format`, `--remove-modified`,
 `--parameter`, `--scripts`, `--skip-instructions`, remapping options,
 `--accept-sources`, and `--allow-hidden-characters`.
 
@@ -45,7 +46,7 @@ default. `--remove-modified` deletes them explicitly.
 luna uninstall <pack-reference>... [options]
 ```
 
-Key options include `--dry-run`, `--parameter`, `--no-variables`,
+Key options include `--dry-run`, `--format`, `--parameter`, `--no-variables`,
 `--skip-variable`, `--scripts`, and `--skip-instructions`.
 
 Uninstall removes unchanged managed files owned only by the selected packs. It
@@ -79,3 +80,217 @@ Dry runs do not write files or project state and do not execute lifecycle
 scripts. Required parameters, hidden Unicode findings, external source approval,
 resource limits, conflicts, project policy, and trust policies can stop planning before
 mutation.
+
+## Read a plan as JSON
+
+`luna install`, `luna update`, and `luna uninstall` accept `--format json`
+together with `--dry-run`. A script can then check what the command would do
+before it runs it:
+
+```powershell
+luna update engineering-standards --dry-run --format json
+```
+
+Text and JSON show the same plan. A preview runs no hook and changes no project
+file or state. Standard output contains exactly one JSON document, also when the
+plan is rejected. Messages for people go to standard error.
+
+This plan updates a file that was edited in the project, creates another file,
+and contains a script that needs confirmation:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "update",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "engineering-standards",
+        "previousId": null,
+        "change": "update",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.1.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [
+      {
+        "targetPath": ".editorconfig",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "engineering-standards",
+          "version": "1.1.0"
+        },
+        "action": "overwrite",
+        "localModification": "overwritten",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/review.md",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "engineering-standards",
+          "version": "1.1.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      }
+    ],
+    "sources": [],
+    "policy": { "enforcement": null, "complete": true },
+    "hooks": [
+      {
+        "packId": "engineering-standards",
+        "version": "1.1.0",
+        "event": "post-update",
+        "position": 1,
+        "type": "script",
+        "disposition": "confirmation-required",
+        "condition": null
+      }
+    ]
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": { "info": 0, "warning": 0, "error": 0 }
+  }
+}
+```
+
+### Outcomes and exit codes
+
+Exit codes are the same as for a text preview. Check `outcome` too, because a
+`partial` plan also returns `0`:
+
+| `outcome`  | Exit code | Meaning                                                                                         |
+| ---------- | --------- | ----------------------------------------------------------------------------------------------- |
+| `planned`  | `0`       | The plan is complete. It can be empty, for example when nothing needs an update.                |
+| `partial`  | `0`       | The plan is valid, but the result of a hook condition or the uninstall hooks are not known yet. |
+| `rejected` | `1`       | The command would refuse to run. The result contains what was determined before.                |
+| No result  | `1`       | The command line is invalid or the project state cannot be read. `result` is `null`.            |
+
+`complete` is `true` only for `planned`. An `approvalRequired` source or a
+`confirmation-required` hook does not change the outcome. The real command still
+needs `--accept-sources`, `--scripts`, or an answer in the terminal.
+
+### Plan fields
+
+Arrays are present when they are empty, and unavailable values are `null`.
+
+| Field        | Content                                                                                                                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packs`      | Packs that the command installs or removes. An update lists all installed packs. `direct` marks a pack that the project requests itself. `previousId` is the ID before a rename.                  |
+| `remappings` | Targets that are written to another path, with the `origin` of the remapping. `targetPath` is `null` for an ignored target.                                                                       |
+| `files`      | Managed files with their owner and action. `owner` is `null` for an existing file that stays unmanaged. `previousTargetPath` is set when a file moves, and `backupPath` when a backup is written. |
+| `sources`    | External sources that the plan uses, adds, or no longer needs.                                                                                                                                    |
+| `policy`     | `enforcement` is `report`, `block`, or `null` without a policy. `complete` is `false` when planning stopped before all sources were checked.                                                      |
+| `hooks`      | Lifecycle hooks and how the command would handle them. `position` and `type` are `null` for a suppressed event.                                                                                   |
+
+The fields use these values. A later release can add values, so treat an unknown
+value as unsupported:
+
+| Field                                    | Values                                                                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `packs[].change`                         | `install`, `update`, `rename`, `remove`, `unchanged`                                                                              |
+| `remappings[].origin`                    | `command`, `pack`, `project`, `composite`, `lock`                                                                                 |
+| `files[].action` of an install or update | `create`, `overwrite`, `backup-and-overwrite`, `merge-json`, `merge-lines`, `merge-section`, `skip`, `keep`, `delete`, `preserve` |
+| `files[].action` of an uninstall         | `delete`, `remove-section`, `retain`, `forget`                                                                                    |
+| `files[].localModification`              | `none`, `overwritten`, `deleted`, `merged`, `backed-up`, `preserved`                                                              |
+| `sources[].change`                       | `add`, `unchanged`, `switch`, `unused`                                                                                            |
+| `hooks[].event`                          | `pre-install`, `post-install`, `pre-update`, `post-update`, `pre-uninstall`, `post-uninstall`                                     |
+| `hooks[].disposition`                    | `blocked`, `skipped`, `allowed`, `confirmation-required`, `shown`, `suppressed`                                                   |
+| `hooks[].condition`                      | `null` without a condition, `met`, `not-met`, `runtime-dependent`                                                                 |
+
+Some values need an explanation:
+
+- `localModification` says what happens to content that LunaPack did not write.
+  `overwritten` and `deleted` mean that this content is lost.
+- `keep` leaves a file alone that was edited in the project and did not change in
+  the pack. `preserve` leaves an edited file in place that the pack no longer
+  contains. `skip` leaves an existing target as it is.
+- `retain` leaves a file in place because another pack uses it or because its
+  content was merged. `forget` removes the record of a file that no longer exists.
+- A merge is listed for every update, even if the merged file stays the same.
+- An `unused` source stays configured after an uninstall.
+
+Packs are ordered by ID, remappings by pack and declared target, files by target
+and owner, sources by name, and hooks by execution order. All comparisons are
+ordinal.
+
+### Findings of a plan
+
+Policy findings come first. A rejected plan then has one finding for the decision
+that stopped it. When policy blocks the plan, the `blocking` policy findings are
+the reason and no other finding is added.
+
+```json
+{
+  "code": "plan.conflict.unmanaged-target",
+  "severity": "error",
+  "subject": {
+    "kind": "file",
+    "id": "docs/review.md",
+    "path": "docs/review.md"
+  },
+  "message": "The target exists and is not managed by LunaPack.",
+  "disposition": "blocking"
+}
+```
+
+| Code                              | Reason                                                                                  |
+| --------------------------------- | --------------------------------------------------------------------------------------- |
+| `plan.conflict.unmanaged-target`  | A target exists and is not managed by LunaPack.                                         |
+| `plan.conflict.modified-target`   | A target that an uninstall would remove was modified.                                   |
+| `plan.conflict.owned-target`      | Another pack or link manages the target. `origin` names it.                             |
+| `plan.conflict.target-exists`     | The target exists and its strategy does not replace it.                                 |
+| `plan.conflict.merge-failed`      | The pack content cannot be merged into the target.                                      |
+| `plan.source.identifier-conflict` | The name of a new external source is already in use.                                    |
+| `plan.source.approval-required`   | A new external source needs `--accept-sources`.                                         |
+| `plan.source.drift`               | A configured source does not match the lock file.                                       |
+| `plan.pack.already-installed`     | The pack is already installed.                                                          |
+| `plan.pack.not-installed`         | The pack is not installed.                                                              |
+| `plan.pack.version-conflict`      | Another version of a pack is installed.                                                 |
+| `plan.pack.unavailable`           | No configured source has the pack, or a pack that it requires.                          |
+| `plan.parameter.required`         | A required parameter has no value.                                                      |
+| `plan.content.hidden-characters`  | Content contains hidden characters that were not allowed.                               |
+| `plan.policy.<rule>`              | A project policy rule matches. `disposition` is `blocking`, `report-only`, or `waived`. |
+| `plan.hooks.unavailable`          | Warning. The installed release cannot be loaded, so its uninstall hooks would not run.  |
+| `plan.rejected`                   | Any other reason. Standard error has the details.                                       |
+
+`message` is a fixed text for each code. The `subject.kind` is `file`, `source`,
+`pack`, `parameter`, `policy-subject`, or `workspace`. For a source rule, the
+policy subject is the affected source, pack, or link, not its location.
+
+### Limits of JSON plans
+
+- `--format json` without `--dry-run` is rejected. It never applies a change.
+- One document describes one operation. Name at most one pack. `luna update`
+  without a pack plans all updates together. Text previews accept several packs.
+- Only the first conflict is reported. Solve it and run the preview again.
+- Links have no preview. A plan for a link is rejected with `result: null`.
+- JSON mode asks no questions about parameters or sources. Pass values with
+  `--parameter`. `--prompt` and `--prompt-parameters` are rejected. Git and OCI
+  credential helpers can still ask, so configure them before.
+- Planning reads the configured sources and can use the network. It can write to
+  the package cache in the user profile.
+- The output omits source locations, absolute paths, parameter values, hook
+  commands, digests, and file contents. Pack IDs, source names, and file paths
+  can still be sensitive. Standard error can contain more details.
+- Files, sources, and settings can change after the preview. The real command
+  plans again.
+- `luna update` previews reject a new external source without
+  `--accept-sources`, in text and JSON.
+- Earlier LunaPack versions reject `--format` for these commands.
+
+Within schema version 1, new fields, enum values, and finding codes are
+compatible. See
+[machine-readable command output](../commands.md#machine-readable-command-output)
+for the rules that all commands share.

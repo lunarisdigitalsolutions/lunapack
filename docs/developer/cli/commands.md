@@ -369,6 +369,9 @@ Actions](../advanced/publish-private-packs.md).
   managed files below a directory and updates lock ownership. If files were
   moved manually, it can rebind ownership when only the targets exist.
   `--save-remap` also records the move as a reusable project mapping.
+- `install`, `update`, and `uninstall` accept `--format json` with `--dry-run` for
+  one pack, and `update` also for all packs. See
+  [Read a plan as JSON](commands/lifecycle.md#read-a-plan-as-json).
 - `luna audit [--strict] [--fail-fast] [--format text|json]`: Reports resolved packs, dependencies,
   external alias mappings, fingerprints, refs, commits, source and target
   paths, ownership, digests, and drift or local-modification status. It also
@@ -390,7 +393,8 @@ Actions](../advanced/publish-private-packs.md).
 The root `luna audit`, `luna discover`, `luna outdated`, `luna search <term>`,
 and `luna validate <pack-reference>` commands default to their existing text
 format. Pass `--format json` for one
-machine-readable JSON object. The separate local-manifest `luna pack validate`
+machine-readable JSON object. `luna install`, `luna update`, and
+`luna uninstall` accept it together with `--dry-run`. The separate local-manifest `luna pack validate`
 command does not accept this option.
 
 For example:
@@ -414,7 +418,7 @@ An unsupported format is an error, writes no command data to standard output,
 and keeps the process unsuccessful.
 
 Every JSON object contains an integer `schemaVersion` of `1`, a `command` value
-of `audit`, `outdated`, or `validate`, and `result`. The result shapes are:
+that names the command, and `result`. For example, these are result shapes:
 
 | Command    | Result fields                                                                                                  |
 | ---------- | -------------------------------------------------------------------------------------------------------------- |
@@ -425,6 +429,10 @@ of `audit`, `outdated`, or `validate`, and `result`. The result shapes are:
 `luna audit --strict` has its own result with `mode`, `outcome`, `policy`,
 `integrity`, and `counts` instead of the audit arrays. See
 [Read strict findings as JSON](../advanced/audit-and-recover.md#read-strict-findings-as-json).
+
+A dry run of `install`, `update`, or `uninstall` returns a plan with `mode`,
+`outcome`, `complete`, `packs`, `remappings`, `files`, `sources`, `policy`, and
+`hooks`. See [Read a plan as JSON](commands/lifecycle.md#read-a-plan-as-json).
 
 Audit pack entries contain `id`, `version`, `sourcePath`, `packPath`,
 `dependencies` with `id` and `version`, and `managedFiles` with `targetPath` and
