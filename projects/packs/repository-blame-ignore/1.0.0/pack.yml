@@ -1,0 +1,16 @@
+id: repository-blame-ignore
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add a .git-blame-ignore-revs file so that bulk formatting commits stay out of git blame.
+tags: [git, blame, formatting]
+managedFiles:
+  - source: targets/.git-blame-ignore-revs
+    target: .git-blame-ignore-revs
+    strategy:
+      type: copy
+      method: skip-if-exists
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
