@@ -6,6 +6,11 @@
 # do not wait. Minor and patch updates of one ecosystem arrive as one pull
 # request each, and every major update arrives on its own.
 #
+# The commit prefix gives every pull request a title such as
+# "build: Dependencies: bump example from 1.2.3 to 1.2.4". The word after the
+# type starts with a capital letter, because Dependabot decides from the
+# commits of the repository whether "bump" does.
+#
 # To add an ecosystem, copy one entry and change "package-ecosystem",
 # "directory", the commit prefix, and the two group names.
 
@@ -19,8 +24,7 @@ updates:
     cooldown:
       default-days: 5
     commit-message:
-      prefix: ci
-      include: scope
+      prefix: 'ci: Dependencies:'
     groups:
       github-actions-minor:
         update-types:
@@ -37,8 +41,7 @@ updates:
     cooldown:
       default-days: 5
     commit-message:
-      prefix: build
-      include: scope
+      prefix: 'build: Dependencies:'
     groups:
       npm-minor:
         update-types:
@@ -55,8 +58,7 @@ updates:
     cooldown:
       default-days: 5
     commit-message:
-      prefix: build
-      include: scope
+      prefix: 'build: Dependencies:'
     groups:
       nuget-minor:
         update-types:
@@ -73,8 +75,7 @@ updates:
     cooldown:
       default-days: 5
     commit-message:
-      prefix: build
-      include: scope
+      prefix: 'build: Dependencies:'
     groups:
       docker-minor:
         update-types:

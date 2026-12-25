@@ -7,6 +7,10 @@
     "schedule:weekly"
   ],
   "labels": ["dependencies"],
+  "semanticCommitType": "build",
+  "semanticCommitScope": null,
+  "commitMessageAction": "Update",
+  "commitMessageLowerCase": "never",
   "minimumReleaseAge": "5 days",
   "separateMinorPatch": true,
   "lockFileMaintenance": {
@@ -19,6 +23,11 @@
     "labels": ["dependencies", "security"]
   },
   "packageRules": [
+    {
+      "description": "Every update has the commit type build. The preset config:recommended sets fix and chore for some packages, and this rule comes after it.",
+      "matchPackageNames": ["*"],
+      "semanticCommitType": "build"
+    },
     {
       "description": "One pull request for the minor updates of each package manager.",
       "matchUpdateTypes": ["minor"],
