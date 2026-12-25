@@ -6,9 +6,9 @@ The packs that LunaPack maintains in `projects/packs`. See [Pack scope, taxonomy
 
 This file is generated from the pack manifests. Run `node scripts/packs/generate-catalog.mjs` after you change a manifest.
 
-- Packs: 75 (77 releases)
-- Composites: 38
-- Parts: 37
+- Packs: 84 (86 releases)
+- Composites: 39
+- Parts: 45
 - Not directly installable: 10
 
 A pack that is not directly installable does not appear in `luna discover` or `luna search`. It is installed only as a dependency of another pack. A draft appears only with `--allow-draft`.
@@ -51,6 +51,7 @@ No pack uses the `adopt-` prefix yet.
 | `github-commitlint-workflow`         | 1.0.0          | Validate conventional pull request titles with GitHub Actions.                                                       | Composite | Yes                  | `repository-commitlint@1.0.0`                                                                                                                                                                 |
 | `github-copilot-dotnet-instructions` | 1.0.0          | Add scoped GitHub Copilot instructions for C# and .NET project files.                                                | Composite | Yes                  | `docs-clean-code-guidelines@1.0.0`, `dotnet-csharp-guidelines@1.0.0`                                                                                                                          |
 | `github-dependency-scan-workflow`    | 1.0.0          | Check dependencies for known vulnerabilities on every pull request and once a day in GitHub Actions.                 | Composite | Yes                  | `security-dependency-scan@1.0.0`                                                                                                                                                              |
+| `github-format-check`                | 1.0.0          | Fail a pull request when the root format task would change a file, without changing the pull request.                | Composite | Yes                  | `repository-tasks@1.0.0`                                                                                                                                                                      |
 | `github-ghcr-publish-workflow`       | 1.0.0          | Publish changed LunaPack directories to GitHub Container Registry with GitHub Actions.                               | Composite | Yes                  | `github-publish-changed-packs@1.0.0`                                                                                                                                                          |
 | `github-gitleaks-workflow`           | 1.0.0          | Scan every pull request and every push to the default branch for secrets with Gitleaks in GitHub Actions.            | Composite | Yes                  | `security-secret-scanning-gitleaks@2.0.0`                                                                                                                                                     |
 | `github-license-check-workflow`      | 1.0.0          | Check dependency licences against the licence policy on every pull request in GitHub Actions.                        | Composite | Yes                  | `security-license-check@1.0.0`                                                                                                                                                                |
@@ -79,18 +80,21 @@ A part has no dependencies. Parts are grouped by family.
 
 ### Family `repository`
 
-| Pack                            | Latest version | Description                                                                                                           | Role | Directly installable | Dependencies |
-| ------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------- | ---- | -------------------- | ------------ |
-| `repository-blame-ignore`       | 1.0.0          | Add a .git-blame-ignore-revs file so that bulk formatting commits stay out of git blame.                              | Part | Yes                  | -            |
-| `repository-commitlint`         | 1.0.0          | Validate conventional titles with configurable repository scopes.                                                     | Part | Yes                  | -            |
-| `repository-contribution-guide` | 1.0.0          | Add a parameterized repository contribution guide.                                                                    | Part | Yes                  | -            |
-| `repository-editorconfig`       | 1.0.0          | Apply portable EditorConfig conventions for common repository file types.                                             | Part | Yes                  | -            |
-| `repository-gitattributes`      | 1.0.0          | Normalize line endings and mark binary and generated files in a marked .gitattributes section.                        | Part | Yes                  | -            |
-| `repository-gitignore`          | 1.0.0          | Merge common operating-system and editor ignores into a marked section.                                               | Part | Yes                  | -            |
-| `repository-license-mit`        | 1.0.0          | Manage a parameterized MIT license with explicit overwrite behavior.                                                  | Part | Yes                  | -            |
-| `repository-prettier-config`    | 1.0.0          | Configure Prettier with prettier-config-standard and YAML conventions.                                                | Part | Yes                  | -            |
-| `repository-readme`             | 1.0.0          | Add a README skeleton that explains purpose, build, run, and test in a marked section.                                | Part | Yes                  | -            |
-| `repository-tasks`              | 1.0.0          | Add root PowerShell scripts for init, format, lint, test, start, and clean that run step scripts other packs plug in. | Part | Yes                  | -            |
+| Pack                               | Latest version | Description                                                                                                                                                       | Role | Directly installable | Dependencies |
+| ---------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------- | ------------ |
+| `repository-blame-ignore`          | 1.0.0          | Add a .git-blame-ignore-revs file so that bulk formatting commits stay out of git blame.                                                                          | Part | Yes                  | -            |
+| `repository-codeowners`            | 1.0.0          | Add a CODEOWNERS file with a default owner for every file and commented examples for narrower rules.                                                              | Part | Yes                  | -            |
+| `repository-commitlint`            | 1.0.0          | Validate conventional titles with configurable repository scopes.                                                                                                 | Part | Yes                  | -            |
+| `repository-contribution-guide`    | 1.0.0          | Add a parameterized repository contribution guide.                                                                                                                | Part | Yes                  | -            |
+| `repository-editorconfig`          | 1.0.0          | Apply portable EditorConfig conventions for common repository file types.                                                                                         | Part | Yes                  | -            |
+| `repository-gitattributes`         | 1.0.0          | Normalize line endings and mark binary and generated files in a marked .gitattributes section.                                                                    | Part | Yes                  | -            |
+| `repository-gitignore`             | 1.0.0          | Merge common operating-system and editor ignores into a marked section.                                                                                           | Part | Yes                  | -            |
+| `repository-license-mit`           | 1.0.0          | Manage a parameterized MIT license with explicit overwrite behavior.                                                                                              | Part | Yes                  | -            |
+| `repository-prettier-config`       | 1.0.0          | Configure Prettier with prettier-config-standard and YAML conventions.                                                                                            | Part | Yes                  | -            |
+| `repository-pull-request-template` | 1.0.0          | Add a pull request template that asks what changed and why, how it was tested, which work item it belongs to, and for a short author checklist.                   | Part | Yes                  | -            |
+| `repository-readme`                | 1.0.0          | Add a README skeleton that explains purpose, build, run, and test in a marked section.                                                                            | Part | Yes                  | -            |
+| `repository-renovate-config`       | 1.0.0          | Add a Renovate configuration with weekly grouped updates, conventional commits, pinned action digests, lock file maintenance, and a five-day minimum release age. | Part | Yes                  | -            |
+| `repository-tasks`                 | 1.0.0          | Add root PowerShell scripts for init, format, lint, test, start, and clean that run step scripts other packs plug in.                                             | Part | Yes                  | -            |
 
 ### Family `docs`
 
@@ -116,14 +120,19 @@ A part has no dependencies. Parts are grouped by family.
 
 ### Family `github`
 
-| Pack                                        | Latest version | Description                                                                       | Role | Directly installable | Dependencies |
-| ------------------------------------------- | -------------- | --------------------------------------------------------------------------------- | ---- | -------------------- | ------------ |
-| `github-community-health`                   | 1.0.0          | Add parameterized conduct, security, and support policies.                        | Part | Yes                  | -            |
-| `github-copilot-documentation-instructions` | 1.0.0          | Add scoped GitHub Copilot instructions for Markdown and documentation.            | Part | Yes                  | -            |
-| `github-copilot-setup-workflow`             | 1.0.0          | Configure optional ripgrep and RTK installation for GitHub Copilot coding agents. | Part | Yes                  | -            |
-| `github-issue-forms`                        | 1.0.0          | Add parameterized GitHub bug and feature issue forms.                             | Part | Yes                  | -            |
-| `github-publish-changed-packs`              | 1.0.0          | Shared PowerShell publisher for GitHub Actions registry workflow packs.           | Part | No                   | -            |
-| `github-pull-request-gate-workflow`         | 1.0.0          | Gate pull requests until external checks report success.                          | Part | Yes                  | -            |
+| Pack                                        | Latest version | Description                                                                                                                                                            | Role | Directly installable | Dependencies |
+| ------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------- | ------------ |
+| `github-community-health`                   | 1.0.0          | Add parameterized conduct, security, and support policies.                                                                                                             | Part | Yes                  | -            |
+| `github-copilot-documentation-instructions` | 1.0.0          | Add scoped GitHub Copilot instructions for Markdown and documentation.                                                                                                 | Part | Yes                  | -            |
+| `github-copilot-setup-workflow`             | 1.0.0          | Configure optional ripgrep and RTK installation for GitHub Copilot coding agents.                                                                                      | Part | Yes                  | -            |
+| `github-dependabot`                         | 1.0.0          | Add a Dependabot configuration with weekly grouped version updates, conventional commit prefixes, and a five-day cooldown for new releases.                            | Part | Yes                  | -            |
+| `github-issue-forms`                        | 1.0.0          | Add parameterized GitHub bug and feature issue forms.                                                                                                                  | Part | Yes                  | -            |
+| `github-labels`                             | 1.0.0          | Keep the issue and pull request labels of a GitHub repository in a file, with a script that shows the difference to the repository and changes labels only on request. | Part | Yes                  | -            |
+| `github-publish-changed-packs`              | 1.0.0          | Shared PowerShell publisher for GitHub Actions registry workflow packs.                                                                                                | Part | No                   | -            |
+| `github-pull-request-gate-workflow`         | 1.0.0          | Gate pull requests until external checks report success.                                                                                                               | Part | Yes                  | -            |
+| `github-required-check`                     | 1.0.0          | Add one pull request job that waits for every other check of the head commit, for a ruleset to require as its single status check.                                     | Part | Yes                  | -            |
+| `github-ruleset`                            | 1.0.0          | Keep the protection of the default branch as a GitHub ruleset file, with a script that shows the difference to the repository and applies the file only on request.    | Part | Yes                  | -            |
+| `github-workflow-hygiene`                   | 1.0.0          | Check GitHub Actions workflows on every pull request with pinned, checksum-verified actionlint and zizmor, and fail when an action is not pinned to a full commit SHA. | Part | Yes                  | -            |
 
 ### Family `security`
 

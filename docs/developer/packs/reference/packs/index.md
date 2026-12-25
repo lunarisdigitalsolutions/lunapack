@@ -71,6 +71,48 @@ GitHub Actions, and you install them next to it:
 - [`github-license-check-workflow`](github-license-check-workflow.md): the
   licence check for every pull request.
 
+## GitHub governance and CI
+
+These packs set up how a repository on GitHub is reviewed, merged, and kept
+up to date. Each pack installs on its own, and no composite combines them.
+None of them changes a setting on GitHub during the install.
+
+Review:
+
+- [`repository-codeowners`](repository-codeowners.md): a `CODEOWNERS` file
+  with a default owner for every file.
+- [`repository-pull-request-template`](repository-pull-request-template.md): a
+  pull request template with a short author checklist.
+
+Settings that live in a file, each with a script that shows the difference to
+GitHub and changes GitHub only with `-Apply`:
+
+- [`github-ruleset`](github-ruleset.md): the protection of the default branch
+  as a ruleset.
+- [`github-labels`](github-labels.md): the labels of the repository.
+
+Dependency updates. Install one of the two, not both:
+
+- [`github-dependabot`](github-dependabot.md): a Dependabot configuration
+  with grouped weekly updates and a wait of five days for a new release.
+- [`repository-renovate-config`](repository-renovate-config.md): a Renovate
+  configuration with the same wait.
+
+Checks for every pull request:
+
+- [`github-format-check`](github-format-check.md): fails when the format task
+  would change a file.
+- [`github-workflow-hygiene`](github-workflow-hygiene.md): checks the
+  workflows with actionlint and zizmor, and that every action is pinned to a
+  full commit SHA.
+- [`github-required-check`](github-required-check.md): one job that waits for
+  all other checks, for a ruleset to require.
+
+Install `github-required-check` or the earlier pack
+`github-pull-request-gate-workflow`, not both. Each of the two jobs would
+wait for, or fail on, the other. The page of `github-required-check`
+[compares them](github-required-check.md#with-github-pull-request-gate-workflow).
+
 ## What every page says about uninstall
 
 Luna removes a file or a marked section only while the file still has the

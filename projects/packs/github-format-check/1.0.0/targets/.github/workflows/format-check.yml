@@ -1,0 +1,56 @@
+name: Format check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: format-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format-check:
+    name: Check formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      # The "changed" scope compares with the base branch, so the clone needs
+      # the history.
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: ${{ hashFiles('package.json') != '' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+
+      # Scripts of packages do not run. A format tool needs none.
+      - name: Install the Node.js packages
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Set up the .NET SDK that global.json names
+        if: ${{ hashFiles('global.json') != '' }}
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore the .NET tools
+        if: ${{ hashFiles('dotnet-tools.json', '.config/dotnet-tools.json') != '' }}
+        run: dotnet tool restore
+
+      # The script runs ./format.ps1 on the files that the pull request
+      # changed and fails when a file is different afterwards. Nothing is
+      # committed or pushed.
+      - name: Check the formatting
+        shell: pwsh
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: ./eng/github/format-check.ps1 -Scope changed -Base "origin/$env:BASE_REF"

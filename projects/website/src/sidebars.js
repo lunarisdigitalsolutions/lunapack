@@ -226,6 +226,21 @@ const sidebars = {
                   ]
                 }
               ]
+            },
+            {
+              type: 'category',
+              label: 'GitHub governance and CI',
+              items: [
+                'packs/reference/packs/repository-codeowners',
+                'packs/reference/packs/repository-pull-request-template',
+                'packs/reference/packs/github-ruleset',
+                'packs/reference/packs/github-labels',
+                'packs/reference/packs/github-dependabot',
+                'packs/reference/packs/repository-renovate-config',
+                'packs/reference/packs/github-format-check',
+                'packs/reference/packs/github-workflow-hygiene',
+                'packs/reference/packs/github-required-check'
+              ]
             }
           ]
         }

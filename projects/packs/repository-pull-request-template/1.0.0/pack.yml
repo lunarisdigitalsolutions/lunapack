@@ -1,0 +1,13 @@
+id: repository-pull-request-template
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add a pull request template that asks what changed and why, how it was tested, which work item it belongs to, and for a short author checklist.
+tags: [pull-request, template, review]
+managedFiles:
+  # The project owns the template. An existing file stays as it is.
+  - source: targets/.github/pull_request_template.md
+    target: .github/pull_request_template.md
+    strategy:
+      type: copy
+      method: skip-if-exists

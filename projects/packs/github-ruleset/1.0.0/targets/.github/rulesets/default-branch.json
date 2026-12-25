@@ -1,0 +1,42 @@
+{
+  "name": "Default branch protection",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": ["~DEFAULT_BRANCH"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+{{~ if mergeMethod == "squash" ~}}
+    { "type": "required_linear_history" },
+{{~ end ~}}
+    {
+      "type": "pull_request",
+      "parameters": {
+        "allowed_merge_methods": ["{{ mergeMethod }}"],
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": {{ requireCodeOwnerReview }},
+        "require_last_push_approval": {{ requiredApprovals != "0" }},
+        "required_approving_review_count": {{ requiredApprovals }},
+        "required_review_thread_resolution": true
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "required_status_checks": [
+          {
+            "context": "{{ requiredCheck | string.replace "\\" "\\\\" | string.replace "\"" "\\\"" }}",
+            "integration_id": 15368
+          }
+        ],
+        "strict_required_status_checks_policy": {{ requireUpToDate }}
+      }
+    }
+  ]
+}

@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+// A stand-in for the GitHub CLI. The governance test puts a copy of this file
+// first on the PATH, so that the scripts of the packs never reach GitHub.
+//
+// It answers from state.json in its own folder, writes changes back to that
+// file, and appends the arguments of every call to calls.jsonl.
+
+const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
+const { dirname, join } = require('node:path')
+
+const folder = dirname(process.argv[1])
+const stateFile = join(folder, 'state.json')
+const args = process.argv.slice(2)
+appendFileSync(join(folder, 'calls.jsonl'), `${JSON.stringify(args)}\n`)
+
+const state = JSON.parse(readFileSync(stateFile, 'utf8'))
+const save = () => writeFileSync(stateFile, JSON.stringify(state, null, 2))
+const option = (name) => {
+  const index = args.indexOf(name)
+  return index < 0 ? undefined : args[index + 1]
+}
+const fail = (message) => {
+  process.stderr.write(`${message}\n`)
+  process.exit(1)
+}
+const print = (value) =>
+  process.stdout.write(
+    `${typeof value === 'string' ? value : JSON.stringify(value)}\n`
+  )
+
+// What GitHub adds to a stored ruleset when it returns it.
+const fromServer = (ruleset) => ({
+  ...ruleset,
+  source_type: 'Repository',
+  source: state.repository,
+  node_id: 'RRS_example',
+  created_at: '2026-01-01T00:00:00Z',
+  current_user_can_bypass: 'never',
+  rules: ruleset.rules.map((rule) =>
+    rule.type === 'pull_request'
+      ? {
+          ...rule,
+          parameters: {
+            ...rule.parameters,
+            required_reviewers: [],
+            require_extra_approval_for_unattributed_changes: false
+          }
+        }
+      : rule.type === 'required_status_checks'
+        ? {
+            ...rule,
+            parameters: { ...rule.parameters, do_not_enforce_on_create: false }
+          }
+        : rule
+  )
+})
+
+if (args[0] === 'auth' && args[1] === 'status') {
+  if (!state.signedIn) {
+    fail('You are not logged into any GitHub hosts.')
+  }
+  process.exit(0)
+}
+
+if (args[0] === 'repo' && args[1] === 'view') {
+  print(state.repository)
+  process.exit(0)
+}
+
+if (args[0] === 'api') {
+  const method = option('--method') ?? 'GET'
+  const valueOptions = new Set(['--method', '-F', '-f', '--jq', '--input'])
+  let path = null
+  for (let index = 1; index < args.length; index += 1) {
+    if (valueOptions.has(args[index])) {
+      index += 1
+    } else if (!args[index].startsWith('-')) {
+      path = args[index]
+      break
+    }
+  }
+  const base = `repos/${state.repository}`
+  if (method === 'GET' && path === base) {
+    print(String(state.admin))
+    process.exit(0)
+  }
+  if (method === 'GET' && path === `${base}/rulesets`) {
+    if (state.readFails) {
+      fail('gh: Not Found (HTTP 404)')
+    }
+    print(
+      state.rulesets.map(({ id, name, target, enforcement }) => ({
+        id,
+        name,
+        target,
+        enforcement,
+        source_type: 'Repository'
+      }))
+    )
+    process.exit(0)
+  }
+  const detail = new RegExp(`^${base}/rulesets/(\\d+)$`).exec(path ?? '')
+  if (method === 'GET' && detail) {
+    const ruleset = state.rulesets.find(
+      (entry) => entry.id === Number(detail[1])
+    )
+    if (!ruleset) {
+      fail('gh: Not Found (HTTP 404)')
+    }
+    print(fromServer(ruleset))
+    process.exit(0)
+  }
+  if (method === 'POST' && path === `${base}/rulesets`) {
+    if (!state.admin) {
+      fail('gh: Resource not accessible (HTTP 403)')
+    }
+    const id = 100 + state.rulesets.length
+    state.rulesets.push({
+      ...JSON.parse(readFileSync(option('--input'), 'utf8')),
+      id
+    })
+    save()
+    print({ id })
+    process.exit(0)
+  }
+  if (method === 'PUT' && detail) {
+    if (!state.admin) {
+      fail('gh: Resource not accessible (HTTP 403)')
+    }
+    const id = Number(detail[1])
+    const index = state.rulesets.findIndex((entry) => entry.id === id)
+    state.rulesets[index] = {
+      ...JSON.parse(readFileSync(option('--input'), 'utf8')),
+      id
+    }
+    save()
+    print({ id })
+    process.exit(0)
+  }
+}
+
+if (args[0] === 'label') {
+  // Reads the arguments as gh does: an argument that starts with "-" is an
+  // option, until "--" ends the options. Everything else is a name.
+  const withValue = {
+    create: ['--repo', '--color', '--description'],
+    edit: ['--repo', '--color', '--description', '--name'],
+    delete: ['--repo'],
+    list: ['--repo', '--json', '--limit']
+  }[args[1]]
+  const withoutValue = { create: ['--force'], delete: ['--yes'] }[args[1]] ?? []
+  if (!withValue) {
+    fail(`unknown command "${args[1]}" for "gh label"`)
+  }
+  const options = {}
+  const names = []
+  for (let index = 2; index < args.length; index += 1) {
+    const argument = args[index]
+    if (argument === '--') {
+      names.push(...args.slice(index + 1))
+      break
+    }
+    if (!argument.startsWith('-')) {
+      names.push(argument)
+    } else if (withValue.includes(argument)) {
+      if (index + 1 >= args.length) {
+        fail(`flag needs an argument: ${argument}`)
+      }
+      options[argument] = args[(index += 1)]
+    } else if (withoutValue.includes(argument)) {
+      options[argument] = true
+    } else {
+      fail(`unknown flag: ${argument}`)
+    }
+  }
+  if (args[1] === 'list') {
+    if (names.length !== 0) {
+      fail('accepts 0 arg(s)')
+    }
+    print(state.labels)
+    process.exit(0)
+  }
+  if (names.length !== 1) {
+    fail(`accepts 1 arg(s), received ${names.length}`)
+  }
+  if (options['--repo'] !== state.repository) {
+    fail('gh: Not Found (HTTP 404)')
+  }
+  const index = state.labels.findIndex(
+    (label) => label.name.toLowerCase() === names[0].toLowerCase()
+  )
+  if (!state.canWriteLabels) {
+    fail('gh: Resource not accessible (HTTP 403)')
+  }
+  if (args[1] === 'create') {
+    if (index >= 0) {
+      fail(`label with name "${names[0]}" already exists`)
+    }
+    state.labels.push({
+      name: names[0],
+      color: options['--color'],
+      description: options['--description']
+    })
+    save()
+    process.exit(0)
+  }
+  if (index < 0) {
+    fail('gh: Not Found (HTTP 404)')
+  }
+  if (args[1] === 'edit') {
+    Object.assign(state.labels[index], {
+      color: options['--color'],
+      description: options['--description']
+    })
+    save()
+    process.exit(0)
+  }
+  if (args[1] === 'delete') {
+    // Without a terminal, gh deletes only with "--yes".
+    if (!options['--yes']) {
+      fail('--yes required when not running interactively')
+    }
+    state.labels.splice(index, 1)
+    save()
+    process.exit(0)
+  }
+}
+
+fail(`The stand-in for gh does not know: ${args.join(' ')}`)

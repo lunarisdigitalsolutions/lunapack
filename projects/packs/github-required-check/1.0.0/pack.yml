@@ -1,0 +1,15 @@
+id: github-required-check
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add one pull request job that waits for every other check of the head commit, for a ruleset to require as its single status check.
+tags: [github-actions, pull-request, checks]
+managedFiles:
+  - source: targets/.github/workflows/required-check.yml
+    target: .github/workflows/required-check.yml
+  - source: targets/.github/scripts/required-check.mjs
+    target: .github/scripts/required-check.mjs
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

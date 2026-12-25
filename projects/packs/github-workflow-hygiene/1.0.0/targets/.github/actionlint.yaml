@@ -1,0 +1,12 @@
+# Configuration of actionlint for this repository.
+# See https://github.com/rhysd/actionlint/blob/main/docs/config.md
+
+self-hosted-runner:
+  # The labels of your own runners. actionlint reports a "runs-on" label that
+  # is neither a runner of GitHub nor in this list.
+  labels: []
+
+# The configuration variables that workflows may read with "vars.NAME".
+# "null" allows every name. With a list, actionlint reports every name that
+# is not in it, for example a misspelled one.
+config-variables: null
