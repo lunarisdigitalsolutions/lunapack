@@ -65,9 +65,8 @@ audit. Array properties SHALL remain present when empty.
 
 Each strict audit finding SHALL contain a `disposition` of `blocking`,
 `report-only`, or `waived` and an `origin` that names the owner or configuration
-entry it applies to. `code` and `subject` SHALL together identify a finding
-within one result; `origin` is descriptive text and not part of that identity. A
-waived finding SHALL contain a `waiver` object with `reason` and `expiresOn`. Findings of the report-only audit SHALL NOT contain
+entry it applies to. A waived finding SHALL contain a `waiver` object with
+`reason` and `expiresOn`. Findings of the report-only audit SHALL NOT contain
 these fields. Policy findings SHALL precede integrity findings, and both SHALL
 keep a deterministic order.
 
@@ -93,6 +92,8 @@ keep a deterministic order.
   name as `id` and the project-relative path as `path`
 - **AND** a policy subject has kind `policy-subject` with the canonical policy
   subject that a waiver names as `id`
+- **AND** `code` and `subject` together identify the finding within one result,
+  while `origin` is descriptive text
 
 #### Scenario: Distinguish owners of the same target
 
