@@ -30,6 +30,7 @@ the contribution to work.
 | File                       | Core pack                               | Way                                              |
 | -------------------------- | --------------------------------------- | ------------------------------------------------ |
 | `.gitignore`               | None needed                             | `merge:section`                                  |
+| `.gitattributes`           | None needed                             | `merge:section`                                  |
 | `.editorconfig`            | None needed                             | `merge:section`                                  |
 | `package.json`             | None needed                             | `merge:json`                                     |
 | `AGENTS.md`                | None needed                             | `merge:section`                                  |
@@ -37,6 +38,7 @@ the contribution to work.
 | `.husky/pre-commit`        | The pack that sets up the hook          | Fragments in `.husky/pre-commit.d/`              |
 | `Directory.Build.props`    | The pack that sets up the build         | Fragments in `eng/build/`, loaded by `Import`    |
 | `Directory.Packages.props` | The pack that sets up central packaging | Fragments in `eng/packages/`, loaded by `Import` |
+| Root task scripts          | `repository-tasks`                      | Fragments in `eng/tasks/<task>.d/`               |
 
 Prefer `merge:section` over `merge:lines` for text files. Luna removes a marker
 section on uninstall, but it leaves merged lines and merged JSON values in the
@@ -44,7 +46,7 @@ file. See [Ownership and safety](ownership-and-safety.md).
 
 ## Examples
 
-### `.gitignore`, `.editorconfig`, `AGENTS.md`, `README.md`: marker section
+### `.gitignore`, `.gitattributes`, `.editorconfig`, `AGENTS.md`, `README.md`: marker section
 
 Each pack adds one section with its own markers. The first and the last line of
 the source file are the markers, written as a comment of the file type.
@@ -131,6 +133,26 @@ managedFiles:
   - source: targets/.husky/pre-commit.d/50-lint-staged.sh
     target: .husky/pre-commit.d/50-lint-staged.sh
 ```
+
+### Root task scripts: fragments that the task runs
+
+The root scripts `init.ps1`, `format.ps1`, `lint.ps1`, `test.ps1`, `start.ps1`,
+and `clean.ps1` run steps in an order, so they follow the same idea as the
+hook. The `repository-tasks` pack owns the root scripts. Each of them runs
+every `*.ps1` file in the fragment folder of its task, in file name order.
+Another pack adds one step and depends on `repository-tasks`:
+
+```yaml
+packs:
+  - id: repository-tasks
+    version: 1.0.0
+managedFiles:
+  - source: targets/eng/tasks/lint.d/50-markdown.ps1
+    target: eng/tasks/lint.d/50-markdown.ps1
+```
+
+See the [`repository-tasks` page](../catalog/repository-tasks.md) for what a
+step receives and when it fails.
 
 ### `Directory.Build.props` and `Directory.Packages.props`: fragments that MSBuild imports
 
