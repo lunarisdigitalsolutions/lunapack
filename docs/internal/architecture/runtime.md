@@ -249,7 +249,9 @@ provenance, including pack, link, and external-source records. It performs no
 source access. Report-only and waived findings remain diagnostics; active
 blocking findings join managed-file drift under strict exit code `2`. Invalid
 policy remains an operation error with exit code `1`. `--fail-fast` applies
-only to managed-target scanning after the complete policy evaluation.
+only to managed-target scanning after the complete policy evaluation. Text and
+JSON output use the same `StrictAuditEvaluator` result, so findings and exit
+codes cannot differ between formats.
 
 Pre-mutation hooks run inside the transaction before managed-file changes;
 post-mutation hooks run before paired state persistence. Hook failure or guided

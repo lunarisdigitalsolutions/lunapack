@@ -26,6 +26,24 @@ internal static class CliJsonWriter
             LunapackJsonContext.Default.CliJsonAuditEnvelope
         );
 
+    public static void WriteStrictAudit(
+        TextWriter output,
+        CliJsonStrictAuditResult result,
+        IReadOnlyList<CliJsonFinding> findings,
+        CliJsonSummary summary
+    ) =>
+        Write(
+            output,
+            new CliJsonEnvelope<CliJsonStrictAuditResult>(
+                SchemaVersion,
+                "audit",
+                result,
+                findings,
+                summary
+            ),
+            LunapackJsonContext.Default.CliJsonStrictAuditEnvelope
+        );
+
     public static void WriteAuditFailure(TextWriter output) =>
         WriteAudit(output, null, [], CliJsonSummary.FromFindings([]));
 

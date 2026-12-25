@@ -15,7 +15,16 @@ internal sealed record CliJsonFinding(
         int? Column = null,
     [property: JsonPropertyName("codePoint")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        string? CodePoint = null
+        string? CodePoint = null,
+    [property: JsonPropertyName("disposition")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        string? Disposition = null,
+    [property: JsonPropertyName("origin")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        string? Origin = null,
+    [property: JsonPropertyName("waiver")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        CliJsonFinding.WaiverInfo? Waiver = null
 )
 {
     internal sealed record SubjectInfo(
@@ -23,5 +32,10 @@ internal sealed record CliJsonFinding(
         [property: JsonPropertyName("id")] string Id,
         [property: JsonPropertyName("packId")] string? PackId = null,
         [property: JsonPropertyName("path")] string? Path = null
+    );
+
+    internal sealed record WaiverInfo(
+        [property: JsonPropertyName("reason")] string? Reason,
+        [property: JsonPropertyName("expiresOn")] string? ExpiresOn
     );
 }

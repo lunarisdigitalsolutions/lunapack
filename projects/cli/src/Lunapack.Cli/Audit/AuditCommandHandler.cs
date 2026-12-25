@@ -19,8 +19,11 @@ internal sealed class AuditCommandHandler(
     ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
-    private readonly ProjectPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
-        ?? new ProjectPolicyEvaluator();
+    private readonly StrictAuditEvaluator _strictAuditEvaluator = new(
+        auditService,
+        projectStateStore,
+        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator()
+    );
 
     public Command CreateCommand(string projectDirectory, Option<string?> workspaceOption)
     {
@@ -76,13 +79,6 @@ internal sealed class AuditCommandHandler(
             return exitCode;
         }
 
-        if (strict && format == CliOutputFormat.Json)
-        {
-            var exitCode = console.Fail("Option '--strict' cannot be used with '--format json'.");
-            WriteJsonFailure(format, output);
-            return exitCode;
-        }
-
         var prerequisiteFailure = await prerequisiteGuard.RequireWorkspaceAsync(projectDirectory);
         if (prerequisiteFailure is not null)
         {
@@ -92,7 +88,7 @@ internal sealed class AuditCommandHandler(
 
         if (strict)
         {
-            return await AuditStrictAsync(projectDirectory, failFast);
+            return await AuditStrictAsync(projectDirectory, failFast, format, output);
         }
 
         var inspected = await auditService.InspectAsync(projectDirectory);
@@ -192,35 +188,41 @@ internal sealed class AuditCommandHandler(
         }
     }
 
-    private async Task<int> AuditStrictAsync(string projectDirectory, bool failFast)
+    private async Task<int> AuditStrictAsync(
+        string projectDirectory,
+        bool failFast,
+        CliOutputFormat format,
+        TextWriter output
+    )
     {
-        var state = await projectStateStore.LoadAsync(projectDirectory);
-        if (state.Value is not { } projectState)
+        var audited = await _strictAuditEvaluator.EvaluateAsync(projectDirectory, failFast);
+        if (audited.Evaluation is not { } evaluation)
         {
-            return console.Fail(state.Error);
+            if (audited.Policy is { } policy)
+            {
+                ProjectPolicyReporter.Report(console, policy);
+            }
+
+            return Fail(audited.Error, format, output);
         }
 
-        var policy = _policyEvaluator.EvaluateState(projectState);
-        if (policy.Value is not { } policyEvaluation)
+        if (format == CliOutputFormat.Json)
         {
-            return console.Fail(policy.Error ?? "Unable to evaluate project policy.");
+            var findings = StrictAuditJsonMapper.MapFindings(evaluation);
+            CliJsonWriter.WriteStrictAudit(
+                output,
+                StrictAuditJsonMapper.MapResult(evaluation, findings),
+                findings,
+                CliJsonSummary.FromFindings(findings)
+            );
+        }
+        else
+        {
+            ProjectPolicyReporter.Report(console, evaluation.Policy);
+            RenderIntegrity(evaluation.Integrity.Targets);
         }
 
-        ProjectPolicyReporter.Report(console, policyEvaluation);
-        var inspected = auditService.InspectManagedFiles(
-            projectDirectory,
-            projectState.LockFile,
-            failFast
-        );
-        if (inspected.Value is not { } reports)
-        {
-            return console.Fail(inspected.Error);
-        }
-
-        RenderIntegrity(reports);
-        var managedViolationCount = reports.Count(report => report.IsViolation);
-        var policyViolationCount = policyEvaluation.Findings.Count(finding => finding.IsBlocking);
-        var violationCount = managedViolationCount + policyViolationCount;
+        var violationCount = evaluation.ViolationCount;
         if (violationCount == 0)
         {
             return 0;
