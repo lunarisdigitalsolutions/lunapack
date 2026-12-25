@@ -2225,6 +2225,12 @@ project files or state.
   uses, or content merged by lines or as JSON
 - **THEN** the preview says that the file stays in the project
 
+#### Scenario: Preview an uninstall of a required pack
+
+- **WHEN** another installed pack requires the requested pack
+- **THEN** the preview says that the pack stays installed and that only its entry in
+  `lunapack.yml` is removed
+
 #### Scenario: Reject a modified target in the preview
 
 - **WHEN** a file that the uninstall would remove was modified
@@ -2240,6 +2246,19 @@ project files or state.
 
 - **WHEN** a text preview names several packs
 - **THEN** LunaPack plans each of them against the current state
+
+### Requirement: Check the resulting state in lifecycle previews
+
+A pack install, update, or uninstall preview SHALL fail when the resulting project
+state could not be saved, with the message of the real command. It SHALL NOT write
+this state. An update that would save nothing SHALL NOT be checked.
+
+#### Scenario: Preview a state that exceeds a limit
+
+- **WHEN** the lock file that an install would write exceeds its resource limit
+- **THEN** the text preview and the install fail with the same message and exit code
+  `1`
+- **AND** a JSON plan is `rejected` with the finding `plan.state.invalid`
 
 ### Requirement: Limit JSON lifecycle output to one dry run
 

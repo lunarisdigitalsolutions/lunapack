@@ -57,7 +57,16 @@ decisions move into a planner that the real command executes.
 - Policy findings use `plan.policy.` plus the policy rule and the dispositions of
   [ADR-0124](0124-emit-strict-audit-findings-as-json.md). The subject of a source
   finding is its origin, for example `source engineering`, because the canonical
-  policy subject contains the location of the source.
+  policy subject contains the location of the source. It has its own kind,
+  `policy-origin`, so that consumers do not join it with the `policy-subject` of
+  an audit finding.
+- A preview checks that the resulting project state can be saved, with the check
+  that the command makes before it changes files. Otherwise a preview could
+  accept a change that the command refuses because of a resource limit. This is
+  the only change to existing text previews: they now fail in this case.
+- A switch of a pack to another source stays a valid plan, because a user can
+  confirm it in a terminal. No option confirms it, so the plan has a report-only
+  finding that tells automation not to run the update.
 - Enumerated values are open. A new value is a compatible change, and consumers
   must not assume a meaning for a value they do not know.
 - JSON mode never prompts. It behaves like a terminal that is not interactive.
@@ -67,13 +76,16 @@ the caches in the user profile, but it writes nothing to the project.
 
 ### Consequences
 
-- Good, because a preview and the command cannot disagree about their decisions.
+- Good, because a preview and the command use the same planners.
 - Good, because a script can review target owners, local edits, new sources, and
   hook consent as data.
 - Good, because the change only adds commands, fields, and codes within schema
   version 1.
 - Neutral, because a plan describes the state at the time of the preview. The
   command plans again when it runs.
+- Neutral, because a planned preview does not prove that the command succeeds. A
+  script can fail, a user can decline a question, and an update preview checks the
+  approval of new sources separately from the update.
 - Bad, because several conflicts need several runs.
 - Bad, because links have no preview, so scripts must treat them separately.
 
@@ -81,9 +93,21 @@ the caches in the user profile, but it writes nothing to the project.
 
 Checked-in JSON documents cover each outcome. Process tests parse standard output
 as one document, compare exit codes with text output, and hash the workspace
-before and after. Each plan that is not rejected is compared with the result of
-the real command on an equal workspace. Leak tests search standard output for
-paths, source locations, parameter values, and hook commands.
+before and after. The tests then run the real command in the same workspace:
+
+- For a rejected plan, the command must fail with the message of the text preview
+  and leave the workspace unchanged.
+- For any other plan, each file must match its action, including the content of a
+  backup, and no other project file may change. Requested packs, installed packs
+  with their versions, and configured sources must equal the state before the
+  command plus the changes in the plan.
+- For a source switch, the command must fail without a terminal.
+
+The scenarios cover every file action and every pack and source change of the
+contract. They do not compare the content that a merge writes, the lock entries of
+files, remappings, or the order of hooks with the plan. An update that adds an
+unapproved source is only previewed. Leak tests search standard output for paths,
+source locations, parameter values, and hook commands.
 
 ## Pros and Cons of the Options
 

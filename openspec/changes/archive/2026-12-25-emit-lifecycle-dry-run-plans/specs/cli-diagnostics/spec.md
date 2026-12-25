@@ -64,7 +64,9 @@ unavailable values SHALL be `null`. Text and JSON SHALL render the same plan.
   - File entries contain `targetPath`, `previousTargetPath`, `owner` (`kind`,
     `name`, `version`), `action`, `localModification`, and `backupPath`.
     `owner` is `null` for a target that stays unmanaged.
-  - Source entries contain `name`, `type`, `change`, and `approvalRequired`.
+  - Source entries contain `name`, `type`, `change`, `packId`, `previousName`, and
+    `approvalRequired`. `packId` and `previousName` are `null` unless `change` is
+    `switch`.
   - `policy` contains `enforcement` and `complete`.
   - Hook entries contain `packId`, `version`, `event`, `position`, `type`,
     `disposition`, and `condition`.
@@ -84,6 +86,33 @@ unavailable values SHALL be `null`. Text and JSON SHALL render the same plan.
   it, or has no record
 - **THEN** `localModification` says whether the plan overwrites, deletes, merges,
   backs up, or preserves that content
+
+#### Scenario: Describe a source switch
+
+- **WHEN** an update selects a release of a pack from another configured source
+- **THEN** a source entry with `change` `switch` names the new source, the previous
+  source, and the pack
+- **AND** the finding `plan.source.switch-confirmation-required` with disposition
+  `report-only` says that only a terminal can confirm the switch
+
+#### Scenario: Describe a pack that stays as a dependency
+
+- **WHEN** an uninstall names a pack that another installed pack requires
+- **THEN** the plan lists the pack with `change` `keep-as-dependency` and equal
+  versions, and lists no files
+
+#### Scenario: State approval independently of options
+
+- **WHEN** a plan adds or switches a source
+- **THEN** `approvalRequired` is `true`, also with `--accept-sources`
+
+#### Scenario: List conditional hooks
+
+- **WHEN** a hook has a condition that uses only parameters
+- **THEN** the plan omits the hook if the condition is false, and otherwise lists
+  it with `condition` `null`
+- **AND** a condition that uses the state of scripts is `met`, `not-met`, or
+  `runtime-dependent`
 
 #### Scenario: Extend an enumeration
 
@@ -148,8 +177,19 @@ fixed texts without paths, locations, or values.
   | The pack is not installed | `plan.pack.not-installed` |
   | The installed version conflicts | `plan.pack.version-conflict` |
   | The pack is not available | `plan.pack.unavailable` |
+  | The pack is not directly installable | `plan.pack.not-directly-installable` |
   | A required parameter has no value | `plan.parameter.required` |
   | Content contains hidden characters | `plan.content.hidden-characters` |
+  | The resulting state cannot be saved | `plan.state.invalid` |
+
+#### Scenario: Identify plan finding subjects
+
+- **WHEN** a lifecycle plan reports a finding
+- **THEN** its subject has kind `file`, `source`, `pack`, `parameter`,
+  `policy-origin`, `policy-subject`, or `workspace`
+- **AND** a policy finding for a source has kind `policy-origin` with its origin as
+  `id`, which is not the canonical policy subject that a waiver names
+- **AND** `policy-subject` always has the canonical policy subject as `id`
 
 #### Scenario: Report only the first rejection
 

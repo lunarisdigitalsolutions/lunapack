@@ -457,11 +457,12 @@ Online outdated results set `remoteRefsChecked` to true only after every
 configured update source and locked OCI release check completes. `--offline`
 sets it to false.
 
-Within schema version 1, added fields and finding codes are compatible.
-renaming or removing a field or code, or changing its type or meaning, requires
-a new schema version. Do not parse human-readable `message` wording as a stable
-identifier, and do not infer process success from a finding's severity: exit
-behavior remains command-specific.
+Within schema version 1, added fields, finding codes, and values of enumerated
+fields are compatible. Treat an unknown value as unsupported. Renaming or
+removing a field or code, or changing its type or meaning, requires a new schema
+version. Do not parse human-readable `message` wording as a stable identifier,
+and do not infer process success from a finding's severity: exit behavior
+remains command-specific.
 The separate `luna sbom --target <target> [--output <path>]` command exports a
 lock-derived dependency inventory as CycloneDX 1.6 or 1.7 JSON, or SPDX 2.3 or
 3.0.1 JSON. It writes its document directly rather than using the diagnostic
@@ -616,10 +617,11 @@ the configured allow-list and run with a per-hook timeout. Use
 without changing script consent behavior. Uninstall also accepts repeatable
 `--parameter` (`-p`), `--no-variables` (`-nv`), and repeatable
 `--skip-variable` (`-sv`) inputs.
-`uninstall` accepts `--dry-run` (`-D`). The preview lists the packs that would be
-removed, what happens to each of their managed files, and how uninstall hooks are
-handled. When it names several packs, each one is planned against the current
-state. `--dry-run` and `--remove-modified` apply only to packs.
+`uninstall` accepts `--dry-run` (`-D`). The preview lists the packs that would
+be removed or stay as a dependency, what happens to each of their managed files,
+and how uninstall hooks are handled. When it names several packs, each one is
+planned against the current state. `--dry-run` and `--remove-modified` apply
+only to packs.
 
 `install`, `update`, and `uninstall` check the command line before they process
 the first reference. They exit with code `1` and change nothing when:

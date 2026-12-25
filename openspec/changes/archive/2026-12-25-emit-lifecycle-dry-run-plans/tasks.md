@@ -26,8 +26,12 @@
 - [x] 4.2 Accept `--format json` with `--dry-run`; verify checked-in documents,
       one document on stdout, equal exit codes in both formats, an unchanged
       workspace, and that no location, value, or hook command is printed.
-- [x] 4.3 Compare each plan that is not rejected with the result of the real
-      command.
+- [x] 4.3 Compare the files, packs, and sources of each plan with the result of the
+      real command, and the message of each rejected plan with its error.
+
+- [x] 4.4 Name the pack and both sources of a source switch, the pack that stays as
+      a dependency, and a state that cannot be saved; verify each with a checked-in
+      document and the real command.
 
 ## 5. Documentation and validation
 

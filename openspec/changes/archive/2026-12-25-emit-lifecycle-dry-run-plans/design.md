@@ -67,7 +67,8 @@ no longer provides. Only these make a plan `partial`.
 
 Strict audit identifies a source rule by its canonical subject, which contains
 the repository location or local path. Plans must not print these. The subject of
-a source finding is therefore its origin, for example `source engineering`.
+a source finding is therefore its origin, for example `source engineering`. It has
+the kind `policy-origin`, because it cannot be compared with an audit subject.
 
 ### Mark content that LunaPack did not write
 
@@ -75,6 +76,18 @@ An action says what happens to a target. `localModification` says what happens t
 content that LunaPack did not write there. The planner compares the file on disk
 with the digests in the lock file. It also records targets that an update leaves
 alone although they were edited, because a reader of the plan expects them.
+
+### Check the resulting state
+
+The command checks that the resulting state can be saved before it changes files.
+The preview runs the same check on the planned state and writes nothing. An update
+that has nothing to save skips it, like the command.
+
+### Report a source switch that automation cannot confirm
+
+A switch to another source needs an answer in a terminal, and no option replaces
+it. The plan is valid, so it is not rejected. A report-only finding tells a script
+that it cannot run this update.
 
 ### Never prompt in JSON mode
 
