@@ -5,6 +5,11 @@
 # The last line that matches a file decides its owners, so a narrower rule
 # goes below a wider one. Add your own rules below the END line.
 #
+# Warning: when this section is below other rules, its "*" line comes last
+# and takes every file away from them. Move the whole section, from the BEGIN
+# line to the END line, to the top of the file. The rules that were in the
+# file first then decide again.
+#
 # Examples:
 #   /docs/              @example-org/writers
 #   *.sql               @example-org/data
