@@ -10,7 +10,12 @@ Then run the check with PowerShell 7 or later:
 pwsh ./eng/security/license-check.ps1
 ```
 
-The check covers npm when a `package-lock.json` exists, and NuGet when a
-project file exists. For a package that the check reports, replace the
+The check covers npm through `package-lock.json`, and NuGet when a project
+file exists. A `package.json` that lists dependencies and has no
+`package-lock.json` ends the check with exit code 2. Install the npm packages
+first, for example with `npm ci`: the check reads the licence of some older
+packages from the installed package.
+
+For a package that the check reports, replace the
 package, add its licence to `allowed`, or add an entry with a reason to
 `exceptions`.

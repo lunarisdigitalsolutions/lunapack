@@ -20,8 +20,9 @@
   A package passes when its SPDX licence expression is satisfied by the
   "allowed" list of the policy, or when the policy has an exception for the
   package. Exit code 1 means that a package did not pass. Exit code 2 means
-  that the check could not run. Without a file to check, the script succeeds
-  and says so.
+  that the check could not run, for example because a package.json lists
+  dependencies and has no package-lock.json. Without a file to check, the
+  script succeeds and says so.
 
 .EXAMPLE
   ./eng/security/license-check.ps1
@@ -184,9 +185,9 @@ function Test-LicenseExpression {
 }
 
 function New-Package {
-    param([string] $Ecosystem, [string] $Name, [string] $Version, [string] $License)
+    param([string] $Ecosystem, [string] $Name, [string] $Version, [string] $License, [string] $Note = '')
 
-    return [pscustomobject]@{ Ecosystem = $Ecosystem; Name = $Name; Version = $Version; License = $License }
+    return [pscustomobject]@{ Ecosystem = $Ecosystem; Name = $Name; Version = $Version; License = $License; Note = $Note }
 }
 
 # Returns the licence that a package.json states, also in the two forms that
@@ -214,6 +215,76 @@ function Get-ManifestLicense {
     return ''
 }
 
+# Returns one line for each package.json that lists dependencies which no
+# lock file of npm covers. The check cannot read the licences of such dependencies.
+function Get-UnlockedManifests {
+    param([string[]] $Files, [string[]] $LockFiles)
+
+    $problems = @()
+    $workspaces = @{}
+    foreach ($manifest in @($Files | Where-Object { $_ -cmatch '(^|/)package\.json$' })) {
+        $folder = if ($manifest.Contains('/')) { $manifest.Substring(0, $manifest.LastIndexOf('/')) } else { '' }
+        $prefix = if ($folder) { "$folder/" } else { '' }
+        if ($LockFiles | Where-Object { $_ -in @("${prefix}package-lock.json", "${prefix}npm-shrinkwrap.json") }) {
+            continue
+        }
+        try {
+            $document = Get-Content -LiteralPath (Join-Path $root $manifest) -Raw | ConvertFrom-Json -AsHashtable
+        }
+        catch {
+            $problems += "$manifest is not valid JSON, so its dependencies could not be read."
+            continue
+        }
+        $count = 0
+        foreach ($group in @('dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies')) {
+            if ($document -is [System.Collections.IDictionary] -and $document[$group] -is [System.Collections.IDictionary]) {
+                $count += $document[$group].Count
+            }
+        }
+        if ($count -eq 0) {
+            continue
+        }
+        # A workspace has no lock file of its own. The lock file of a folder
+        # above lists it.
+        $covered = $false
+        foreach ($lockFile in $LockFiles) {
+            $lockFolder = if ($lockFile.Contains('/')) { $lockFile.Substring(0, $lockFile.LastIndexOf('/') + 1) } else { '' }
+            if (-not $prefix.StartsWith($lockFolder, [System.StringComparison]::Ordinal)) {
+                continue
+            }
+            if (-not $workspaces.ContainsKey($lockFile)) {
+                try {
+                    $lock = Get-Content -LiteralPath (Join-Path $root $lockFile) -Raw | ConvertFrom-Json -AsHashtable
+                    $workspaces[$lockFile] = if ($lock['packages'] -is [System.Collections.IDictionary]) { @($lock['packages'].Keys) } else { @() }
+                }
+                catch {
+                    $workspaces[$lockFile] = @()
+                }
+            }
+            if ($workspaces[$lockFile] -ccontains $folder.Substring($lockFolder.Length)) {
+                $covered = $true
+                break
+            }
+        }
+        if ($covered) {
+            continue
+        }
+        $directory = Join-Path $root $folder
+        $other = @('pnpm-lock.yaml', 'yarn.lock') | Where-Object { Test-Path -LiteralPath (Join-Path $directory $_) -PathType Leaf } | Select-Object -First 1
+        $ignored = @('package-lock.json', 'npm-shrinkwrap.json') | Where-Object { Test-Path -LiteralPath (Join-Path $directory $_) -PathType Leaf } | Select-Object -First 1
+        if ($other) {
+            $problems += "$manifest lists dependencies, and $prefix$other locks them. That package manager is not supported: the check reads package-lock.json only."
+        }
+        elseif ($ignored) {
+            $problems += "$manifest lists dependencies, and Git ignores $prefix$ignored. The check reads the files that Git tracks, so commit the lock file."
+        }
+        else {
+            $problems += "$manifest lists dependencies, and there is no package-lock.json next to it. Create it with 'npm install' and commit it."
+        }
+    }
+    return $problems
+}
+
 # Returns the packages that one npm lock file lists.
 function Get-NpmPackages {
     param([string] $LockFile)
@@ -234,13 +305,19 @@ function Get-NpmPackages {
         }
         $name = if ($entry.ContainsKey('name')) { "$($entry['name'])" } else { $key.Substring($index + 'node_modules/'.Length) }
         $license = if ($entry.ContainsKey('license')) { "$($entry['license'])" } else { '' }
+        $note = ''
         if (-not $license) {
+            # npm writes no licence into the lock file for a package that
+            # states it in an older form. The installed package still has it.
             $manifest = Join-Path $folder "$key/package.json"
             if (Test-Path -LiteralPath $manifest -PathType Leaf) {
                 $license = Get-ManifestLicense (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json)
             }
+            else {
+                $note = ' in the lock file, and the package is not installed, so its package.json was not read'
+            }
         }
-        $packages += New-Package -Ecosystem "npm, $LockFile" -Name $name -Version "$($entry['version'])" -License $license
+        $packages += New-Package -Ecosystem "npm, $LockFile" -Name $name -Version "$($entry['version'])" -License $license -Note $note
     }
     return $packages
 }
@@ -292,7 +369,10 @@ function Get-NuspecLicense {
 function Get-NuGetPackages {
     param([string] $Project, [hashtable] $Addresses)
 
-    $restore = Invoke-Dotnet @('restore', $Project, '-tl:off', '-nologo')
+    # The check reads licences. The audit of NuGet is the task of the dependency
+    # scan, and a project that treats its warnings as errors must not stop
+    # this restore.
+    $restore = Invoke-Dotnet @('restore', $Project, '-tl:off', '-nologo', '-p:NuGetAudit=false')
     if ($restore.ExitCode -ne 0) {
         $errors = @($restore.Output | Where-Object { $_ -match '\berror\b' } | Select-Object -First 3)
         if ($errors.Count -eq 0) {
@@ -336,8 +416,9 @@ try {
     $files = Get-RepositoryFiles
     $lockFiles = @($files | Where-Object { $_ -cmatch '(^|/)(package-lock|npm-shrinkwrap)\.json$' })
     $projects = @($files | Where-Object { $_ -match '\.(cs|fs|vb)proj$' })
-    if ($lockFiles.Count -eq 0 -and $projects.Count -eq 0) {
-        Write-Host 'license-check: nothing to check. There is no package-lock.json and no project file.'
+    $failures = @(Get-UnlockedManifests -Files $files -LockFiles $lockFiles)
+    if ($lockFiles.Count -eq 0 -and $projects.Count -eq 0 -and $failures.Count -eq 0) {
+        Write-Host 'license-check: nothing to check. There is no package.json with dependencies, no package-lock.json, and no project file.'
         exit 0
     }
     $policy = Read-Policy
@@ -348,7 +429,6 @@ catch {
 }
 
 $packages = @()
-$failures = @()
 foreach ($lockFile in $lockFiles) {
     try {
         $found = @(Get-NpmPackages $lockFile)
@@ -382,7 +462,7 @@ foreach ($package in ($packages | Sort-Object Name, Version, Ecosystem)) {
         continue
     }
     $reported[$key] = $true
-    $stated = if ($package.License) { "has the licence '$($package.License)'" } else { 'states no licence' }
+    $stated = if ($package.License) { "has the licence '$($package.License)'" } else { "states no licence$($package.Note)" }
     $exception = $policy.Exceptions |
         Where-Object { $_.Package -eq $package.Name -and (-not $_.Version -or $_.Version -eq $package.Version) } |
         Select-Object -First 1

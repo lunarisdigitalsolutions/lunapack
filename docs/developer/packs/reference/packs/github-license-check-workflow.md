@@ -48,6 +48,13 @@ None.
 The limits of [`security-license-check`](security-license-check.md#known-limits)
 apply.
 
+The job does not install the npm packages. npm writes no licence into the lock
+file for a package that states its licence in an older form, and the check
+then reads it from the installed package. Without the installed package, such
+a package does not pass, and the report says that it is not installed. Add a
+step that runs `npm ci --ignore-scripts` before the check, or record an
+exception for the package in the policy.
+
 ## What uninstall leaves
 
 `luna uninstall github-license-check-workflow` deletes the workflow file, and

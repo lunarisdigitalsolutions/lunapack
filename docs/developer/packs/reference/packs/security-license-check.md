@@ -49,16 +49,30 @@ not ignore:
 | npm       | A `package-lock.json` or `npm-shrinkwrap.json`   | The `license` value of each package in the lock file     |
 | NuGet     | A project file (`.csproj`, `.fsproj`, `.vbproj`) | The `.nuspec` file of each direct and transitive package |
 
-Without any of these files, the script prints
-`license-check: nothing to check.` and succeeds.
+Without any of these files, and without a `package.json` that lists
+dependencies, the script prints `license-check: nothing to check.` and
+succeeds.
+
+A `package.json` that lists dependencies needs a `package-lock.json` or
+`npm-shrinkwrap.json` in the same folder, or has to be a workspace that the
+lock file of a folder above it lists. Otherwise the check ends with exit code
+`2` and names the file, because it cannot read the licences of those
+dependencies. This is the case for a repository that uses pnpm or Yarn, and
+for a lock file that Git ignores.
 
 - **npm.** Every package in the lock file is checked, including development
-  dependencies. The packages need not be installed. When the lock file has no
-  licence for a package and the package is installed, the script reads the
-  `package.json` of the package. The lock file must be in the format of npm 7
-  or later.
+  dependencies. npm writes the licence into the lock file when the package
+  states it as one `license` text. For such packages, nothing needs to be
+  installed. A package that states its licence in an older form, as a
+  `licenses` list or as an object, has no licence in the lock file. The script
+  then reads the `package.json` of the installed package. When the package is
+  not installed, it does not pass, and the report says so. Run `npm ci` before
+  the check to avoid this. The lock file must be in the format of npm 7 or
+  later. An older one gives exit code `2`.
 - **NuGet.** The script runs `dotnet restore` for each project, which needs
-  the network unless the packages are in the local cache. It then reads the
+  the network unless the packages are in the local cache. The restore runs
+  without the NuGet audit, which is the task of
+  [`security-dependency-scan`](security-dependency-scan.md). It then reads the
   licence expression of each package. For an older package that only has a
   licence address, it knows the addresses of `licenses.nuget.org` and the ones
   that you map under `licenseUrls` in the policy.
@@ -111,11 +125,11 @@ this:
 
 ### Results
 
-| Exit code | Meaning                                                                          |
-| --------- | -------------------------------------------------------------------------------- |
-| `0`       | Every licence is allowed or has an exception.                                    |
-| `1`       | At least one package did not pass.                                               |
-| `2`       | The check could not run: no policy, a restore that failed, or an invalid policy. |
+| Exit code | Meaning                                                                                                                 |
+| --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `0`       | Every licence is allowed or has an exception.                                                                           |
+| `1`       | At least one package did not pass.                                                                                      |
+| `2`       | The check could not run: no policy, an invalid policy, a restore that failed, or dependencies without an npm lock file. |
 
 ```text
 license-check: 214 package(s) in package-lock.json
@@ -146,7 +160,14 @@ packages. Run it on request and in a pipeline. For GitHub Actions, see
 - A NuGet package that ships its licence as a file, or that has a licence
   address that the policy does not map, does not pass. Read its licence and
   add an exception or a `licenseUrls` entry.
-- Dependencies that pnpm or Yarn manage are not checked.
+- Dependencies that pnpm or Yarn manage are not checked. The check ends with
+  exit code `2` for them and does not pass.
+- Every `package.json` with dependencies that Git does not ignore needs a
+  lock file, also one in a folder with examples or test data. The check has no
+  setting that leaves a folder out.
+- An exception has no expiry date. A licence does not change for a released
+  version, so an exception for one version stays true. An exception without
+  `version` also covers later versions, whose licence can differ.
 - npm development dependencies are checked like the others. NuGet has no such
   mark, so every package of a project is checked.
 - The check produces no list of licences and notices for your deliverable.
