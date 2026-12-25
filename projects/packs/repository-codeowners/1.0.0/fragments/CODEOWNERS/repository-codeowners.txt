@@ -1,0 +1,15 @@
+# BEGIN Lunapack code owners
+# Each line is a file pattern followed by one or more owners. An owner is a
+# user (@name), a team (@organization/team), or an email address.
+#
+# The last line that matches a file decides its owners, so a narrower rule
+# goes below a wider one. Add your own rules below the END line.
+#
+# Examples:
+#   /docs/              @example-org/writers
+#   *.sql               @example-org/data
+#   /.github/workflows/ @example-org/platform
+
+# The owner of every file that no later line matches.
+* {{ defaultOwner }}
+# END Lunapack code owners
