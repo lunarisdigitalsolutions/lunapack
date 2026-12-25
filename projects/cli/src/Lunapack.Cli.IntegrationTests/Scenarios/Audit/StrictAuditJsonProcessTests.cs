@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Audit;
@@ -15,6 +16,9 @@ public sealed class StrictAuditJsonProcessTests
             - type: local
               path: link-source
         """;
+    private const string HostileReason = "Migration\u001b[31m\n{\"schemaVersion\":1}\u202e";
+    private const string HostileReasonYaml =
+        "\"Migration\\u001b[31m\\n{\\\"schemaVersion\\\":1}\\u202e\"";
 
     [Test]
     public async Task StrictAuditJson_WhenWorkspaceIsClean_ListsCurrentTargets()
@@ -134,6 +138,47 @@ public sealed class StrictAuditJsonProcessTests
     }
 
     [Test]
+    public async Task StrictAuditJson_WhenWorkspaceHasNoTargets_ReportsCompleteScan()
+    {
+        using var workspace = new TestWorkspace();
+        var initialized = await CliProcess.InvokeAsync(workspace.Path, "init");
+        await Assert.That(initialized.ExitCode).IsEqualTo(0);
+
+        using var document = await AuditAsync(workspace, expectedExitCode: 0);
+
+        await AssertScanAsync(document, complete: true, recorded: 0, inspected: 0);
+        await Assert.That(DescribeFindings(document)).IsEmpty();
+    }
+
+    [Test]
+    public async Task StrictAuditJson_WhenWorkspaceOptionIsUsed_AuditsSelectedWorkspace()
+    {
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
+        using var otherDirectory = new TestWorkspace();
+        ModifyPackTarget(workspace);
+
+        using var document = await AuditAsync(
+            otherDirectory,
+            expectedExitCode: 2,
+            "--workspace",
+            workspace.Path
+        );
+
+        await Assert
+            .That(DescribeFindings(document))
+            .IsEquivalentTo(["audit.strict.target-modified error blocking pack.txt"]);
+        await AssertScanAsync(document, complete: true, recorded: 2, inspected: 2);
+    }
+
+    [Test]
+    public async Task StrictAuditJson_WhenWorkspaceIsUninitialized_WritesFailureEnvelope()
+    {
+        using var workspace = new TestWorkspace();
+
+        await AssertFailureAsync(workspace, "No LunaPack workspace found.", "--strict");
+    }
+
+    [Test]
     public async Task StrictAuditJson_WhenPolicyBlocks_ReportsBlockingFindings()
     {
         using var workspace = await StrictAuditWorkspace.CreateAsync();
@@ -209,6 +254,45 @@ public sealed class StrictAuditJsonProcessTests
     }
 
     [Test]
+    public async Task StrictAuditJson_WhenWaiverReasonIsHostile_KeepsOneDocument()
+    {
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
+        AppendWaivedPolicy(workspace, "2099-01-01", HostileReasonYaml);
+
+        using var document = await AuditAsync(workspace, expectedExitCode: 0);
+
+        await Assert
+            .That(
+                document
+                    .RootElement.GetProperty("findings")[0]
+                    .GetProperty("waiver")
+                    .GetProperty("reason")
+                    .GetString()
+            )
+            .IsEqualTo(HostileReason);
+    }
+
+    [Test]
+    public async Task StrictAuditJson_WhenHostileReasonReachesStandardError_EscapesIt()
+    {
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
+        AppendWaivedPolicy(workspace, "2099-01-01", HostileReasonYaml);
+        ReplacePackTargetWithDirectory(workspace);
+
+        // Policy findings are diagnostics when the scan fails.
+        var result = await AssertFailureAsync(
+            workspace,
+            "Unable to read managed target 'pack.txt'",
+            "--strict"
+        );
+
+        await Assert
+            .That(result.StandardError)
+            .Contains("""Migration\u001b[31m\u000a{"schemaVersion":1}\u202e""");
+        await Assert.That(HasUnsafeCharacter(result.StandardError)).IsFalse();
+    }
+
+    [Test]
     public async Task StrictAuditJson_WhenPolicyIsInvalid_WritesFailureEnvelope()
     {
         using var workspace = await StrictAuditWorkspace.CreateAsync();
@@ -231,8 +315,7 @@ public sealed class StrictAuditJsonProcessTests
     {
         using var workspace = await StrictAuditWorkspace.CreateAsync();
         StrictAuditWorkspace.AppendPolicy(workspace.Path, BlockingPolicy);
-        File.Delete(Path.Combine(workspace.Path, "pack.txt"));
-        Directory.CreateDirectory(Path.Combine(workspace.Path, "pack.txt"));
+        ReplacePackTargetWithDirectory(workspace);
 
         var result = await AssertFailureAsync(
             workspace,
@@ -327,18 +410,23 @@ public sealed class StrictAuditJsonProcessTests
 
         await Assert.That(json.ExitCode).IsEqualTo(expectedExitCode);
         await Assert.That(text.ExitCode).IsEqualTo(json.ExitCode);
-        if (expectedExitCode == 0)
-        {
-            await Assert.That(json.StandardError).IsEmpty();
-        }
-        else
-        {
-            await Assert.That(json.StandardError).Contains("Strict audit found");
-        }
+        await Assert.That(HasUnsafeCharacter(json.StandardOutput)).IsFalse();
 
         // Parsing fails when anything precedes or follows the document.
         var document = JsonDocument.Parse(json.StandardOutput);
         await AssertSummaryAsync(document);
+        var blocking = document
+            .RootElement.GetProperty("result")
+            .GetProperty("counts")
+            .GetProperty("blocking")
+            .GetInt32();
+        await Assert
+            .That(json.StandardError.TrimEnd())
+            .IsEqualTo(
+                expectedExitCode == 0
+                    ? string.Empty
+                    : $"error: Strict audit found {blocking} violation{(blocking == 1 ? string.Empty : "s")}."
+            );
         return document;
     }
 
@@ -458,7 +546,26 @@ public sealed class StrictAuditJsonProcessTests
     private static void ModifyLinkTarget(TestWorkspace workspace) =>
         File.WriteAllText(Path.Combine(workspace.Path, "linked", "link.txt"), "modified");
 
-    private static void AppendWaivedPolicy(TestWorkspace workspace, string expiresOn) =>
+    private static void ReplacePackTargetWithDirectory(TestWorkspace workspace)
+    {
+        var target = Path.Combine(workspace.Path, "pack.txt");
+        File.Delete(target);
+        Directory.CreateDirectory(target);
+    }
+
+    private static bool HasUnsafeCharacter(string value) =>
+        value
+            .ReplaceLineEndings(string.Empty)
+            .Any(character =>
+                char.IsControl(character)
+                || char.GetUnicodeCategory(character) is UnicodeCategory.Format
+            );
+
+    private static void AppendWaivedPolicy(
+        TestWorkspace workspace,
+        string expiresOn,
+        string reason = "Catalog migration"
+    ) =>
         StrictAuditWorkspace.AppendPolicy(
             workspace.Path,
             $"""
@@ -471,7 +578,7 @@ public sealed class StrictAuditJsonProcessTests
             waivers:
               - rule: source-denied
                 subject: local:catalog
-                reason: Catalog migration
+                reason: {reason}
                 expiresOn: {expiresOn}
             """
         );
