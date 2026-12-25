@@ -1,0 +1,79 @@
+id: docs-arc42
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add an arc42 architecture documentation skeleton with context and container diagrams and a quality goals table.
+tags: [documentation, architecture, arc42]
+packs:
+  - id: docs-adr-index
+    version: 1.0.0
+managedFiles:
+  - source: targets/docs/architecture/01-introduction-and-goals.md
+    target: docs/architecture/01-introduction-and-goals.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/02-architecture-constraints.md
+    target: docs/architecture/02-architecture-constraints.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/03-context-and-scope.md
+    target: docs/architecture/03-context-and-scope.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/04-solution-strategy.md
+    target: docs/architecture/04-solution-strategy.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/05-building-block-view.md
+    target: docs/architecture/05-building-block-view.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/06-runtime-view.md
+    target: docs/architecture/06-runtime-view.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/07-deployment-view.md
+    target: docs/architecture/07-deployment-view.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/08-crosscutting-concepts.md
+    target: docs/architecture/08-crosscutting-concepts.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/09-architecture-decisions.md
+    target: docs/architecture/09-architecture-decisions.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/10-quality-requirements.md
+    target: docs/architecture/10-quality-requirements.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/11-risks-and-technical-debt.md
+    target: docs/architecture/11-risks-and-technical-debt.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/architecture/12-glossary.md
+    target: docs/architecture/12-glossary.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: fragments/docs/architecture/index.md/docs-arc42.md
+    target: docs/architecture/index.md
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
