@@ -85,7 +85,7 @@ internal sealed class AuditService(IFileSystem fileSystem, ProjectStateStore pro
         );
     }
 
-    public ManifestOperationResult<IReadOnlyList<ManagedFileIntegrityResult>> InspectManagedFiles(
+    public ManifestOperationResult<ManagedFileScanResult> InspectManagedFiles(
         string projectDirectory,
         ProjectLockFile lockFile,
         bool failFast
@@ -94,8 +94,9 @@ internal sealed class AuditService(IFileSystem fileSystem, ProjectStateStore pro
         ArgumentNullException.ThrowIfNull(lockFile);
 
         var reports = new List<ManagedFileIntegrityResult>();
-        var roots = ManagedRootInventory
-            .FromLockFile(lockFile)
+        var inventory = ManagedRootInventory.FromLockFile(lockFile);
+        var recordedCount = inventory.Sum(root => root.Files.Count);
+        var roots = inventory
             .OrderBy(root => root.Owner.Kind)
             .ThenBy(root => root.Owner.Name, StringComparer.Ordinal)
             .ThenBy(root => root.Owner.Version, StringComparer.Ordinal);
@@ -108,22 +109,24 @@ internal sealed class AuditService(IFileSystem fileSystem, ProjectStateStore pro
                 var inspected = InspectManagedFile(projectDirectory, root.Owner, file);
                 if (inspected.Value is not { } report)
                 {
-                    return ManifestOperationResult<
-                        IReadOnlyList<ManagedFileIntegrityResult>
-                    >.Failure(inspected.Error ?? "Unable to inspect managed file.");
+                    return ManifestOperationResult<ManagedFileScanResult>.Failure(
+                        inspected.Error ?? "Unable to inspect managed file."
+                    );
                 }
 
                 reports.Add(report);
                 if (failFast && report.IsViolation)
                 {
-                    return ManifestOperationResult<
-                        IReadOnlyList<ManagedFileIntegrityResult>
-                    >.Success(reports);
+                    return ManifestOperationResult<ManagedFileScanResult>.Success(
+                        new ManagedFileScanResult(reports, recordedCount)
+                    );
                 }
             }
         }
 
-        return ManifestOperationResult<IReadOnlyList<ManagedFileIntegrityResult>>.Success(reports);
+        return ManifestOperationResult<ManagedFileScanResult>.Success(
+            new ManagedFileScanResult(reports, recordedCount)
+        );
     }
 
     private ManifestOperationResult<ManagedFileIntegrityResult> InspectManagedFile(

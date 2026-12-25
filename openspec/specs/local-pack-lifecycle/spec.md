@@ -1672,34 +1672,40 @@ as operation errors. It SHALL NOT hash content reached outside the workspace.
 - **THEN** it reports an operation error without hashing outside content and
   returns exit code `1`
 
-### Requirement: Distinguish strict audit outcomes
+### Requirement: Distinguish strict audit outcomes in every format
 
-`luna audit --strict` SHALL return exit code `0` when all locked targets match,
-`2` when one or more targets are missing or modified, and `1` for invalid usage
-or unreadable project or target state. It SHALL report unreadable state as an
-operation error, not as an integrity violation.
+`luna audit --strict` SHALL return exit code `0` when all locked targets match and
+no blocking policy finding applies, `2` when a target is missing or modified or a
+blocking policy finding applies, and `1` for invalid usage, invalid policy, or
+unreadable project or target state. It SHALL report unreadable state as an
+operation error, not as an integrity violation. The `text` and `json` formats
+SHALL use the same evaluation and return the same exit code for the same project
+state and options.
 
 #### Scenario: Return success for matching targets
 
-- **WHEN** strict audit can read project state and every locked target matches
-  its recorded digest
+- **WHEN** strict audit can read project state, every locked target matches its
+  recorded digest, and no blocking policy finding applies
 - **THEN** it returns exit code `0`
 
 #### Scenario: Return the integrity-violation code
 
-- **WHEN** strict audit completes with one or more missing or modified targets
+- **WHEN** strict audit completes with one or more missing or modified targets or
+  blocking policy findings
 - **THEN** it returns exit code `2`
 
 #### Scenario: Return the operation-error code
 
-- **WHEN** strict audit encounters invalid command usage or cannot read project
-  or target state, including explicit-null required collections
+- **WHEN** strict audit encounters invalid command usage or invalid policy, or
+  cannot read project or target state, including explicit-null required
+  collections
 - **THEN** it reports the operation error and returns exit code `1`
 
-#### Scenario: Reject JSON format for strict audit
+#### Scenario: Return the same exit code for JSON output
 
 - **WHEN** a user combines `--strict` with `--format json`
-- **THEN** LunaPack reports invalid usage, writes a JSON failure envelope, and returns exit code `1`
+- **THEN** LunaPack writes the strict audit result as JSON and returns the exit
+  code that text output returns for the same project state and options
 
 ### Requirement: Warn about inherited lifecycle script environment
 

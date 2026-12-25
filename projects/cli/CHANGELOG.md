@@ -7,6 +7,16 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+### Added
+
+- `luna audit --strict --format json` now writes the strict audit as JSON, also
+  with `--fail-fast`. Exit codes are the same as for text output: `0`, `2`, or
+  `1`. The result lists every inspected target and says whether `--fail-fast`
+  left targets uninspected. Each finding says whether it is `blocking`,
+  `report-only`, or `waived`, and a waived finding includes the waiver. Before,
+  this combination always failed with exit code `1` and `result: null`. Strict
+  text output and `luna audit --format json` do not change.
+
 ### Fixed
 
 - `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and

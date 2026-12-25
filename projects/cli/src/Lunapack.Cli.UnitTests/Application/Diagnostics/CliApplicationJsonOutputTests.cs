@@ -37,7 +37,7 @@ public sealed class CliApplicationJsonOutputTests
     }
 
     [Test]
-    public async Task Scenario_StrictAuditJson_ReturnsUsageFailureEnvelope()
+    public async Task Scenario_StrictAuditJson_WritesStrictResultWithoutTextOutput()
     {
         var ansiConsole = new SpectreTestConsole();
         using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
@@ -53,12 +53,15 @@ public sealed class CliApplicationJsonOutputTests
             error
         );
 
-        await Assert.That(exitCode).IsEqualTo(1);
-        await Assert.That(error.ToString()).Contains("cannot be used with '--format json'");
+        await Assert.That(exitCode).IsZero();
+        await Assert.That(error.ToString()).IsEmpty();
         using var document = JsonDocument.Parse(output.ToString());
+        var result = document.RootElement.GetProperty("result");
+        await Assert.That(result.GetProperty("mode").GetString()).IsEqualTo("strict");
+        await Assert.That(result.GetProperty("outcome").GetString()).IsEqualTo("clean");
         await Assert
-            .That(document.RootElement.GetProperty("result").ValueKind)
-            .IsEqualTo(JsonValueKind.Null);
+            .That(result.GetProperty("integrity").GetProperty("targets").GetArrayLength())
+            .IsZero();
         await Assert.That(ansiConsole.Output).IsEqualTo(existingOutput);
     }
 

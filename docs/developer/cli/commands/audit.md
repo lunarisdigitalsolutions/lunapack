@@ -22,11 +22,14 @@ luna audit [--strict] [--fail-fast] [--format text|json]
 - Strict audit: `2` when one or more targets are missing or modified, or an
   unwaived blocking policy finding exists.
 - Strict audit: `1` for invalid usage, invalid policy, or unreadable state.
-- JSON audit: no strict mode; JSON and text diagnostics do not share a strict
-  JSON mode.
+- Exit codes are the same for `--format text` and `--format json`.
 
 Machine-readable JSON is emitted on standard output; human-readable
-diagnostics are emitted on standard error.
+diagnostics are emitted on standard error. `--strict --format json` writes its
+own result with every inspected target and every strict finding. Standard error
+does not repeat these findings. Only when a target cannot be read, and there is
+no result, does it list the policy findings. See
+[Read strict findings as JSON](../../advanced/audit-and-recover.md#read-strict-findings-as-json).
 
 ## Project policy
 

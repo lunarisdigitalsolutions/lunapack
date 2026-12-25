@@ -31,6 +31,10 @@ namespace Lunapack.Cli.Application.Serialization;
     TypeInfoPropertyName = "CliJsonAuditEnvelope"
 )]
 [JsonSerializable(
+    typeof(CliJsonEnvelope<CliJsonStrictAuditResult>),
+    TypeInfoPropertyName = "CliJsonStrictAuditEnvelope"
+)]
+[JsonSerializable(
     typeof(CliJsonEnvelope<CliJsonOutdatedResult>),
     TypeInfoPropertyName = "CliJsonOutdatedEnvelope"
 )]

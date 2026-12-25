@@ -6,8 +6,8 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenPolicyBlocksInstalledSource_ReturnsViolationCode()
     {
-        using var workspace = await CreateWorkspaceAsync();
-        AppendPolicy(
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
+        StrictAuditWorkspace.AppendPolicy(
             workspace.Path,
             """
             version: 1
@@ -29,8 +29,8 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenPolicyReportsOnly_PreservesCleanExit()
     {
-        using var workspace = await CreateWorkspaceAsync();
-        AppendPolicy(
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
+        StrictAuditWorkspace.AppendPolicy(
             workspace.Path,
             """
             version: 1
@@ -52,8 +52,8 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenBlockingFindingIsWaived_PreservesCleanExit()
     {
-        using var workspace = await CreateWorkspaceAsync();
-        AppendPolicy(
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
+        StrictAuditWorkspace.AppendPolicy(
             workspace.Path,
             """
             version: 1
@@ -79,8 +79,8 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenFailFastAndPolicyBlocked_ReportsCompletePolicyBeforeScan()
     {
-        using var workspace = await CreateWorkspaceAsync();
-        AppendPolicy(
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
+        StrictAuditWorkspace.AppendPolicy(
             workspace.Path,
             """
             version: 1
@@ -113,8 +113,8 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenPolicyInvalid_ReturnsOperationError()
     {
-        using var workspace = await CreateWorkspaceAsync();
-        AppendPolicy(
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
+        StrictAuditWorkspace.AppendPolicy(
             workspace.Path,
             """
             version: 1
@@ -136,7 +136,7 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenEveryManagedTargetMatches_ReturnsSuccess()
     {
-        using var workspace = await CreateWorkspaceAsync();
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
 
         var result = await CliProcess.InvokeAsync(workspace.Path, "audit", "--strict");
 
@@ -151,7 +151,7 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenPackAndLinkTargetsDrift_ReturnsViolationCodeAndReportsAll()
     {
-        using var workspace = await CreateWorkspaceAsync();
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
         File.Delete(Path.Combine(workspace.Path, "pack.txt"));
         File.WriteAllText(Path.Combine(workspace.Path, "linked", "link.txt"), "modified");
 
@@ -170,7 +170,7 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenFailFastFindsPackViolation_DoesNotInspectLinkTarget()
     {
-        using var workspace = await CreateWorkspaceAsync();
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
         File.WriteAllText(Path.Combine(workspace.Path, "pack.txt"), "modified");
         File.WriteAllText(Path.Combine(workspace.Path, "linked", "link.txt"), "modified");
 
@@ -200,7 +200,7 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task Audit_WhenTargetDriftsWithoutStrictMode_PreservesReportOnlyExit()
     {
-        using var workspace = await CreateWorkspaceAsync();
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
         File.WriteAllText(Path.Combine(workspace.Path, "pack.txt"), "modified");
 
         var result = await CliProcess.InvokeAsync(workspace.Path, "audit");
@@ -212,7 +212,7 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenLockFileCannotBeRead_ReturnsOperationError()
     {
-        using var workspace = await CreateWorkspaceAsync();
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
         File.WriteAllText(Path.Combine(workspace.Path, "lunapack-lock.yml"), "schemaVersion: [");
 
         var result = await CliProcess.InvokeAsync(workspace.Path, "audit", "--strict");
@@ -224,7 +224,7 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenLockCollectionsAreNull_ReturnsOperationError()
     {
-        using var workspace = await CreateWorkspaceAsync();
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
         File.WriteAllText(
             Path.Combine(workspace.Path, "lunapack-lock.yml"),
             "schemaVersion: 1\npacks:\nlinks:\n"
@@ -239,7 +239,7 @@ public sealed class StrictAuditProcessTests
     [Test]
     public async Task StrictAudit_WhenTargetIsDriveRelative_ReturnsOperationError()
     {
-        using var workspace = await CreateWorkspaceAsync();
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
         var lockPath = Path.Combine(workspace.Path, "lunapack-lock.yml");
         var lockContents = File.ReadAllText(lockPath);
         File.WriteAllText(
@@ -255,98 +255,5 @@ public sealed class StrictAuditProcessTests
 
         await Assert.That(result.ExitCode).IsEqualTo(1);
         await Assert.That(result.StandardOutput).Contains("Invalid lunapack-lock.yml");
-    }
-
-    private static async Task<TestWorkspace> CreateWorkspaceAsync()
-    {
-        var workspace = new TestWorkspace();
-        try
-        {
-            var catalog = Directory.CreateDirectory(Path.Combine(workspace.Path, "catalog"));
-            var pack = Directory.CreateDirectory(Path.Combine(catalog.FullName, "example"));
-            var templates = Directory.CreateDirectory(Path.Combine(pack.FullName, "templates"));
-            File.WriteAllText(Path.Combine(templates.FullName, "pack.txt"), "pack content");
-            File.WriteAllText(
-                Path.Combine(pack.FullName, "pack.yml"),
-                "id: example\nversion: 1.0.0\nlicense: MIT\nauthor: LunaPack Tests\nmanagedFiles:\n  - source: templates/pack.txt\n    target: pack.txt\n"
-            );
-            var linkSource = Directory.CreateDirectory(Path.Combine(workspace.Path, "link-source"));
-            File.WriteAllText(Path.Combine(linkSource.FullName, "link.txt"), "link content");
-
-            RequireSuccess(await CliProcess.InvokeAsync(workspace.Path, "init"), "initialize");
-            RequireSuccess(
-                await CliProcess.InvokeAsync(
-                    workspace.Path,
-                    "sources",
-                    "add",
-                    "local",
-                    "catalog",
-                    "catalog"
-                ),
-                "add pack source"
-            );
-            RequireSuccess(
-                await CliProcess.InvokeAsync(
-                    workspace.Path,
-                    "sources",
-                    "add",
-                    "local",
-                    "links",
-                    "link-source"
-                ),
-                "add link source"
-            );
-            RequireSuccess(
-                await CliProcess.InvokeAsync(workspace.Path, "install", "example"),
-                "install pack"
-            );
-            RequireSuccess(
-                await CliProcess.InvokeAsync(
-                    workspace.Path,
-                    "links",
-                    "add",
-                    "linked",
-                    "--source",
-                    "links",
-                    "--include",
-                    "link.txt",
-                    "--target",
-                    "linked",
-                    "--install"
-                ),
-                "install link"
-            );
-            return workspace;
-        }
-        catch
-        {
-            workspace.Dispose();
-            throw;
-        }
-    }
-
-    private static void RequireSuccess(CliResult result, string operation)
-    {
-        if (result.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"Unable to {operation}: {result.StandardOutput}{result.StandardError}"
-            );
-        }
-    }
-
-    private static void AppendPolicy(string projectDirectory, string policyBody)
-    {
-        var indented = string.Join(
-            "\n",
-            policyBody
-                .ReplaceLineEndings("\n")
-                .Split('\n')
-                .Select(line => line.Length == 0 ? string.Empty : $"  {line}")
-        );
-        File.AppendAllText(
-            Path.Combine(projectDirectory, "lunapack.yml"),
-            $"\npolicy:\n{indented}\n"
-        );
     }
 }
