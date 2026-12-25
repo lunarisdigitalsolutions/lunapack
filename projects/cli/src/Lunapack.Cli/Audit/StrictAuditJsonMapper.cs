@@ -32,7 +32,11 @@ internal static class StrictAuditJsonMapper
     public static IReadOnlyList<CliJsonFinding> MapFindings(StrictAuditEvaluation evaluation) =>
         [
             .. evaluation.Policy.Findings.Select(finding =>
-                ProjectPolicyJsonMapper.MapFinding(finding, "audit", finding.Subject)
+                ProjectPolicyJsonMapper.MapFinding(
+                    finding,
+                    "audit",
+                    ProjectPolicyJsonMapper.CreateSubject(finding)
+                )
             ),
             .. evaluation
                 .Integrity.Targets.Where(target => target.IsViolation)

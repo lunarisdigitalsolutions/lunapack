@@ -13,17 +13,22 @@ internal static class ProjectPolicyJsonMapper
     public static string? GetEnforcement(ProjectPolicy? policy) =>
         policy is null ? null : policy.Enforcement ?? ProjectPolicy.EnforcementModes.Report;
 
+    /// <summary>
+    /// Creates the canonical subject, which is the value that a waiver names.
+    /// </summary>
+    public static CliJsonFinding.SubjectInfo CreateSubject(ProjectPolicyFinding finding) =>
+        new("policy-subject", finding.Subject);
+
     /// <param name="commandPrefix">The first part of the finding code.</param>
-    /// <param name="subject">The reported subject, which can differ from the waiver subject.</param>
     public static CliJsonFinding MapFinding(
         ProjectPolicyFinding finding,
         string commandPrefix,
-        string subject
+        CliJsonFinding.SubjectInfo subject
     ) =>
         new(
             $"{commandPrefix}.policy.{finding.Rule}",
             finding.Severity,
-            new CliJsonFinding.SubjectInfo("policy-subject", subject),
+            subject,
             $"{finding.Message}.",
             Disposition: finding.IsWaived ? CliJsonDisposition.Waived
                 : finding.IsBlocking ? CliJsonDisposition.Blocking

@@ -49,7 +49,8 @@ internal static class PackPlanFindingJsonMapper
         return findings;
     }
 
-    // The canonical subject of a source rule contains the location of the source.
+    // The canonical subject of a source rule contains the location of the source, so a plan names
+    // its origin instead. The other kind keeps consumers from comparing it with a waiver subject.
     private static CliJsonFinding MapPolicyFinding(ProjectPolicyFinding finding) =>
         ProjectPolicyJsonMapper.MapFinding(
             finding,
@@ -59,8 +60,8 @@ internal static class PackPlanFindingJsonMapper
                 ProjectPolicy.RuleCodes.ScriptModeNotAllowed,
                 StringComparison.Ordinal
             )
-                ? finding.Subject
-                : finding.Origin
+                ? ProjectPolicyJsonMapper.CreateSubject(finding)
+                : new CliJsonFinding.SubjectInfo("policy-origin", finding.Origin)
         );
 
     private static CliJsonFinding MapRejection(PackPlanRejection? rejection, string? requestedId)

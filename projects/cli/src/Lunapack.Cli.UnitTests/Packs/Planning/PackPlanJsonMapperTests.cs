@@ -349,6 +349,30 @@ public sealed class PackPlanJsonMapperTests
     }
 
     [Test]
+    [Arguments("source-denied", "policy-origin", "origin")]
+    [Arguments("script-mode-not-allowed", "policy-subject", "local:C:/origin")]
+    public async Task MapInstall_WhenPolicyMatches_UsesWaiverSubjectOnlyWithoutLocation(
+        string rule,
+        string kind,
+        string id
+    )
+    {
+        var trace = CreateTrace();
+        trace.AddPolicy(
+            new ProjectPolicyEvaluation(
+                ProjectPolicy.EnforcementModes.Report,
+                [CreatePolicyFinding(rule, "origin")]
+            )
+        );
+
+        var document = PackPlanJsonMapper.MapInstall(trace, _requested, null, null);
+
+        await Assert
+            .That(document.Findings.Single().Subject)
+            .IsEqualTo(new CliJsonFinding.SubjectInfo(kind, id));
+    }
+
+    [Test]
     public async Task MapUpdate_WhenFailureIsNotClassified_ReportsWorkspaceWithoutDetails()
     {
         var document = PackPlanJsonMapper.MapUpdate(

@@ -20,7 +20,7 @@
       "code": "plan.policy.source-denied",
       "severity": "error",
       "subject": {
-        "kind": "policy-subject",
+        "kind": "policy-origin",
         "id": "source local"
       },
       "message": "The source matches a project policy deny selector.",
