@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "command": "uninstall",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "base",
+        "previousId": null,
+        "change": "keep-as-dependency",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

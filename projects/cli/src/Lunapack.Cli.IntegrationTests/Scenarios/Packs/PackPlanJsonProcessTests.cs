@@ -21,22 +21,32 @@ public sealed class PackPlanJsonProcessTests
     [Arguments("install-hook-blocked")]
     [Arguments("install-hook-confirmation")]
     [Arguments("install-hook-runtime-condition")]
+    [Arguments("install-existing-targets")]
+    [Arguments("install-state-too-large")]
     [Arguments("update-no-changes")]
     [Arguments("update-files")]
     [Arguments("update-local-edit-preserved")]
     [Arguments("update-local-edit-overwritten")]
+    [Arguments("update-strategies")]
+    [Arguments("update-renamed")]
+    [Arguments("update-source-switch")]
     [Arguments("uninstall-clean")]
     [Arguments("uninstall-modified")]
     [Arguments("uninstall-shared")]
     [Arguments("uninstall-source-unavailable")]
+    [Arguments("uninstall-strategies")]
+    [Arguments("uninstall-kept-dependency")]
     public Task Plan_WhenFormatIsJson_MatchesDocumentTextPreviewAndRealCommand(string name) =>
         AssertPlanAsync(name);
 
     [Test]
     [NotInParallel(nameof(GitProcess))]
     [Arguments("install-external-source")]
-    public Task Plan_WhenPackAddsSource_MatchesDocumentTextPreviewAndRealCommand(string name) =>
-        AssertPlanAsync(name);
+    [Arguments("update-known-source")]
+    [Arguments("uninstall-unused-source")]
+    public Task Plan_WhenPackHasExternalSource_MatchesDocumentTextPreviewAndRealCommand(
+        string name
+    ) => AssertPlanAsync(name);
 
     [Test]
     [NotInParallel(nameof(GitProcess))]
@@ -58,6 +68,28 @@ public sealed class PackPlanJsonProcessTests
         await Assert.That(json.ExitCode).IsEqualTo(1);
         await Assert.That(text.ExitCode).IsEqualTo(1);
         await AssertContainsNoSensitiveValueAsync(json.StandardOutput, scenario);
+    }
+
+    [Test]
+    public async Task Uninstall_WhenAnotherPackRequiresThePack_ChangesOnlyTheConfiguration()
+    {
+        using var scenario = await PackPlanScenario.CreateAsync("uninstall-kept-dependency");
+        var directory = scenario.Workspace.Path;
+        var before = WorkspaceSnapshot.ReadProject(directory);
+
+        var preview = await PackPlanScenario.RunAsync(
+            directory,
+            [.. scenario.Command, "--dry-run"]
+        );
+        await PackPlanScenario.RunAsync(directory, scenario.Command);
+
+        var after = WorkspaceSnapshot.ReadProject(directory);
+        await Assert.That(preview.StandardOutput).Contains("Keep    base@1.0.0");
+        await Assert.That(after["lunapack.yml"]).IsNotEqualTo(before["lunapack.yml"]);
+        after["lunapack.yml"] = before["lunapack.yml"];
+        await Assert
+            .That(WorkspaceSnapshot.Format(after))
+            .IsEqualTo(WorkspaceSnapshot.Format(before));
     }
 
     private static async Task AssertPlanAsync(string name)
@@ -82,16 +114,22 @@ public sealed class PackPlanJsonProcessTests
             .That(WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(directory)))
             .IsEqualTo(WorkspaceSnapshot.Format(before));
 
-        await AssertMatchesRealCommandAsync(scenario, document.RootElement, before);
+        await AssertMatchesRealCommandAsync(scenario, document.RootElement, text, before);
     }
 
+    /// <summary>
+    /// Runs the real command. A refused command must give the reason of the preview, and an
+    /// applied one must leave the files, packs, and sources that the plan describes.
+    /// </summary>
     private static async Task AssertMatchesRealCommandAsync(
         PackPlanScenario scenario,
         JsonElement envelope,
+        CliResult preview,
         SortedDictionary<string, string> before
     )
     {
         var directory = scenario.Workspace.Path;
+        var stateBefore = ProjectStateSnapshot.Read(directory);
         var actual = await CliProcess.InvokeAsync(
             directory,
             [.. scenario.Command, .. scenario.Consent]
@@ -99,95 +137,54 @@ public sealed class PackPlanJsonProcessTests
 
         var after = WorkspaceSnapshot.ReadProject(directory);
         var plan = envelope.GetProperty("result");
-        if (plan.GetProperty("outcome").GetString() is "rejected")
+        var isRejected = plan.GetProperty("outcome").GetString() is "rejected";
+        await Assert.That(isRejected).IsEqualTo(ReadErrors(preview).Length > 0);
+        if (scenario.RealError is { } realError)
         {
             await Assert.That(actual.ExitCode).IsEqualTo(1);
+            await Assert.That(ReadErrors(actual)).Contains(realError);
             await Assert
                 .That(WorkspaceSnapshot.Format(after))
                 .IsEqualTo(WorkspaceSnapshot.Format(before));
+            if (isRejected)
+            {
+                await Assert.That(ReadErrors(actual)).IsEqualTo(ReadErrors(preview));
+            }
+
             return;
         }
 
+        await Assert.That(isRejected).IsFalse().Because("A rejection needs its real error.");
         await Assert
             .That(actual.ExitCode)
             .IsEqualTo(0)
             .Because(actual.StandardOutput + actual.StandardError);
         await Assert
-            .That(string.Join('\n', FindActualChanges(before, after)))
-            .IsEqualTo(string.Join('\n', FindPlannedChanges(plan)));
-        await AssertPackVersionsAsync(directory, plan);
+            .That(string.Join('\n', PackPlanComparison.FindFileDifferences(before, after, plan)))
+            .IsEqualTo(string.Empty);
+        await Assert
+            .That(ProjectStateSnapshot.Read(directory).Format())
+            .IsEqualTo(PackPlanComparison.Predict(stateBefore, plan).Format());
         await Assert
             .That(after.ContainsKey(PackPlanScenario.HookMarker))
             .IsEqualTo(scenario.RunsScripts);
     }
 
-    private static IEnumerable<string> FindActualChanges(
-        SortedDictionary<string, string> before,
-        SortedDictionary<string, string> after
-    ) =>
-        before
-            .Keys.Union(after.Keys, StringComparer.Ordinal)
-            .Where(path =>
-                path is not ("lunapack.yml" or "lunapack-lock.yml" or PackPlanScenario.HookMarker)
-                && (before.GetValueOrDefault(path) ?? after.GetValueOrDefault(path))
-                    is not "directory"
-                && !string.Equals(
-                    before.GetValueOrDefault(path),
-                    after.GetValueOrDefault(path),
-                    StringComparison.Ordinal
-                )
-            )
-            .Order(StringComparer.Ordinal)
-            .Select(path =>
-                !before.ContainsKey(path) ? $"created {path}"
-                : !after.ContainsKey(path) ? $"deleted {path}"
-                : $"changed {path}"
-            );
-
-    private static IEnumerable<string> FindPlannedChanges(JsonElement plan) =>
-        plan.GetProperty("files")
-            .EnumerateArray()
-            .Select(file =>
-            {
-                var path = file.GetProperty("targetPath").GetString();
-                return file.GetProperty("action").GetString() switch
-                {
-                    "create" => $"created {path}",
-                    "overwrite" => $"changed {path}",
-                    "delete" => $"deleted {path}",
-                    // These actions do not change a file in the scenarios.
-                    "keep" or "merge-lines" or "preserve" or "retain" => null,
-                    var action => throw new InvalidOperationException(
-                        $"No scenario expects the action '{action}'."
-                    ),
-                };
-            })
-            .OfType<string>();
-
-    private static async Task AssertPackVersionsAsync(string directory, JsonElement plan)
+    /// <summary>
+    /// Reads everything from the first error message on, without the line breaks that the console
+    /// adds to long messages. Text commands write errors to standard output.
+    /// </summary>
+    private static string ReadErrors(CliResult result)
     {
-        var installed = File.ReadAllText(Path.Combine(directory, "lunapack-lock.yml"))
-            .Split("\n- ")
-            .Skip(1)
-            .Select(entry => entry.Split('\n'))
-            .ToDictionary(
-                lines => FindValue(lines, "  id: "),
-                lines => FindValue(lines, "  version: "),
-                StringComparer.Ordinal
+        var output = $"{result.StandardOutput}\n{result.StandardError}";
+        var start = output.IndexOf("error: ", StringComparison.Ordinal);
+        return start < 0
+            ? string.Empty
+            : string.Join(
+                ' ',
+                output[start..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             );
-        foreach (var pack in plan.GetProperty("packs").EnumerateArray())
-        {
-            var id = pack.GetProperty("id").GetString() ?? string.Empty;
-            await Assert
-                .That(installed.GetValueOrDefault(id))
-                .IsEqualTo(pack.GetProperty("toVersion").GetString());
-        }
     }
-
-    private static string FindValue(string[] lines, string prefix) =>
-        lines
-            .First(line => line.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..]
-            .TrimEnd('\r');
 
     private static async Task AssertContainsNoSensitiveValueAsync(
         string output,

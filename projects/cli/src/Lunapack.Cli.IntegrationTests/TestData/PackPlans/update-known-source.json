@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "command": "update",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "external",
+        "previousId": null,
+        "change": "update",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.1.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [
+      {
+        "targetPath": "external.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "external",
+          "version": "1.0.0"
+        },
+        "action": "delete",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "moved.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "external",
+          "version": "1.1.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      }
+    ],
+    "sources": [
+      {
+        "name": "upstream",
+        "type": "git",
+        "change": "unchanged",
+        "packId": null,
+        "previousName": null,
+        "approvalRequired": false
+      }
+    ],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

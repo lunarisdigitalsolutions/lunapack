@@ -27,6 +27,12 @@ internal sealed class PackPlanScenario : IDisposable
     /// </summary>
     public string[] Consent { get; init; } = [];
 
+    /// <summary>
+    /// Gets the message with which the real command refuses to run, or null when it succeeds. The
+    /// text preview of a rejected plan has the same message.
+    /// </summary>
+    public string? RealError { get; init; }
+
     public bool RunsScripts => Consent.Contains("run", StringComparer.Ordinal);
 
     public static async Task<PackPlanScenario> CreateAsync(string name)
@@ -62,15 +68,34 @@ internal sealed class PackPlanScenario : IDisposable
         return result;
     }
 
-    private static PackPlanScenario Create(string name)
+    private static PackPlanScenario Create(string name) =>
+        name.StartsWith("install", StringComparison.Ordinal)
+            ? CreateInstall(name)
+            : CreateForInstalled(name);
+
+    private static PackPlanScenario CreateInstall(string name)
     {
         string[] installDemo = ["install", "demo", "--parameter", $"token={ParameterSentinel}"];
         return name switch
         {
-            "install-clean" or "install-unmanaged-target" or "install-policy-denied" => new()
+            "install-clean" => new() { Command = installDemo },
+            "install-unmanaged-target" => new()
             {
                 Command = installDemo,
+                RealError =
+                    "Target 'docs/guide.txt' already exists and is not managed by LunaPack.",
             },
+            "install-policy-denied" => new()
+            {
+                Command = installDemo,
+                RealError = "Project policy",
+            },
+            "install-state-too-large" => new()
+            {
+                Command = installDemo,
+                RealError = "lunapack-lock.yml serialized content exceeds its 190 byte limit",
+            },
+            "install-existing-targets" => new() { Command = ["install", "strategies"] },
             "install-remapped" => new()
             {
                 Command =
@@ -82,7 +107,12 @@ internal sealed class PackPlanScenario : IDisposable
                     "docs/legacy.txt=@ignore",
                 ],
             },
-            "install-parameter-missing" => new() { Command = ["install", "demo"] },
+            "install-parameter-missing" => new()
+            {
+                Command = ["install", "demo"],
+                RealError =
+                    "Cannot prompt for required parameter 'token' because the terminal is not interactive.",
+            },
             "install-hook-blocked" => new() { Command = ["install", "hooked"] },
             "install-hook-confirmation" => new()
             {
@@ -95,8 +125,18 @@ internal sealed class PackPlanScenario : IDisposable
                 Consent = ["--accept-sources"],
             },
             "install-hook-runtime-condition" => new() { Command = ["install", "conditional"] },
+            _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
+        };
+    }
+
+    private static PackPlanScenario CreateForInstalled(string name) =>
+        name switch
+        {
             "uninstall-source-unavailable" => new() { Command = ["uninstall", "hooked"] },
-            "update-source-not-approved" => new() { Command = ["update", "external"] },
+            "update-known-source" or "update-source-not-approved" => new()
+            {
+                Command = ["update", "external"],
+            },
             "update-no-changes" => new() { Command = ["update"] },
             "update-files" => new()
             {
@@ -112,10 +152,29 @@ internal sealed class PackPlanScenario : IDisposable
                 Command = ["uninstall", "hooked"],
                 Consent = ["--scripts", "run"],
             },
-            "uninstall-modified" or "uninstall-shared" => new() { Command = ["uninstall", "demo"] },
+            "update-strategies" => new() { Command = ["update", "strategies"] },
+            "update-renamed" => new()
+            {
+                Command = ["update", "hooked", "--parameter", $"token={ParameterSentinel}"],
+                Consent = ["--scripts", "skip"],
+            },
+            "update-source-switch" => new()
+            {
+                Command = ["update", "base@2.0.0"],
+                Consent = ["--accept-sources"],
+                RealError = "Source switch for pack 'base' was not confirmed.",
+            },
+            "uninstall-modified" => new()
+            {
+                Command = ["uninstall", "demo"],
+                RealError = "Managed target 'docs/guide.txt' has changed.",
+            },
+            "uninstall-shared" => new() { Command = ["uninstall", "demo"] },
+            "uninstall-strategies" => new() { Command = ["uninstall", "strategies"] },
+            "uninstall-kept-dependency" => new() { Command = ["uninstall", "base"] },
+            "uninstall-unused-source" => new() { Command = ["uninstall", "external"] },
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
         };
-    }
 
     private async Task PrepareAsync(string name)
     {
@@ -151,6 +210,40 @@ internal sealed class PackPlanScenario : IDisposable
             case "install-external-source":
                 await WriteExternalAsync();
                 break;
+            case "uninstall-unused-source" or "update-known-source":
+                await WriteExternalAsync();
+                await RunAsync(Workspace.Path, "install", "external", "--accept-sources");
+                if (name is "update-known-source")
+                {
+                    WriteExternalPack("1.1.0", "moved.txt");
+                }
+
+                return;
+            case "update-source-switch":
+                await RunAsync(Workspace.Path, "install", "base");
+                WriteProjectFile(
+                    "second/base/pack.yml",
+                    "id: base\nversion: 2.0.0\nlicense: MIT\nauthor: LunaPack Tests\nmanagedFiles:\n  - source: base.txt\n    target: base.txt\n"
+                );
+                WriteProjectFile("second/base/base.txt", "base 2.0.0");
+                await RunAsync(Workspace.Path, "sources", "add", "local", "second", "second");
+                return;
+            case "install-state-too-large":
+                await RunAsync(
+                    Workspace.Path,
+                    "config",
+                    "set",
+                    "resource-limits.lock-file-bytes",
+                    "190"
+                );
+                break;
+            case "install-existing-targets":
+                WriteStrategies("1.0.0");
+                WriteStrategyTargets();
+                break;
+            case "update-strategies" or "uninstall-strategies":
+                await PrepareStrategiesAsync(name);
+                return;
         }
 
         if (!name.StartsWith("install", StringComparison.Ordinal))
@@ -161,7 +254,7 @@ internal sealed class PackPlanScenario : IDisposable
 
     private async Task PrepareInstalledAsync(string name)
     {
-        if (name is "uninstall-shared")
+        if (name is "uninstall-shared" or "uninstall-kept-dependency")
         {
             await RunAsync(Workspace.Path, "install", "base");
         }
@@ -190,6 +283,10 @@ internal sealed class PackPlanScenario : IDisposable
                 WriteDemo("2.0.0", guide: "guide two", ["config", "guide", "legacy"]);
                 WriteProjectFile("docs/guide.txt", "edited by the user");
                 break;
+            case "update-renamed":
+                Directory.Delete(Path.Combine(Workspace.Path, "source", "hooked"), recursive: true);
+                WriteHooked("1.0.0", id: "renamed", redirects: "replaces:\n  - hooked\n");
+                break;
             case "uninstall-source-unavailable":
                 Directory.Delete(Path.Combine(Workspace.Path, "source", "hooked"), recursive: true);
                 break;
@@ -197,6 +294,56 @@ internal sealed class PackPlanScenario : IDisposable
                 WriteProjectFile("docs/guide.txt", "edited by the user");
                 break;
         }
+    }
+
+    private async Task PrepareStrategiesAsync(string name)
+    {
+        WriteStrategies("1.0.0");
+        await RunAsync(Workspace.Path, "install", "strategies");
+        if (name is "update-strategies")
+        {
+            WriteStrategies("2.0.0");
+            WriteStrategyTargets();
+            WriteProjectFile("backup.txt", "written by the user\n");
+            return;
+        }
+
+        File.Delete(Path.Combine(Workspace.Path, "backup.txt"));
+    }
+
+    /// <summary>
+    /// Writes a pack with one file for each strategy that treats an existing target differently.
+    /// </summary>
+    private void WriteStrategies(string version)
+    {
+        (string File, string Type, string Method, string Content)[] files =
+        [
+            ("backup.txt", "copy", "backup-and-overwrite", $"backup {version}\n"),
+            ("kept.txt", "copy", "skip-if-exists", $"kept {version}\n"),
+            ("notes.md", "merge", "section", $"<!-- start -->\nnotes {version}\n<!-- end -->\n"),
+            ("settings.json", "merge", "json", $"{{\"pack\": \"{version}\"}}\n"),
+        ];
+        WritePack(
+            "strategies",
+            version,
+            "managedFiles:\n"
+                + string.Concat(
+                    files.Select(file =>
+                        $"  - source: {file.File}\n    target: {file.File}\n    strategy:\n      type: {file.Type}\n      method: {file.Method}\n"
+                    )
+                )
+        );
+        foreach (var file in files)
+        {
+            WritePackFile("strategies", file.File, file.Content);
+        }
+    }
+
+    private void WriteStrategyTargets()
+    {
+        WriteProjectFile("kept.txt", "written by the user\n");
+        WriteProjectFile("notes.md", "# Written by the user\n");
+        WriteProjectFile("settings.json", "{\"user\": true}\n");
     }
 
     private void WriteBase(string version)
@@ -229,7 +376,7 @@ internal sealed class PackPlanScenario : IDisposable
         WritePackFile("demo", "ignore.txt", "bin/\nobj/\n");
     }
 
-    private void WriteHooked(string version)
+    private void WriteHooked(string version, string id = "hooked", string redirects = "")
     {
         var (shell, option) = OperatingSystem.IsWindows() ? ("cmd", "/c") : ("sh", "-c");
         string[] events =
@@ -247,12 +394,12 @@ internal sealed class PackPlanScenario : IDisposable
             )
         );
         WritePack(
-            "hooked",
+            id,
             version,
-            $"hooks:\n{hooks}managedFiles:\n  - source: hooked.txt\n    target: hooked.txt\n"
+            $"{redirects}hooks:\n{hooks}managedFiles:\n  - source: hooked.txt\n    target: hooked.txt\n"
         );
-        WritePackFile("hooked", "hooked.txt", $"hooked {version}\n");
-        WritePackFile("hooked", "next.md", $"# Next\n\n{ContentSentinel}\n");
+        WritePackFile(id, "hooked.txt", $"hooked {version}\n");
+        WritePackFile(id, "next.md", $"# Next\n\n{ContentSentinel}\n");
     }
 
     private async Task WriteExternalAsync()
@@ -275,12 +422,15 @@ internal sealed class PackPlanScenario : IDisposable
             "-m",
             "Initial content"
         );
+        WriteExternalPack("1.0.0", "external.txt");
+    }
+
+    private void WriteExternalPack(string version, string target) =>
         WritePack(
             "external",
-            "1.0.0",
-            $"sources:\n  upstream:\n    type: git\n    url: '{RepositoryPath}'\n    ref: refs/heads/main\nmanagedFiles:\n  - source: upstream\n    path: standards/external.txt\n    target: external.txt\n"
+            version,
+            $"sources:\n  upstream:\n    type: git\n    url: '{RepositoryPath}'\n    ref: refs/heads/main\nmanagedFiles:\n  - source: upstream\n    path: standards/external.txt\n    target: {target}\n"
         );
-    }
 
     private void WritePolicy() =>
         File.AppendAllText(

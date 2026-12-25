@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "command": "update",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "base",
+        "previousId": null,
+        "change": "update",
+        "fromVersion": "1.0.0",
+        "toVersion": "2.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [
+      {
+        "targetPath": ".gitignore",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "base",
+          "version": "1.0.0"
+        },
+        "action": "delete",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "base.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "base",
+          "version": "2.0.0"
+        },
+        "action": "overwrite",
+        "localModification": "none",
+        "backupPath": null
+      }
+    ],
+    "sources": [
+      {
+        "name": "second",
+        "type": "local",
+        "change": "switch",
+        "packId": "base",
+        "previousName": "local",
+        "approvalRequired": true
+      }
+    ],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [
+    {
+      "code": "plan.source.switch-confirmation-required",
+      "severity": "warning",
+      "subject": {
+        "kind": "source",
+        "id": "second",
+        "packId": "base"
+      },
+      "message": "The pack would switch to another source. The command asks for confirmation in a terminal and fails without one. No option confirms the switch.",
+      "disposition": "report-only"
+    }
+  ],
+  "summary": {
+    "totalFindings": 1,
+    "bySeverity": {
+      "info": 0,
+      "warning": 1,
+      "error": 0
+    }
+  }
+}
