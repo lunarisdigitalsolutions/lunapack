@@ -40,6 +40,9 @@ the contribution to work.
 | `Directory.Build.props`    | The pack that sets up the build         | Fragments in `eng/build/`, loaded by `Import`    |
 | `Directory.Packages.props` | The pack that sets up central packaging | Fragments in `eng/packages/`, loaded by `Import` |
 | Root task scripts          | `repository-tasks`                      | Fragments in `eng/tasks/<task>.d/`               |
+| `cspell.json`              | None needed                             | `merge:json`                                     |
+| `.remarkrc.json`           | None needed                             | `merge:json`                                     |
+| `index.md` below `docs/`   | None needed                             | `merge:section`                                  |
 
 Prefer `merge:section` over `merge:lines` for text files. Luna removes a marker
 section on uninstall, but it leaves merged lines and merged JSON values in the
@@ -87,6 +90,35 @@ Keep the markers unchanged in later versions. Changed markers give consumers a
 second section. In `.editorconfig`, each pack adds a section for its own file
 globs. Later sections win for the same glob, so a pack for one language depends
 on the general pack that it refines.
+
+### `index.md` below `docs/`: one section for each pack
+
+A folder of documentation has an `index.md` that lists its pages. A pack that
+adds pages to the folder adds a section with links to them, and does not copy
+the index. `docs-structure` adds the title and the purpose of each folder, and
+`docs-arc42` adds the list of its pages to `docs/architecture/index.md`:
+
+```yaml
+managedFiles:
+  - source: fragments/docs/architecture/index.md/docs-arc42.md
+    target: docs/architecture/index.md
+    strategy:
+      type: merge
+      method: section
+```
+
+Sections appear in the order in which the packs are installed. A pack whose
+section needs the title above it depends on `docs-structure`. Pages that people
+fill in, such as a glossary, are not shared: the pack that owns one copies it
+with `skip-if-exists`.
+
+### `cspell.json` and `.remarkrc.json`: lists that grow
+
+Both files use the JSON merge described below. A pack that installs text with
+special terms merges them into `words` in `cspell.json`, and a pack that adds
+generated files merges their paths into `ignorePaths`. Luna adds a value to a
+list only when the list does not have it yet. The project dictionary
+`cspell-dictionary.txt` belongs to the consumer, and no pack writes to it.
 
 ### `package.json`: JSON merge
 

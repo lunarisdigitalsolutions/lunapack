@@ -1,0 +1,4 @@
+{
+  "ignorePaths": ["legacy/**"],
+  "words": ["existingword"]
+}

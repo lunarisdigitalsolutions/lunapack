@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Four checks protect the maintained packs under `projects/packs`, in addition
+Five checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -125,10 +125,39 @@ packages come from `package.json` alone. It downloads them from the npm
 registry and takes about half a minute. It has its own file for that reason.
 Without `LUNA_CLI` it is skipped locally and fails in CI.
 
+## Documentation foundation test
+
+`scripts/packs/tests/foundation-documentation.test.mjs` installs
+`foundation-documentation` with the `core` tier into a new Git repository,
+runs `npm install`, and runs the root tasks:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/foundation-documentation.test.mjs
+```
+
+- `lint.ps1` must pass on the files that the packs installed. This keeps the
+  skeletons free of markdownlint findings, formatting differences, unknown
+  words, and broken links.
+- A misspelled word, a link to a missing file, a link to a missing heading,
+  and a markdownlint finding must each make `lint.ps1` fail.
+- `-Scope staged` must ignore a file that is not staged, for linting and for
+  formatting.
+- `format.ps1` must correct a file that `lint.ps1` reports.
+
+The test also installs the composite together with `foundation-repository`.
+One case installs the packages and runs `lint.ps1` and a commit. Two cases
+install and uninstall both composites, one for each order, without installing
+packages.
+
+The test needs the Luna CLI, PowerShell 7, Git, and the npm registry, and it
+takes about two minutes. Without `LUNA_CLI` or `pwsh` it is skipped locally
+and fails in CI.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all four checks. The
-catalog check is a separate job. The fixture tests, the task script tests, and
-the foundation commit test run in the `Validate packs` job, after pack
-validation. The fixture tests and the foundation commit test use the CLI built
-from the same commit.
+The `PR: Packs` and `Packs: Validate` workflows run all five checks. The
+catalog check is a separate job. The fixture tests, the task script tests, the
+foundation commit test, and the documentation foundation test run in the
+`Validate packs` job, after pack validation. The fixture tests and the two
+foundation tests use the CLI built from the same commit.
