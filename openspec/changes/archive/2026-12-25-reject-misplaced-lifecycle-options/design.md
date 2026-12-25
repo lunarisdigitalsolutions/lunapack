@@ -32,17 +32,22 @@ Pack manifests and link definitions already require pack-ID syntax, and versions
 are compared as NuGet versions. A reference outside this syntax can never
 succeed, so rejecting it early removes no working command.
 
-### Reject only declared options as values
+### Reject values that start with a dash where none is valid
 
-A destination may start with `-`, so other values of that form stay valid. A
-directory with the exact name of an option is still reachable as `./--dry-run`.
+Parameter names, variable names, and script modes never start with a dash. A
+directory can, but a mistyped option is far more likely, and the directory is
+still reachable as `./--dry-run`. A remapping source may be a path that starts
+with a dash, so remapping options reject only options of the command.
 
 ### Check links in the handler
 
 Whether a reference names a link depends on project configuration, so the handler
 checks pack-only options for all references before it processes the first one.
+Links ignore other pack input. Rules about combining or resolving that input
+apply only when a pack is requested, so link commands that worked before still
+work.
 
 ## Risks / Trade-offs
 
-- **A value equal to an option name was accepted before:** It is listed in the
-  changelog together with the `./` form.
+- **A destination that starts with a dash was accepted before:** It is listed in
+  the changelog together with the `./` form.

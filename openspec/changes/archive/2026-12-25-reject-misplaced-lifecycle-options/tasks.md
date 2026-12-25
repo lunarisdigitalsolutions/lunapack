@@ -7,12 +7,16 @@
       test that inspects the complete command tree.
 - [x] 1.2 Check every pack reference before processing the first one; verify valid
       and invalid forms with unit tests.
+- [x] 1.3 Reject destinations, parameters, skipped variables, and script modes
+      that start with a dash; verify the message and the `./` form.
 
 ## 2. Links
 
-- [x] 2.1 Reject pack-only options and invalid pack input for links before any
+- [x] 2.1 Reject pack-only options and malformed pack input for links before any
       reference is processed; verify with process tests that the workspace and the
       user profile stay byte-identical.
+- [x] 2.2 Ignore well-formed pack input for links; verify link installs and
+      updates with option combinations that packs reject.
 
 ## 3. Documentation and validation
 

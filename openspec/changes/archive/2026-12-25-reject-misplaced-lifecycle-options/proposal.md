@@ -13,10 +13,14 @@ then failed, `luna install <link> -D` installed the link, and
 
 - Reject unknown options of `install`, `update`, and `uninstall` before any
   reference is processed.
-- Reject an option of the command in place of a missing option value.
+- Reject an option of the command in place of a missing option value, and any
+  destination, parameter, skipped variable, or script mode that starts with a
+  dash.
 - Check the syntax of every reference before the first one is processed.
 - Reject `--dry-run` for installs that name a link, and check pack-only options
   for all references first.
+- Reject malformed parameter and variable input for links, and keep ignoring
+  well-formed pack input for them.
 - Limit the specified `--dry-run` support to commands that name no link. This
   corrects one phrase of "Preview and confirm package changes" directly in the
   `local-pack-lifecycle` specification. A delta would have to repeat the complete
@@ -32,8 +36,8 @@ None.
 
 - `local-pack-lifecycle`: validate the command line before processing
   references, and limit dry runs to packs.
-- `luna-links`: reject a dry run for link installs and check pack-only options
-  before any reference is processed.
+- `luna-links`: reject a dry run for link installs, check pack-only options
+  before any reference is processed, and ignore well-formed pack input.
 
 ## Impact
 
