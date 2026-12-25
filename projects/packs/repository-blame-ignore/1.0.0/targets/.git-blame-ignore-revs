@@ -1,0 +1,17 @@
+# Commits that "git blame" skips.
+#
+# List commits here that change many lines without changing behavior, such as
+# a commit that only reformats files. Use the full 40-character commit hash,
+# one per line, with a comment line above it that says what the commit did.
+#
+# Add a commit only after it is merged, so that its hash no longer changes. A
+# squash merge or a rebase gives the commit a new hash.
+#
+# Each clone enables the file once:
+#
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# Example:
+#
+#   # Format all files with the new formatter settings
+#   0123456789abcdef0123456789abcdef01234567

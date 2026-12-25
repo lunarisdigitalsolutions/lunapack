@@ -1,0 +1,17 @@
+id: repository-gitattributes
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Normalize line endings and mark binary and generated files in a marked .gitattributes section.
+tags: [git, line-endings, gitattributes]
+managedFiles:
+  # The folder has no leading dot: Git hosts reject a directory named .gitattributes.
+  - source: fragments/gitattributes/repository-gitattributes.gitattributes
+    target: .gitattributes
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
