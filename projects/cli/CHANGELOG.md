@@ -32,6 +32,11 @@ Update this section before creating a release tag.
 - `luna outdated` no longer asks for approval of a new external source and no
   longer fails without an interactive terminal. It lists the pack with the reason
   `external source approval required` and does not fetch the source content.
+- These confirmations now default to no, so pressing Enter declines them: adding
+  external sources (as already documented), granting script trust or resetting a
+  script denial with `luna trust`, and switching a pack to another source in
+  `luna update`. Before, pressing Enter accepted them. Press `y` to accept. The
+  confirmation of each update in `luna update --prompt` still defaults to yes.
 
 ### Fixed
 

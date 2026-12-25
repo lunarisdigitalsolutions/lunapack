@@ -355,6 +355,7 @@ public sealed class ExternalPackLifecycleTests
     [Arguments(ConsoleKey.Y, "update example", 0)]
     [Arguments(ConsoleKey.Y, "update", 0)]
     [Arguments(ConsoleKey.Y, "update --prompt", 0)]
+    [Arguments(ConsoleKey.Enter, "update example", 1)]
     [Arguments(ConsoleKey.N, "update example", 1)]
     [Arguments(ConsoleKey.N, "update", 1)]
     [Arguments(ConsoleKey.N, "update --prompt", 1)]

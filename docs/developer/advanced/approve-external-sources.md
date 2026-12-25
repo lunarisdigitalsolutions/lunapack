@@ -22,7 +22,8 @@ does not authorize scripts.
 ## Choose an approval path
 
 Interactive installs and updates ask once for all conflict-free missing sources.
-You can accept or decline the complete proposal.
+You can accept or decline the complete proposal. The prompt defaults to no:
+pressing Enter declines it.
 
 Luna groups requirements by normalized source fingerprint: repository URL,
 canonical ref, and optional base path. Different pack aliases with the same

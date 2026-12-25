@@ -12,6 +12,10 @@ internal sealed class ConsoleTrustConfirmer(CliConsole console) : ITrustConfirme
             return false;
         }
 
-        return console.ConfirmWithDetails("Grant this lifecycle script trust?", [warning]);
+        return console.ConfirmWithDetails(
+            "Grant this lifecycle script trust?",
+            [warning],
+            defaultValue: false
+        );
     }
 }
