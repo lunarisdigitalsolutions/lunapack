@@ -608,8 +608,10 @@ the configured allow-list and run with a per-hook timeout. Use
 without changing script consent behavior. Uninstall also accepts repeatable
 `--parameter` (`-p`), `--no-variables` (`-nv`), and repeatable
 `--skip-variable` (`-sv`) inputs.
-`--dry-run` and `--remove-modified` apply only to packs. `uninstall` has no
-`--dry-run` option.
+`uninstall` accepts `--dry-run` (`-D`). The preview lists the packs that would be
+removed, what happens to each of their managed files, and how uninstall hooks are
+handled. When it names several packs, each one is planned against the current
+state. `--dry-run` and `--remove-modified` apply only to packs.
 
 `install`, `update`, and `uninstall` check the command line before they process
 the first reference. They exit with code `1` and change nothing when:
@@ -627,7 +629,8 @@ the first reference. They exit with code `1` and change nothing when:
 - the command names a reference, and a `--parameter` value is not
   `<name>=<value>` or a `--skip-variable` value is not a variable name;
 - a reference names a configured link that cannot use a supplied option:
-  `--dry-run` for `install`, `--dry-run` or `--remove-modified` for `update`.
+  `--dry-run` for `install` and `uninstall`, `--dry-run` or `--remove-modified`
+  for `update`.
 
 The part of a `--parameter` value after `=` may start with a dash, as in
 `--parameter level=-1`. The source of a remapping may start with a dash too, so

@@ -3,6 +3,7 @@ using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Trust;
 using Spectre.Console;
@@ -78,6 +79,62 @@ internal static class PackDryRunFormatter
             );
         }
         return lines;
+    }
+
+    public static IReadOnlyList<string> FormatUninstall(PackUninstallPlan plan)
+    {
+        var lines = new List<string>(plan.RemovedPacks.Count + plan.Files.Count + 1)
+        {
+            "[bold]Uninstall plan[/]",
+        };
+        lines.AddRange(
+            plan.RemovedPacks.Select(pack => FormatRemovedPack(pack, plan.RequestedRoot.Id))
+        );
+        AddSection(lines, "Renamed packs", FormatRenames(plan.NextState.Renames));
+        AddSection(
+            lines,
+            "External sources",
+            plan.UnusedExternalSources.Select(sourceName =>
+                $"[grey]=[/] Unused  {Markup.Escape(sourceName)} [grey](stays configured)[/]"
+            )
+        );
+        AddSection(lines, "File changes", plan.Files.Select(FormatRemoval));
+        AddSection(
+            lines,
+            "Lifecycle",
+            plan.AreHooksUnavailable
+                ? ["[yellow]![/] Uninstall hooks are unavailable and would not run"]
+                : FormatLifecycle(plan.Lifecycle)
+        );
+        return lines;
+    }
+
+    private static string FormatRemovedPack(ProjectLockFile.ResolvedPack pack, string rootId)
+    {
+        var isDependency = !string.Equals(pack.Id, rootId, StringComparison.Ordinal);
+        return $"[red]-[/] Remove  [bold]{Markup.Escape(pack.Id)}@{Markup.Escape(pack.Version)}[/]{(isDependency ? " [grey](no longer required)[/]" : string.Empty)}";
+    }
+
+    private static string FormatRemoval(PlannedManagedFileRemoval file)
+    {
+        var target = Markup.Escape(file.ManagedFile.TargetPath);
+        return file.Action switch
+        {
+            ManagedFileRemovalAction.Delete => $"[red]-[/] Delete  {target}",
+            ManagedFileRemovalAction.RemoveSection =>
+                $"[yellow]~[/] Remove  {target} [grey](section)[/]",
+            ManagedFileRemovalAction.Retain when file.IsShared =>
+                $"[grey]=[/] Keep    {target} [grey](used by another pack)[/]",
+            ManagedFileRemovalAction.Retain =>
+                $"[grey]=[/] Keep    {target} [grey](merged content stays)[/]",
+            ManagedFileRemovalAction.Forget =>
+                $"[grey]=[/] Forget  {target} [grey](already missing)[/]",
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(file),
+                file.Action,
+                "Unsupported planned managed file removal."
+            ),
+        };
     }
 
     private static IEnumerable<string> FormatRenames(IReadOnlyList<PackRename> renames) =>

@@ -31,10 +31,7 @@ public sealed class UnknownOptionProcessTests
     }
 
     [Test]
-    [Arguments("uninstall first --dry-run", "--dry-run")]
-    [Arguments("uninstall first -D", "-D")]
-    [Arguments("uninstall raw-link -D", "-D")]
-    [Arguments("uninstall raw-link --dry-run", "--dry-run")]
+    [Arguments("uninstall first --dryrun", "--dryrun")]
     [Arguments("uninstall first --bogus", "--bogus")]
     [Arguments("uninstall --bogus first second", "--bogus")]
     [Arguments("uninstall first --bogus second", "--bogus")]
@@ -88,6 +85,8 @@ public sealed class UnknownOptionProcessTests
     [Arguments("update first second -sv --dry-run", "--skip-variable", "--dry-run")]
     [Arguments("uninstall raw-link -sv --no-variables", "--skip-variable", "--no-variables")]
     [Arguments("uninstall raw-link -p -nv", "--parameter", "-nv")]
+    [Arguments("uninstall raw-link -sv --dry-run", "--skip-variable", "--dry-run")]
+    [Arguments("uninstall first -p -D", "--parameter", "-D")]
     [Arguments("uninstall first -sv --workspace", "--skip-variable", "--workspace")]
     [Arguments("uninstall first -p --help", "--parameter", "--help")]
     public async Task InstalledRoots_WhenOptionValueIsAnOption_ChangesNothing(
@@ -233,15 +232,16 @@ public sealed class UnknownOptionProcessTests
         "update -sv --bogus",
         "Option '--skip-variable' requires a value, but found '--bogus'."
     )]
-    [Arguments(
-        "uninstall raw-link -sv --dry-run",
-        "Option '--skip-variable' requires a value, but found '--dry-run'."
-    )]
     [Arguments("update raw-link --dry-run", "--dry-run is not available for named link updates.")]
     [Arguments("update first raw-link -D", "--dry-run is not available for named link updates.")]
     [Arguments(
         "update first raw-link --remove-modified",
         "--remove-modified is not available for named link updates."
+    )]
+    [Arguments("uninstall raw-link -D", "--dry-run is not available for named link uninstalls.")]
+    [Arguments(
+        "uninstall first raw-link --dry-run",
+        "--dry-run is not available for named link uninstalls."
     )]
     public async Task InstalledRoots_WhenOptionCannotBeUsed_ChangesNothing(
         string command,
@@ -366,6 +366,24 @@ public sealed class UnknownOptionProcessTests
 
         await Assert.That(update.StandardOutput).Contains("Update plan").And.Contains("2.0.0");
         await Assert.That(ReadProject(workspace.Path)).IsEqualTo(beforeUpdate);
+    }
+
+    [Test]
+    [Arguments("uninstall first -D")]
+    [Arguments("uninstall --dry-run first second")]
+    public async Task Uninstall_WhenPackIsPreviewed_ShowsPlanWithoutProjectChanges(string command)
+    {
+        using var workspace = await CreateInstalledWorkspaceAsync();
+        var before = ReadProject(workspace.Path);
+
+        var preview = await RunAsync(workspace.Path, command);
+
+        await Assert
+            .That(preview.StandardOutput)
+            .Contains("Uninstall plan")
+            .And.Contains("first@1.0.0")
+            .And.Contains("Delete  first.txt");
+        await Assert.That(ReadProject(workspace.Path)).IsEqualTo(before);
     }
 
     private static async Task AssertRejectedWithoutChangesAsync(

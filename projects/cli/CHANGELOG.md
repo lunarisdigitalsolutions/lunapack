@@ -17,6 +17,11 @@ Update this section before creating a release tag.
   this combination always failed with exit code `1` and `result: null`. Strict
   text output and `luna audit --format json` do not change.
 
+- `luna uninstall --dry-run` (`-D`) now shows which packs and files an uninstall
+  would remove, which files stay, and how uninstall hooks are handled. It changes
+  no project files or state and runs no hook. It fails for a link, and in the same
+  cases as the uninstall, for example when a file to delete was modified.
+
 ### Fixed
 
 - `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
@@ -34,7 +39,7 @@ Update this section before creating a release tag.
   warns "Unable to verify that ... existed" instead.
 - `luna install`, `luna update`, and `luna uninstall` now reject an unknown option
   before they change anything, with exit code `1` and "Unrecognized command or
-  argument '--dry-run'". Before, they read it as a pack ID and failed only after
+  argument '--dryrun'". Before, they read it as a pack ID and failed only after
   they had processed the packs and links before it. For example,
   `luna uninstall <pack> --dry-run` removed the pack. `luna trust pack` and
   `luna trust revoke pack` now reject unknown options too.

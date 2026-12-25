@@ -2,11 +2,11 @@
 
 ## 1. Decision
 
-- [ ] 1.1 Add ADR-0126 and update the ADR index; verify Markdown lint passes.
+- [x] 1.1 Add ADR-0126 and update the ADR index; verify Markdown lint passes.
 
 ## 2. Uninstall preview
 
-- [ ] 2.1 Extract the removal plan from the uninstall path and add
+- [x] 2.1 Extract the removal plan from the uninstall path and add
       `luna uninstall --dry-run`; verify that existing uninstall tests pass
       unchanged, that a preview runs no hook and changes no file, and that a link
       is rejected.

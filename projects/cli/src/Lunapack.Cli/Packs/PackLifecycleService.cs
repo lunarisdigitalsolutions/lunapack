@@ -88,6 +88,8 @@ internal sealed class PackLifecycleService(
                 : new DenyExternalSourceIdentifierPrompter()
         );
 
+    private readonly PackUninstallPlanner _uninstallPlanner = new(fileSystem);
+
     private readonly PackRenameMigrator _renameMigrator = new(graphResolver.PackCatalog, console);
 
     private async Task<ManifestOperationResult<ProjectState>> LoadMigratedStateAsync(
@@ -245,9 +247,12 @@ internal sealed class PackLifecycleService(
 
             var lifecycle = await CreateDryRunLifecyclePlanAsync(
                 projectDirectory,
-                preparedInstallation.State,
                 preparedInstallation.Configuration,
-                preparedInstallation.Graph,
+                preparedInstallation.State.Renames,
+                PackLifecyclePlanner.Plan(
+                    preparedInstallation.Graph,
+                    preparedInstallation.State.LockFile
+                ),
                 preparedInstallation.Parameters,
                 installationRequest.ScriptMode,
                 installationRequest.SkipInstructions
@@ -1128,9 +1133,9 @@ internal sealed class PackLifecycleService(
 
             var lifecycle = await CreateDryRunLifecyclePlanAsync(
                 projectDirectory,
-                preparedUpdate.State,
                 preparedUpdate.Configuration,
-                preparedUpdate.Graph,
+                preparedUpdate.State.Renames,
+                PackLifecyclePlanner.Plan(preparedUpdate.Graph, preparedUpdate.State.LockFile),
                 preparedUpdate.Parameters,
                 updateRequest.ScriptMode,
                 updateRequest.SkipInstructions
@@ -1884,12 +1889,147 @@ internal sealed class PackLifecycleService(
         CancellationToken cancellationToken = default
     )
     {
-        var packReference = hookRequest.PackReference;
-        _console.Info($"Uninstalling pack '{packReference.Id}'.");
+        _console.Info($"Uninstalling pack '{hookRequest.PackReference.Id}'.");
+        var preparation = await PrepareUninstallAsync(
+            projectDirectory,
+            hookRequest,
+            isPreview: false
+        );
+        if (preparation.Value is not { } prepared)
+        {
+            return _console.Fail(preparation.Error);
+        }
+
+        await using var materialization = prepared.Materialization;
+        AuthorizedLifecycleHooks? authorizedHooks = null;
+        if (prepared.Hooks is { } hookPlan)
+        {
+            var hooks = await AuthorizeLifecyclePlanAsync(
+                projectDirectory,
+                prepared.State.Configuration,
+                prepared.State.Renames,
+                hookPlan.Lifecycle,
+                hookPlan.Parameters,
+                hookRequest.ScriptMode,
+                hookRequest.SkipInstructions
+            );
+            if (hooks.Value is null)
+            {
+                return _console.Fail(hooks.Error);
+            }
+
+            authorizedHooks = hooks.Value;
+        }
+
+        var exitCode = await DeleteAndSaveAsync(
+            prepared.State,
+            prepared.Plan.NextState,
+            [.. prepared.Plan.Files.Where(file => file.Kind is not null)],
+            projectDirectory,
+            authorizedHooks,
+            onManagedFileChangesApplied,
+            cancellationToken
+        );
+        if (exitCode == 0)
+        {
+            await CarryRenamedTrustAsync(projectDirectory, prepared.State.Renames);
+            foreach (var sourceName in prepared.Plan.UnusedExternalSources)
+            {
+                _console.Info(
+                    $"External source '{sourceName}' has no remaining consumers. Remove it with 'luna sources rm {sourceName}'."
+                );
+            }
+        }
+
+        return exitCode;
+    }
+
+    public async Task<ManifestOperationResult<PackUninstallPlan>> DryRunUninstallAsync(
+        string projectDirectory,
+        PackInstallationRequest hookRequest
+    )
+    {
+        var preparation = await PrepareUninstallAsync(
+            projectDirectory,
+            hookRequest,
+            isPreview: true
+        );
+        if (preparation.Value is not { } prepared)
+        {
+            return ManifestOperationResult<PackUninstallPlan>.Failure(
+                preparation.Error ?? "Unable to plan pack removal."
+            );
+        }
+
+        await using var materialization = prepared.Materialization;
+        if (FindUnsafeRemovalPath(projectDirectory, prepared.Plan) is { } unsafePathError)
+        {
+            return ManifestOperationResult<PackUninstallPlan>.Failure(unsafePathError);
+        }
+
+        if (prepared.Hooks is not { } hookPlan)
+        {
+            return ManifestOperationResult<PackUninstallPlan>.Success(prepared.Plan);
+        }
+
+        var lifecycle = await CreateDryRunLifecyclePlanAsync(
+            projectDirectory,
+            prepared.State.Configuration,
+            prepared.State.Renames,
+            hookPlan.Lifecycle,
+            hookPlan.Parameters,
+            hookRequest.ScriptMode,
+            hookRequest.SkipInstructions
+        );
+        return lifecycle.Value is { } dryRunLifecycle
+            ? ManifestOperationResult<PackUninstallPlan>.Success(
+                prepared.Plan with
+                {
+                    Lifecycle = dryRunLifecycle,
+                }
+            )
+            : ManifestOperationResult<PackUninstallPlan>.Failure(
+                lifecycle.Error ?? "Unable to plan lifecycle hooks."
+            );
+    }
+
+    /// <summary>
+    /// Repeats the path check that the removal makes for each file, so that a preview does not
+    /// promise a removal that the command refuses.
+    /// </summary>
+    private string? FindUnsafeRemovalPath(string projectDirectory, PackUninstallPlan plan)
+    {
+        try
+        {
+            foreach (var file in plan.Files.Where(file => file.Kind is not null))
+            {
+                ProjectMutationPathSecurity.EnsureNoAliases(
+                    fileSystem,
+                    projectDirectory,
+                    fileSystem.Path.GetFullPath(file.ManagedFile.TargetPath, projectDirectory)
+                );
+            }
+
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"Unable to uninstall pack: {exception.Message}";
+        }
+    }
+
+    private async Task<ManifestOperationResult<PreparedPackUninstall>> PrepareUninstallAsync(
+        string projectDirectory,
+        PackInstallationRequest hookRequest,
+        bool isPreview
+    )
+    {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
         if (loadedState.Value is not { } state)
         {
-            return _console.Fail(loadedState.Error ?? "Unable to load project state.");
+            return ManifestOperationResult<PreparedPackUninstall>.Failure(
+                loadedState.Error ?? "Unable to load project state."
+            );
         }
 
         // Uninstalling must stay possible when a rename cannot be applied.
@@ -1903,252 +2043,121 @@ internal sealed class PackLifecycleService(
         if (migration.Value is { } migratedState)
         {
             state = migratedState;
-            WriteRenames(state.Renames);
+            if (!isPreview)
+            {
+                WriteRenames(state.Renames);
+            }
         }
         else
         {
             _console.Warning(migration.Error ?? "Unable to apply pack renames.");
         }
 
-        packReference = PackRenameMigrator.Translate(packReference, state.Renames);
-        hookRequest = hookRequest with { PackReference = packReference };
+        var packReference = PackRenameMigrator.Translate(hookRequest.PackReference, state.Renames);
         var policy = EnforceProjectPolicy(state.Configuration, hookRequest.ScriptMode);
         if (!policy.IsSuccess)
         {
-            return _console.Fail(policy.Error);
+            return ManifestOperationResult<PreparedPackUninstall>.Failure(
+                policy.Error ?? "Project policy blocked the uninstall."
+            );
         }
 
         var rootRequest = ValidateUninstallRequest(state, packReference);
         if (rootRequest.Value is not { } requestedRoot)
         {
-            return _console.Fail(rootRequest.Error);
+            return ManifestOperationResult<PreparedPackUninstall>.Failure(
+                rootRequest.Error ?? $"Pack '{packReference.Id}' is not installed."
+            );
         }
 
-        var preparation = PrepareUninstall(state, requestedRoot, projectDirectory);
-        if (preparation.Value is not { } prepared)
-        {
-            return _console.Fail(preparation.Error);
-        }
-
-        var exitCode = await ExecutePreparedUninstallAsync(
+        var planning = _uninstallPlanner.Plan(
             projectDirectory,
             state,
-            hookRequest,
-            prepared,
-            onManagedFileChangesApplied,
-            cancellationToken
+            requestedRoot,
+            inspectRetainedFiles: isPreview
         );
-        if (exitCode == 0)
-        {
-            await CarryRenamedTrustAsync(projectDirectory, state.Renames);
-            var unusedSourceNames = GetUnusedExternalSources(
-                state.Configuration,
-                prepared.RemovedPacks,
-                prepared.NextState.LockFile
-            );
-            foreach (var sourceName in unusedSourceNames)
-            {
-                _console.Info(
-                    $"External source '{sourceName}' has no remaining consumers. Remove it with 'luna sources rm {sourceName}'."
-                );
-            }
-        }
-
-        return exitCode;
-    }
-
-    private ManifestOperationResult<PreparedUninstall> PrepareUninstall(
-        ProjectState state,
-        ProjectConfiguration.RequestedPack requestedRoot,
-        string projectDirectory
-    )
-    {
-        var nextConfiguration = state.Configuration with
-        {
-            Packs =
-            [
-                .. state.Configuration.Packs.Where(pack =>
-                    !string.Equals(pack.Id, requestedRoot.Id, StringComparison.Ordinal)
-                ),
-            ],
-        };
-        var nextLockFile = CreateRemainingLockFile(nextConfiguration.Packs, state.LockFile);
-        if (nextLockFile.Value is not { } lockFile)
-        {
-            return ManifestOperationResult<PreparedUninstall>.Failure(
-                nextLockFile.Error ?? "Unable to create the remaining lock state."
-            );
-        }
-
-        var removedPacks = GetRemovedPacks(state.LockFile, lockFile);
-        var managedFilesToRemove = GetManagedFilesToRemove(removedPacks, lockFile);
-        var changedFile = managedFilesToRemove.FirstOrDefault(managedFile =>
-            ManagedTargetExists(managedFile.ManagedFile, projectDirectory)
-            && !ManagedTargetIsUnchanged(managedFile.ManagedFile, projectDirectory)
-        );
-        if (changedFile is not null)
-        {
-            return ManifestOperationResult<PreparedUninstall>.Failure(
-                $"Managed target '{changedFile.ManagedFile.TargetPath}' has changed."
-            );
-        }
-
-        return ManifestOperationResult<PreparedUninstall>.Success(
-            new PreparedUninstall(
-                requestedRoot,
-                state with
+        return planning.Value is { } plan
+            ? await PrepareUninstallHooksAsync(
+                projectDirectory,
+                state,
+                hookRequest with
                 {
-                    Configuration = nextConfiguration,
-                    LockFile = lockFile,
+                    PackReference = packReference,
                 },
-                removedPacks,
-                managedFilesToRemove
+                plan
             )
-        );
+            : ManifestOperationResult<PreparedPackUninstall>.Failure(
+                planning.Error ?? "Unable to plan pack removal."
+            );
     }
 
-    private static IReadOnlyList<string> GetUnusedExternalSources(
-        ProjectConfiguration configuration,
-        IReadOnlyList<ProjectLockFile.ResolvedPack> removedPacks,
-        ProjectLockFile remainingLockFile
-    )
-    {
-        var remainingConsumers = remainingLockFile
-            .Packs.Select(pack => pack.SourceName)
-            .Concat(
-                remainingLockFile.Packs.SelectMany(pack =>
-                    pack.ExternalSources.Values.Select(source => source.SourceName)
-                )
-            )
-            .ToHashSet(StringComparer.Ordinal);
-        var configuredGitSources = configuration
-            .Sources.OfType<ProjectConfiguration.GitSource>()
-            .Select(source => source.Name)
-            .ToHashSet(StringComparer.Ordinal);
-        return
-        [
-            .. removedPacks
-                .SelectMany(pack => pack.ExternalSources.Values)
-                .Select(source => source.SourceName)
-                .Where(configuredGitSources.Contains)
-                .Where(sourceName => !remainingConsumers.Contains(sourceName))
-                .Distinct(StringComparer.Ordinal)
-                .OrderBy(sourceName => sourceName, StringComparer.Ordinal),
-        ];
-    }
-
-    private async Task<int> ExecutePreparedUninstallAsync(
+    private async Task<ManifestOperationResult<PreparedPackUninstall>> PrepareUninstallHooksAsync(
         string projectDirectory,
         ProjectState state,
         PackInstallationRequest hookRequest,
-        PreparedUninstall prepared,
-        Action<TimeSpan>? onManagedFileChangesApplied,
-        CancellationToken cancellationToken
+        PackUninstallPlan plan
     )
     {
         var materialization = await TryMaterializeUninstallGraphAsync(
             projectDirectory,
             state,
-            prepared.RequestedRoot
+            plan.RequestedRoot
         );
         if (!materialization.IsSuccess)
         {
-            return _console.Fail(materialization.Error);
+            return ManifestOperationResult<PreparedPackUninstall>.Failure(
+                materialization.Error ?? "Unable to securely materialize uninstall hooks."
+            );
         }
 
         if (materialization.Value is not { } snapshot)
         {
-            return await DeleteAndSaveAsync(
-                state,
-                prepared.NextState,
-                prepared.ManagedFilesToRemove,
-                projectDirectory,
-                null,
-                onManagedFileChangesApplied,
-                cancellationToken
+            return ManifestOperationResult<PreparedPackUninstall>.Success(
+                new PreparedPackUninstall(
+                    state,
+                    plan with
+                    {
+                        AreHooksUnavailable = true,
+                    },
+                    null,
+                    null
+                )
             );
         }
 
-        await using (snapshot)
-        {
-            return await ExecuteMaterializedUninstallAsync(
-                projectDirectory,
-                state,
-                hookRequest,
-                prepared,
-                snapshot,
-                onManagedFileChangesApplied,
-                cancellationToken
-            );
-        }
-    }
-
-    private async Task<int> ExecuteMaterializedUninstallAsync(
-        string projectDirectory,
-        ProjectState state,
-        PackInstallationRequest hookRequest,
-        PreparedUninstall prepared,
-        GitPackMaterialization materialization,
-        Action<TimeSpan>? onManagedFileChangesApplied,
-        CancellationToken cancellationToken
-    )
-    {
-        var removedPackIds = prepared
-            .RemovedPacks.Select(pack => pack.Id)
-            .ToHashSet(StringComparer.Ordinal);
         var lifecyclePlan = PackLifecyclePlanner.PlanRemoval(
-            materialization.Graph,
+            snapshot.Graph,
             state.LockFile,
-            removedPackIds
+            plan.RemovedPacks.Select(pack => pack.Id).ToHashSet(StringComparer.Ordinal)
         );
         if (!HasUninstallHooks(lifecyclePlan))
         {
-            return await DeleteAndSaveAsync(
-                state,
-                prepared.NextState,
-                prepared.ManagedFilesToRemove,
-                projectDirectory,
-                null,
-                onManagedFileChangesApplied,
-                cancellationToken
+            return ManifestOperationResult<PreparedPackUninstall>.Success(
+                new PreparedPackUninstall(state, plan, null, snapshot)
             );
         }
 
         var parameters = ResolveUninstallHookParameters(
-            materialization.Graph,
+            snapshot.Graph,
             state.Configuration,
             hookRequest,
             lifecyclePlan
         );
         if (parameters.Value is not { } resolvedParameters)
         {
-            return _console.Fail(
+            await snapshot.DisposeAsync();
+            return ManifestOperationResult<PreparedPackUninstall>.Failure(
                 parameters.Error ?? "Unable to resolve uninstall hook parameters."
             );
         }
 
-        var hooks = await AuthorizeLifecyclePlanAsync(
-            projectDirectory,
-            state.Configuration,
-            state.Renames,
-            lifecyclePlan,
-            resolvedParameters,
-            hookRequest.ScriptMode,
-            hookRequest.SkipInstructions
-        );
-        if (hooks.Value is not { } authorizedHooks)
-        {
-            return _console.Fail(hooks.Error);
-        }
-
-        return await DeleteAndSaveAsync(
-            state,
-            prepared.NextState,
-            prepared.ManagedFilesToRemove,
-            projectDirectory,
-            authorizedHooks,
-            onManagedFileChangesApplied,
-            cancellationToken
+        return ManifestOperationResult<PreparedPackUninstall>.Success(
+            new PreparedPackUninstall(
+                state,
+                plan,
+                new PreparedPackUninstall.HookPlan(lifecyclePlan, resolvedParameters),
+                snapshot
+            )
         );
     }
 
@@ -2723,15 +2732,14 @@ internal sealed class PackLifecycleService(
 
     private async Task<ManifestOperationResult<LifecycleDryRunPlan>> CreateDryRunLifecyclePlanAsync(
         string projectDirectory,
-        ProjectState state,
         ProjectConfiguration configuration,
-        ResolvedPackGraph graph,
+        IReadOnlyList<PackRename> renames,
+        PackLifecyclePlan lifecyclePlan,
         ResolvedPackParameters parameters,
         ScriptExecutionMode scriptMode,
         bool skipInstructions
     )
     {
-        var lifecyclePlan = PackLifecyclePlanner.Plan(graph, state.LockFile);
         var preHooks = _hookPlanner.PlanPreMutation(lifecyclePlan, parameters, skipInstructions);
         var postHooks = _hookPlanner.PlanPostMutation(lifecyclePlan, parameters, skipInstructions);
         if (
@@ -2756,7 +2764,7 @@ internal sealed class PackLifecycleService(
             var policy = await _hookAuthorizer.EvaluateScriptPolicyAsync(
                 projectDirectory,
                 configuration,
-                state.Renames
+                renames
             );
             if (policy.Value is not { } evaluation)
             {
@@ -3092,7 +3100,7 @@ internal sealed class PackLifecycleService(
     private async Task<int> DeleteAndSaveAsync(
         ProjectState previousState,
         ProjectState nextState,
-        IReadOnlyList<ManagedFileRemoval> managedFilesToRemove,
+        IReadOnlyList<PlannedManagedFileRemoval> managedFilesToRemove,
         string projectDirectory,
         AuthorizedLifecycleHooks? authorizedHooks,
         Action<TimeSpan>? onManagedFileChangesApplied,
@@ -3148,7 +3156,7 @@ internal sealed class PackLifecycleService(
     private async Task<int> ExecuteUninstallTransactionAsync(
         string projectDirectory,
         ProjectState nextState,
-        IReadOnlyList<ManagedFileRemoval> managedFilesToRemove,
+        IReadOnlyList<PlannedManagedFileRemoval> managedFilesToRemove,
         AuthorizedLifecycleHooks? authorizedHooks,
         ICollection<ManagedFileSnapshot> snapshots,
         UninstallTransactionState transaction,
@@ -3206,7 +3214,7 @@ internal sealed class PackLifecycleService(
     }
 
     private ManifestOperationResult<bool> ApplyRemovals(
-        IReadOnlyList<ManagedFileRemoval> removals,
+        IReadOnlyList<PlannedManagedFileRemoval> removals,
         string projectDirectory,
         ProjectLockFile lockFile,
         ICollection<ManagedFileSnapshot> snapshots
@@ -3257,7 +3265,7 @@ internal sealed class PackLifecycleService(
     }
 
     private ManifestOperationResult<bool> ApplyRemoval(
-        ManagedFileRemoval removal,
+        PlannedManagedFileRemoval removal,
         string projectDirectory,
         ProjectLockFile lockFile,
         ICollection<ManagedFileSnapshot> snapshots
@@ -3496,61 +3504,6 @@ internal sealed class PackLifecycleService(
         };
     }
 
-    private static ManifestOperationResult<ProjectLockFile> CreateRemainingLockFile(
-        IReadOnlyList<ProjectConfiguration.RequestedPack> requestedRoots,
-        ProjectLockFile previousLockFile
-    )
-    {
-        var packsById = previousLockFile.Packs.ToDictionary(
-            pack => pack.Id,
-            StringComparer.Ordinal
-        );
-        var remainingIds = new HashSet<string>(StringComparer.Ordinal);
-        var pendingIds = new Stack<string>(requestedRoots.Select(pack => pack.Id));
-        while (pendingIds.TryPop(out var packId))
-        {
-            if (!remainingIds.Add(packId))
-            {
-                continue;
-            }
-
-            if (!packsById.TryGetValue(packId, out var resolvedPack))
-            {
-                return ManifestOperationResult<ProjectLockFile>.Failure(
-                    $"Lock file does not contain resolved pack '{packId}'."
-                );
-            }
-
-            foreach (var dependency in resolvedPack.Packs)
-            {
-                var dependencyIsMissingOrMismatched =
-                    !packsById.TryGetValue(dependency.Id, out var resolvedDependency)
-                    || !string.Equals(
-                        dependency.Version,
-                        resolvedDependency.Version,
-                        StringComparison.Ordinal
-                    );
-                if (dependencyIsMissingOrMismatched)
-                {
-                    return ManifestOperationResult<ProjectLockFile>.Failure(
-                        $"Lock file does not contain resolved pack '{dependency.Id}@{dependency.Version}'."
-                    );
-                }
-
-                pendingIds.Push(dependency.Id);
-            }
-        }
-
-        return ManifestOperationResult<ProjectLockFile>.Success(
-            new ProjectLockFile
-            {
-                SchemaVersion = 1,
-                Links = CloneLinks(previousLockFile),
-                Packs = [.. previousLockFile.Packs.Where(pack => remainingIds.Contains(pack.Id))],
-            }
-        );
-    }
-
     private static ProjectLockFile.ManagedFile? FindManagedFile(
         ProjectLockFile lockFile,
         DiscoveredPack pack,
@@ -3561,65 +3514,6 @@ internal sealed class PackLifecycleService(
             ?.ManagedFiles.Find(file =>
                 string.Equals(file.TargetPath, targetPath, StringComparison.Ordinal)
             );
-
-    private static List<ProjectLockFile.ResolvedPack> GetRemovedPacks(
-        ProjectLockFile previousLockFile,
-        ProjectLockFile remainingLockFile
-    ) =>
-        [
-            .. previousLockFile.Packs.Where(lockPack =>
-                !remainingLockFile.Packs.Exists(pack =>
-                    string.Equals(pack.Id, lockPack.Id, StringComparison.Ordinal)
-                )
-            ),
-        ];
-
-    private static List<ManagedFileRemoval> GetManagedFilesToRemove(
-        IReadOnlyList<ProjectLockFile.ResolvedPack> removedPacks,
-        ProjectLockFile remainingLockFile
-    )
-    {
-        var remainingTargets = remainingLockFile
-            .Packs.SelectMany(pack => pack.ManagedFiles)
-            .Select(managedFile => ProjectPath.Normalize(managedFile.TargetPath))
-            .ToHashSet(StringComparer.Ordinal);
-        var removals = new List<ManagedFileRemoval>();
-        foreach (var managedFile in removedPacks.SelectMany(pack => pack.ManagedFiles))
-        {
-            var removalKind = GetRemovalKind(managedFile);
-            if (
-                removalKind is not null
-                && (
-                    removalKind == ManagedFileRemovalKind.RemoveSection
-                    || !remainingTargets.Contains(ProjectPath.Normalize(managedFile.TargetPath))
-                )
-            )
-            {
-                removals.Add(new ManagedFileRemoval(managedFile, removalKind.Value));
-            }
-        }
-
-        return removals;
-    }
-
-    private static ManagedFileRemovalKind? GetRemovalKind(ProjectLockFile.ManagedFile managedFile)
-    {
-        if (managedFile.Strategy is not { } strategy)
-        {
-            return ManagedFileRemovalKind.Delete;
-        }
-
-        if (
-            ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out var registered)
-        )
-        {
-            return registered.RemovalKind;
-        }
-
-        return string.Equals(strategy.Type, "merge", StringComparison.Ordinal)
-            ? null
-            : ManagedFileRemovalKind.Delete;
-    }
 
     private static bool IsSectionMerge(PackManifest.PackManagedFileStrategy strategy) =>
         ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out var registered)
@@ -3642,27 +3536,6 @@ internal sealed class PackLifecycleService(
         }
     }
 
-    private bool ManagedTargetIsUnchanged(
-        ProjectLockFile.ManagedFile managedFile,
-        string projectDirectory
-    )
-    {
-        var targetPath = fileSystem.Path.GetFullPath(managedFile.TargetPath, projectDirectory);
-        return string.Equals(
-            ComputeSha256(targetPath),
-            managedFile.Sha256,
-            StringComparison.OrdinalIgnoreCase
-        );
-    }
-
-    private bool ManagedTargetExists(
-        ProjectLockFile.ManagedFile managedFile,
-        string projectDirectory
-    ) =>
-        fileSystem.File.Exists(
-            fileSystem.Path.GetFullPath(managedFile.TargetPath, projectDirectory)
-        );
-
     private void RestoreManagedFiles(
         string projectDirectory,
         IReadOnlyList<ManagedFileSnapshot> snapshots
@@ -3677,13 +3550,6 @@ internal sealed class PackLifecycleService(
                 snapshot.Contents
             );
         }
-    }
-
-    private string ComputeSha256(string path)
-    {
-        using var stream = fileSystem.File.OpenRead(path);
-
-        return Convert.ToHexString(SHA256.HashData(stream));
     }
 
     private static string ComputeSha256(byte[] contents) =>
@@ -3801,22 +3667,10 @@ internal sealed class PackLifecycleService(
 
     private sealed record ManifestSnapshot(string Path, byte[] Contents);
 
-    private sealed record PreparedUninstall(
-        ProjectConfiguration.RequestedPack RequestedRoot,
-        ProjectState NextState,
-        IReadOnlyList<ProjectLockFile.ResolvedPack> RemovedPacks,
-        IReadOnlyList<ManagedFileRemoval> ManagedFilesToRemove
-    );
-
     private sealed class UninstallTransactionState
     {
         public bool IsCheckpointPersisted { get; set; }
 
         public bool IsPersisted { get; set; }
     }
-
-    private sealed record ManagedFileRemoval(
-        ProjectLockFile.ManagedFile ManagedFile,
-        ManagedFileRemovalKind Kind
-    );
 }

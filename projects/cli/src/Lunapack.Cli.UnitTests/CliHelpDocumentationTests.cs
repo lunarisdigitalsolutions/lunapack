@@ -97,7 +97,7 @@ public sealed class CliHelpDocumentationTests
                 "--allow-hidden-characters",
             ]
         ),
-        new("uninstall", "<pack-reference> [<pack-reference>...]"),
+        new("uninstall", "<pack-reference> [<pack-reference>...]", ["--dry-run", "-D"]),
         new("outdated", null, ["--offline", "--format"]),
         new(
             "update",

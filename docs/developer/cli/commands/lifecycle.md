@@ -45,8 +45,13 @@ default. `--remove-modified` deletes them explicitly.
 luna uninstall <pack-reference>... [options]
 ```
 
-Uninstall removes unchanged managed files owned only by the selected packs.
-Locally modified files are preserved. Lifecycle hooks come from the exact
+Key options include `--dry-run`, `--parameter`, `--no-variables`,
+`--skip-variable`, `--scripts`, and `--skip-instructions`.
+
+Uninstall removes unchanged managed files owned only by the selected packs. It
+fails without changes when one of these files was modified. `--dry-run` shows the
+packs and files that would be removed without changing files or state, and is
+rejected for links. Lifecycle hooks come from the exact
 installed release, not a newer source release. Project policy is evaluated
 before accessing an installed source for hook planning or resolving the
 selected script mode. Choose a permitted `--scripts skip` mode when the project
