@@ -1,0 +1,23 @@
+id: repository-readme
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add a README skeleton that explains purpose, build, run, and test in a marked section.
+tags: [readme, documentation, onboarding]
+parameters:
+  projectName:
+    type: string
+    required: false
+    displayName: Project name
+    description: Title of the README. Leave it empty when the README already has a title.
+managedFiles:
+  - source: fragments/README.md/repository-readme.md
+    target: README.md
+    template: true
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
