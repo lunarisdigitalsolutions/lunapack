@@ -6,10 +6,6 @@ namespace Lunapack.Cli.Audit;
 
 internal static class StrictAuditJsonMapper
 {
-    private const string Blocking = "blocking";
-    private const string ReportOnly = "report-only";
-    private const string Waived = "waived";
-
     public static CliJsonStrictAuditResult MapResult(
         StrictAuditEvaluation evaluation,
         IReadOnlyList<CliJsonFinding> findings
@@ -18,7 +14,7 @@ internal static class StrictAuditJsonMapper
             "strict",
             evaluation.ViolationCount == 0 ? "clean" : "violations",
             // Policy is always evaluated completely; only the file scan can stop early.
-            new CliJsonStrictAuditResult.PolicyInfo(evaluation.PolicyEnforcement, Complete: true),
+            new CliJsonPolicy(evaluation.PolicyEnforcement, Complete: true),
             new CliJsonStrictAuditResult.IntegrityInfo(
                 evaluation.FailFast,
                 evaluation.Integrity.IsComplete,
@@ -27,34 +23,21 @@ internal static class StrictAuditJsonMapper
                 [.. evaluation.Integrity.Targets.Select(MapTarget)]
             ),
             new CliJsonStrictAuditResult.DispositionCounts(
-                CountDisposition(findings, Blocking),
-                CountDisposition(findings, ReportOnly),
-                CountDisposition(findings, Waived)
+                CountDisposition(findings, CliJsonDisposition.Blocking),
+                CountDisposition(findings, CliJsonDisposition.ReportOnly),
+                CountDisposition(findings, CliJsonDisposition.Waived)
             )
         );
 
     public static IReadOnlyList<CliJsonFinding> MapFindings(StrictAuditEvaluation evaluation) =>
         [
-            .. evaluation.Policy.Findings.Select(MapPolicyFinding),
+            .. evaluation.Policy.Findings.Select(finding =>
+                ProjectPolicyJsonMapper.MapFinding(finding, "audit", finding.Subject)
+            ),
             .. evaluation
                 .Integrity.Targets.Where(target => target.IsViolation)
                 .Select(MapIntegrityFinding),
         ];
-
-    private static CliJsonFinding MapPolicyFinding(ProjectPolicyFinding finding) =>
-        new(
-            $"audit.policy.{finding.Rule}",
-            finding.Severity,
-            new CliJsonFinding.SubjectInfo("policy-subject", finding.Subject),
-            $"{finding.Message}.",
-            Disposition: finding.IsWaived ? Waived
-                : finding.IsBlocking ? Blocking
-                : ReportOnly,
-            Origin: finding.Origin,
-            Waiver: finding.Waiver is { } waiver
-                ? new CliJsonFinding.WaiverInfo(waiver.Reason, waiver.ExpiresOn)
-                : null
-        );
 
     private static CliJsonFinding MapIntegrityFinding(ManagedFileIntegrityResult target)
     {
@@ -72,8 +55,8 @@ internal static class StrictAuditJsonMapper
             "error",
             MapSubject(target),
             $"Managed target '{target.TargetPath}' of {AuditOutputFormatter.Format(target.Owner)} {description}.",
-            Disposition: Blocking,
-            Origin: FormatOrigin(target.Owner)
+            Disposition: CliJsonDisposition.Blocking,
+            Origin: CliJsonOwner.Create(target.Owner).FormatOrigin()
         );
     }
 
@@ -94,11 +77,7 @@ internal static class StrictAuditJsonMapper
 
     private static CliJsonStrictAuditResult.Target MapTarget(ManagedFileIntegrityResult target) =>
         new(
-            new CliJsonStrictAuditResult.TargetOwner(
-                MapOwnerKind(target.Owner.Kind),
-                target.Owner.Name,
-                target.Owner.Version
-            ),
+            CliJsonOwner.Create(target.Owner),
             target.TargetPath,
             target.Status switch
             {
@@ -108,20 +87,6 @@ internal static class StrictAuditJsonMapper
                 _ => throw new ArgumentOutOfRangeException(nameof(target)),
             }
         );
-
-    // Uses the form that policy findings use for locked packs and links.
-    private static string FormatOrigin(ManagedRootOwner owner) =>
-        owner.Version is null
-            ? $"{MapOwnerKind(owner.Kind)} {owner.Name}"
-            : $"{MapOwnerKind(owner.Kind)} {owner.Name}@{owner.Version}";
-
-    private static string MapOwnerKind(ManagedRootKind kind) =>
-        kind switch
-        {
-            ManagedRootKind.Pack => "pack",
-            ManagedRootKind.Link => "link",
-            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-        };
 
     private static int CountDisposition(
         IReadOnlyList<CliJsonFinding> findings,

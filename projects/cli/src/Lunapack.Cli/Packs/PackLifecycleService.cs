@@ -96,19 +96,26 @@ internal sealed class PackLifecycleService(
         string projectDirectory,
         bool requireRegistryChecks = false,
         bool warnUnavailable = false,
-        IReadOnlyList<ProjectConfiguration.RequestedPack>? requestedRoots = null
+        IReadOnlyList<ProjectConfiguration.RequestedPack>? requestedRoots = null,
+        PackPlanTrace? trace = null
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
-        return loadedState.Value is { } state && AreSourcesAllowed(state)
-            ? await _renameMigrator.MigrateAsync(
-                projectDirectory,
-                state,
-                requireRegistryChecks,
-                warnUnavailable,
-                requestedRoots
-            )
-            : loadedState;
+        trace?.State = loadedState.Value;
+        if (loadedState.Value is not { } state || !AreSourcesAllowed(state))
+        {
+            return loadedState;
+        }
+
+        var migration = await _renameMigrator.MigrateAsync(
+            projectDirectory,
+            state,
+            requireRegistryChecks,
+            warnUnavailable,
+            requestedRoots
+        );
+        trace?.State = migration.Value ?? state;
+        return migration;
     }
 
     /// <summary>
@@ -230,6 +237,7 @@ internal sealed class PackLifecycleService(
             );
         }
 
+        installationRequest.Trace?.UpdatePlan = preparedInstallation.UpdatePlan;
         WriteManagedFileTemplateDiagnostics(preparedInstallation.InstallationPlan);
 
         await using (preparedInstallation.Materialization)
@@ -842,7 +850,10 @@ internal sealed class PackLifecycleService(
         PackParameterPromptCallback promptParameters
     )
     {
-        var loadedState = await LoadMigratedStateAsync(projectDirectory);
+        var loadedState = await LoadMigratedStateAsync(
+            projectDirectory,
+            trace: installationRequest.Trace
+        );
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<
@@ -1077,7 +1088,8 @@ internal sealed class PackLifecycleService(
         var loadedState = await LoadMigratedStateAsync(
             projectDirectory,
             requireRegistryChecks: true,
-            requestedRoots: selectedRequestedRoots
+            requestedRoots: selectedRequestedRoots,
+            trace: updateRequest.Trace
         );
         if (loadedState.Value is not { } state)
         {
@@ -1086,7 +1098,11 @@ internal sealed class PackLifecycleService(
             >.FailureFrom(loadedState, "Unable to load project state.");
         }
 
-        var policy = EnforceProjectPolicy(state.Configuration, updateRequest.ScriptMode);
+        var policy = EnforceProjectPolicy(
+            state.Configuration,
+            updateRequest.ScriptMode,
+            updateRequest.Trace
+        );
         if (!policy.IsSuccess)
         {
             return ManifestOperationResult<
@@ -1136,6 +1152,7 @@ internal sealed class PackLifecycleService(
             );
         }
 
+        updateRequest.Trace?.UpdatePlan = preparedUpdate.UpdatePlan;
         WriteManagedFileTemplateDiagnostics(preparedUpdate.InstallationPlan);
 
         await using (preparedUpdate.Materialization)
@@ -1272,7 +1289,12 @@ internal sealed class PackLifecycleService(
         PackInstallationRequest installationRequest
     )
     {
-        var loadedState = await LoadMigratedStateAsync(projectDirectory, warnUnavailable: true);
+        var trace = installationRequest.Trace;
+        var loadedState = await LoadMigratedStateAsync(
+            projectDirectory,
+            warnUnavailable: true,
+            trace: trace
+        );
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
@@ -1281,7 +1303,11 @@ internal sealed class PackLifecycleService(
             );
         }
 
-        var policy = EnforceProjectPolicy(state.Configuration, installationRequest.ScriptMode);
+        var policy = EnforceProjectPolicy(
+            state.Configuration,
+            installationRequest.ScriptMode,
+            trace
+        );
         if (!policy.IsSuccess)
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
@@ -1353,6 +1379,7 @@ internal sealed class PackLifecycleService(
         }
 
         state = nextState;
+        installationRequest.Trace?.State = state;
         var nextConfiguration = state.Configuration with
         {
             Packs =
@@ -1421,6 +1448,8 @@ internal sealed class PackLifecycleService(
             );
         }
 
+        planningRequest.Trace?.Graph = selectedGraph;
+
         var parameterResolution = PackParameterResolver.Resolve(
             selectedGraph,
             configuration,
@@ -1440,7 +1469,8 @@ internal sealed class PackLifecycleService(
             configuration,
             resolvedParameters,
             acceptSources,
-            previewSources
+            previewSources,
+            planningRequest.Trace
         );
         if (externalSources.Value is not { } preparedSources)
         {
@@ -1659,7 +1689,7 @@ internal sealed class PackLifecycleService(
         var graphPreparation = await PrepareUpdateGraphAsync(
             projectDirectory,
             selectedRequestedRoots,
-            updateRequest.ScriptMode
+            updateRequest
         );
         if (graphPreparation.Value is not { } preparedGraph)
         {
@@ -1704,31 +1734,31 @@ internal sealed class PackLifecycleService(
         }
     }
 
-    private async Task<
-        ManifestOperationResult<PreparedPackGraphMaterialization>
-    > PrepareUpdateGraphAsync(
+    private async Task<ManifestOperationResult<ProjectState>> LoadUpdateStateAsync(
         string projectDirectory,
         IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
-        ScriptExecutionMode scriptMode
+        PackInstallationRequest updateRequest
     )
     {
         var loadedState = await LoadMigratedStateAsync(
             projectDirectory,
             requireRegistryChecks: true,
-            requestedRoots: selectedRequestedRoots
+            requestedRoots: selectedRequestedRoots,
+            trace: updateRequest.Trace
         );
         if (loadedState.Value is not { } state)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
-                loadedState,
-                "Unable to load project state."
-            );
+            return loadedState;
         }
 
-        var policy = EnforceProjectPolicy(state.Configuration, scriptMode);
+        var policy = EnforceProjectPolicy(
+            state.Configuration,
+            updateRequest.ScriptMode,
+            updateRequest.Trace
+        );
         if (!policy.IsSuccess)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+            return ManifestOperationResult<ProjectState>.FailureFrom(
                 policy,
                 "Project policy blocked update planning."
             );
@@ -1737,9 +1767,33 @@ internal sealed class PackLifecycleService(
         var driftValidation = ExternalSourceDriftValidator.Validate(state);
         if (!driftValidation.IsSuccess)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+            return ManifestOperationResult<ProjectState>.FailureFrom(
                 driftValidation,
                 "External source configuration drift was detected."
+            );
+        }
+
+        return loadedState;
+    }
+
+    private async Task<
+        ManifestOperationResult<PreparedPackGraphMaterialization>
+    > PrepareUpdateGraphAsync(
+        string projectDirectory,
+        IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
+        PackInstallationRequest updateRequest
+    )
+    {
+        var loadedState = await LoadUpdateStateAsync(
+            projectDirectory,
+            selectedRequestedRoots,
+            updateRequest
+        );
+        if (loadedState.Value is not { } state)
+        {
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                loadedState,
+                "Unable to load project state."
             );
         }
 
@@ -1769,6 +1823,7 @@ internal sealed class PackLifecycleService(
         }
 
         state = nextState;
+        updateRequest.Trace?.State = state;
         var nextConfiguration = state.Configuration with
         {
             Packs = PackRenameMigrator.TranslateRoots(selectedRequestedRoots, resolvedGraph),
@@ -1860,7 +1915,8 @@ internal sealed class PackLifecycleService(
         ProjectConfiguration configuration,
         ResolvedPackParameters parameters,
         bool acceptSources,
-        bool previewSources
+        bool previewSources,
+        PackPlanTrace? trace
     )
     {
         IReadOnlyCollection<ConfiguredSourceIdentity>? ignoredSources = null;
@@ -1893,7 +1949,8 @@ internal sealed class PackLifecycleService(
             );
         }
 
-        var externalPolicy = EnforceMissingExternalSourcePolicy(configuration, plan);
+        trace?.ExternalSources = plan;
+        var externalPolicy = EnforceMissingExternalSourcePolicy(configuration, plan, trace);
         if (!externalPolicy.IsSuccess)
         {
             return ManifestOperationResult<ApprovedExternalSourcePlan>.FailureFrom(
@@ -1913,20 +1970,26 @@ internal sealed class PackLifecycleService(
 
     private ManifestOperationResult<bool> EnforceProjectPolicy(
         ProjectConfiguration configuration,
-        ScriptExecutionMode? scriptMode
+        ScriptExecutionMode? scriptMode,
+        PackPlanTrace? trace = null
     )
     {
         var evaluation = _policyEvaluator.EvaluateConfiguration(configuration, scriptMode);
-        return evaluation.Value is { } policyEvaluation
-            ? ProjectPolicyReporter.Enforce(_console, policyEvaluation)
-            : ManifestOperationResult<bool>.Failure(
+        if (evaluation.Value is not { } policyEvaluation)
+        {
+            return ManifestOperationResult<bool>.Failure(
                 evaluation.Error ?? "Unable to evaluate project policy."
             );
+        }
+
+        trace?.AddPolicy(policyEvaluation);
+        return ProjectPolicyReporter.Enforce(_console, policyEvaluation);
     }
 
     private ManifestOperationResult<bool> EnforceMissingExternalSourcePolicy(
         ProjectConfiguration configuration,
-        ExternalSourceRequirementPlan plan
+        ExternalSourceRequirementPlan plan,
+        PackPlanTrace? trace
     )
     {
         var evaluations = new List<ProjectPolicyEvaluation>();
@@ -1949,6 +2012,8 @@ internal sealed class PackLifecycleService(
         }
 
         var combined = ProjectPolicyEvaluation.Combine([.. evaluations]);
+        trace?.AddPolicy(combined);
+        trace?.IsPolicyComplete = true;
         return ProjectPolicyReporter.Enforce(_console, combined);
     }
 
@@ -2127,7 +2192,13 @@ internal sealed class PackLifecycleService(
         }
 
         var packReference = PackRenameMigrator.Translate(hookRequest.PackReference, state.Renames);
-        var policy = EnforceProjectPolicy(state.Configuration, hookRequest.ScriptMode);
+        hookRequest.Trace?.State = state;
+        var policy = EnforceProjectPolicy(
+            state.Configuration,
+            hookRequest.ScriptMode,
+            hookRequest.Trace
+        );
+        hookRequest.Trace?.IsPolicyComplete = true;
         if (!policy.IsSuccess)
         {
             return ManifestOperationResult<PreparedPackUninstall>.FailureFrom(
@@ -2149,7 +2220,8 @@ internal sealed class PackLifecycleService(
             projectDirectory,
             state,
             requestedRoot,
-            inspectRetainedFiles: isPreview
+            inspectRetainedFiles: isPreview,
+            hookRequest.Trace
         );
         return planning.Value is { } plan
             ? await PrepareUninstallHooksAsync(

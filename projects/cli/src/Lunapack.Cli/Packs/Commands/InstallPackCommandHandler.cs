@@ -69,8 +69,12 @@ internal sealed class InstallPackCommandHandler(
             skipVariableOption,
             scriptsOption
         );
-        command.SetAction(
-            (parseResult, cancellationToken) =>
+        command.SetPlanAction(
+            packReferenceArgument,
+            dryRunOption,
+            [promptParametersOption],
+            console,
+            (parseResult, json, cancellationToken) =>
                 ExecuteCommandAsync(
                     projectDirectory,
                     workspaceOption,
@@ -92,6 +96,7 @@ internal sealed class InstallPackCommandHandler(
                     scriptsOption,
                     skipInstructionsOption,
                     allowHiddenCharactersOption,
+                    json,
                     cancellationToken
                 )
         );
@@ -120,6 +125,7 @@ internal sealed class InstallPackCommandHandler(
         Option<string?> scriptsOption,
         Option<bool> skipInstructionsOption,
         Option<bool> allowHiddenCharactersOption,
+        PackPlanJsonOutput? json,
         CancellationToken cancellationToken
     )
     {
@@ -189,7 +195,8 @@ internal sealed class InstallPackCommandHandler(
                 parseResult.GetValue(acceptSourcesOption),
                 parseResult.GetValue(allowHiddenCharactersOption),
                 skipInstalledRoots: packReferences.Length > 1,
-                cancellationToken: cancellationToken
+                json,
+                cancellationToken
             );
             if (exitCode != 0)
             {
@@ -388,6 +395,7 @@ internal sealed class InstallPackCommandHandler(
         bool acceptSources,
         bool allowHiddenCharacters,
         bool skipInstalledRoots,
+        PackPlanJsonOutput? json,
         CancellationToken cancellationToken
     )
     {
@@ -433,6 +441,7 @@ internal sealed class InstallPackCommandHandler(
             acceptSources,
             allowHiddenCharacters,
             skipInstalledRoots,
+            json,
             cancellationToken
         );
     }
@@ -484,6 +493,7 @@ internal sealed class InstallPackCommandHandler(
         bool acceptSources,
         bool allowHiddenCharacters,
         bool skipInstalledRoots,
+        PackPlanJsonOutput? json,
         CancellationToken cancellationToken
     )
     {
@@ -510,6 +520,7 @@ internal sealed class InstallPackCommandHandler(
         {
             AcceptSources = acceptSources,
             AllowHiddenCharacters = allowHiddenCharacters,
+            Trace = json?.Trace,
         };
         return await RunPreparedInstallAsync(
             workspaceDirectory,
@@ -518,6 +529,7 @@ internal sealed class InstallPackCommandHandler(
             noFileChangeOutput,
             skipInstalledRoots,
             promptParameters,
+            json,
             cancellationToken
         );
     }
@@ -539,6 +551,7 @@ internal sealed class InstallPackCommandHandler(
         bool noFileChangeOutput,
         bool skipInstalledRoots,
         bool promptParameters,
+        PackPlanJsonOutput? json,
         CancellationToken cancellationToken
     )
     {
@@ -572,12 +585,13 @@ internal sealed class InstallPackCommandHandler(
                 );
             }
 
+            json?.Write(MapFailure(json, request, promptedParameters.Rejection));
             return exitCode;
         }
 
         request = request with { ParameterValues = parameters };
         return dryRun
-            ? await PreviewInstallAsync(workspaceDirectory, request)
+            ? await PreviewInstallAsync(workspaceDirectory, request, json)
             : await ExecuteInstallAsync(
                 workspaceDirectory,
                 request,
@@ -654,7 +668,8 @@ internal sealed class InstallPackCommandHandler(
 
     private async Task<int> PreviewInstallAsync(
         string workspaceDirectory,
-        PackInstallationRequest request
+        PackInstallationRequest request,
+        PackPlanJsonOutput? json
     )
     {
         var plannedInstall = await packLifecycleService.DryRunInstallAsync(
@@ -663,7 +678,20 @@ internal sealed class InstallPackCommandHandler(
         );
         if (plannedInstall.Value is not { } preview)
         {
+            json?.Write(MapFailure(json, request, plannedInstall.Rejection));
             return console.Fail(plannedInstall.Error);
+        }
+
+        if (json is not null)
+        {
+            return json.Write(
+                PackPlanJsonMapper.MapInstall(
+                    json.Trace,
+                    request.PackReference,
+                    preview.UpdatePlan,
+                    null
+                )
+            );
         }
 
         foreach (var line in PackDryRunFormatter.FormatInstall(preview))
@@ -673,6 +701,18 @@ internal sealed class InstallPackCommandHandler(
 
         return 0;
     }
+
+    private static PackPlanJsonDocument MapFailure(
+        PackPlanJsonOutput json,
+        PackInstallationRequest request,
+        PackPlanRejection? rejection
+    ) =>
+        PackPlanJsonMapper.MapInstall(
+            json.Trace,
+            request.PackReference,
+            null,
+            new PackPlanFailure(rejection)
+        );
 
     private void WriteMarkup(IEnumerable<string> lines)
     {

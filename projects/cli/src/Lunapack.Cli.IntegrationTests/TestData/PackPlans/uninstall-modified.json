@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "command": "uninstall",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "rejected",
+    "complete": false,
+    "packs": [
+      {
+        "id": "base",
+        "previousId": null,
+        "change": "remove",
+        "fromVersion": "1.0.0",
+        "toVersion": null,
+        "direct": false
+      },
+      {
+        "id": "demo",
+        "previousId": null,
+        "change": "remove",
+        "fromVersion": "1.0.0",
+        "toVersion": null,
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [
+    {
+      "code": "plan.conflict.modified-target",
+      "severity": "error",
+      "subject": {
+        "kind": "file",
+        "id": "docs/guide.txt",
+        "path": "docs/guide.txt"
+      },
+      "message": "The target to remove was modified.",
+      "disposition": "blocking",
+      "origin": "pack demo@1.0.0"
+    }
+  ],
+  "summary": {
+    "totalFindings": 1,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 1
+    }
+  }
+}

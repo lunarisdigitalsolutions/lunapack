@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "command": "install",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "partial",
+    "complete": false,
+    "packs": [
+      {
+        "id": "conditional",
+        "previousId": null,
+        "change": "install",
+        "fromVersion": null,
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": [
+      {
+        "packId": "conditional",
+        "version": "1.0.0",
+        "event": "post-install",
+        "position": 1,
+        "type": "instruction",
+        "disposition": "shown",
+        "condition": "runtime-dependent"
+      }
+    ]
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

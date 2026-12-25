@@ -60,8 +60,12 @@ internal sealed class UpdatePackCommandHandler(
             configurationOptions.SkipVariable,
             scriptsOption
         );
-        command.SetAction(
-            (parseResult, cancellationToken) =>
+        command.SetPlanAction(
+            packReferenceArgument,
+            dryRunOption,
+            [promptOption, promptParametersOption],
+            console,
+            (parseResult, json, cancellationToken) =>
                 ExecuteCommandAsync(
                     projectDirectory,
                     workspaceOption,
@@ -83,6 +87,7 @@ internal sealed class UpdatePackCommandHandler(
                     scriptsOption,
                     skipInstructionsOption,
                     allowHiddenCharactersOption,
+                    json,
                     cancellationToken
                 )
         );
@@ -131,6 +136,7 @@ internal sealed class UpdatePackCommandHandler(
         Option<string?> scriptsOption,
         Option<bool> skipInstructionsOption,
         Option<bool> allowHiddenCharactersOption,
+        PackPlanJsonOutput? json,
         CancellationToken cancellationToken
     )
     {
@@ -152,20 +158,17 @@ internal sealed class UpdatePackCommandHandler(
         }
 
         var dryRun = parseResult.GetValue(dryRunOption);
-        var acceptSources = parseResult.GetValue(acceptSourcesOption);
-        var promptAllParameters = parseResult.GetValue(promptParametersOption);
+        var promptAll = parseResult.GetValue(promptParametersOption);
         var skipParameters = parseResult.GetValue(skipParametersOption);
         if (
-            GetParameterPromptOptionError(dryRun, promptAllParameters, skipParameters) is
+            GetParameterPromptOptionError(dryRun, promptAll, skipParameters) is
             { } parameterPromptOptionError
         )
         {
             return console.Fail(parameterPromptOptionError);
         }
 
-        var promptParameters = CreateParameterPrompt(
-            promptAllParameters || (dryRun && !skipParameters)
-        );
+        var promptParameters = CreateParameterPrompt(promptAll || (dryRun && !skipParameters));
         var updateOptions = CreateUpdateOptions(
             parseResult,
             parameterOption,
@@ -175,7 +178,8 @@ internal sealed class UpdatePackCommandHandler(
             remapFileOption,
             saveRemapOption,
             removeModifiedOption,
-            allowHiddenCharactersOption
+            allowHiddenCharactersOption,
+            json?.Trace
         );
         var targetRemapping = CreateTargetRemapping(
             workspaceDirectory,
@@ -207,10 +211,11 @@ internal sealed class UpdatePackCommandHandler(
             !parseResult.GetValue(noFileChangeOutputOption),
             parsedScriptMode,
             parseResult.GetValue(skipInstructionsOption),
-            acceptSources,
+            parseResult.GetValue(acceptSourcesOption),
             promptParameters,
             updateOptions,
             parsedTargetRemapping,
+            json,
             cancellationToken
         );
     }
@@ -247,6 +252,7 @@ internal sealed class UpdatePackCommandHandler(
         PackParameterPromptCallback? promptParameters,
         PackUpdateOptions updateOptions,
         ManagedFileTargetRemapping targetRemapping,
+        PackPlanJsonOutput? json,
         CancellationToken cancellationToken
     )
     {
@@ -264,7 +270,9 @@ internal sealed class UpdatePackCommandHandler(
                     cancellationToken
                 ),
                 dryRun,
-                showFileChanges
+                showFileChanges,
+                null,
+                null
             );
         }
 
@@ -284,7 +292,9 @@ internal sealed class UpdatePackCommandHandler(
                     cancellationToken
                 ),
                 dryRun,
-                showFileChanges
+                showFileChanges,
+                null,
+                json
             );
         }
 
@@ -300,6 +310,7 @@ internal sealed class UpdatePackCommandHandler(
             promptParameters,
             updateOptions,
             targetRemapping,
+            json,
             cancellationToken
         );
     }
@@ -329,6 +340,7 @@ internal sealed class UpdatePackCommandHandler(
         PackParameterPromptCallback? promptParameters,
         PackUpdateOptions updateOptions,
         ManagedFileTargetRemapping targetRemapping,
+        PackPlanJsonOutput? json,
         CancellationToken cancellationToken
     )
     {
@@ -389,7 +401,9 @@ internal sealed class UpdatePackCommandHandler(
                     cancellationToken
                 ),
                 dryRun,
-                showFileChanges
+                showFileChanges,
+                reference,
+                json
             );
             if (exitCode != 0)
             {
@@ -684,7 +698,8 @@ internal sealed class UpdatePackCommandHandler(
         Option<string[]> remapFileOption,
         Option<bool> saveRemapOption,
         Option<bool> removeModifiedOption,
-        Option<bool> allowHiddenCharactersOption
+        Option<bool> allowHiddenCharactersOption,
+        PackPlanTrace? trace
     ) =>
         new()
         {
@@ -696,6 +711,7 @@ internal sealed class UpdatePackCommandHandler(
             SaveRemapping = parseResult.GetValue(saveRemapOption),
             RemoveModified = parseResult.GetValue(removeModifiedOption),
             AllowHiddenCharacters = parseResult.GetValue(allowHiddenCharactersOption),
+            Trace = trace,
         };
 
     private static ManifestOperationResult<IReadOnlyList<PackReference>> ParseReferences(
@@ -722,12 +738,20 @@ internal sealed class UpdatePackCommandHandler(
     private async Task<int> HandleResultAsync(
         PackUpdateService.UpdateResult result,
         bool dryRun,
-        bool showFileChanges
+        bool showFileChanges,
+        PackReference? reference,
+        PackPlanJsonOutput? json
     )
     {
+        var jsonExitCode = json?.Write(PackPlanJsonMapper.MapUpdate(json.Trace, reference, result));
         if (result.Error is not null)
         {
             return console.Fail(result.Error);
+        }
+
+        if (jsonExitCode is not null)
+        {
+            return jsonExitCode.Value;
         }
 
         if (result.IsLifecycleFailure)

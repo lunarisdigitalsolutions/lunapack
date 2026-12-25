@@ -2,6 +2,7 @@
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Packs.ManagedFiles;
+using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.Packs;
@@ -39,6 +40,8 @@ internal sealed record PackInstallationRequest(
     public bool RemoveModified { get; init; }
 
     public bool AllowHiddenCharacters { get; init; }
+
+    public PackPlanTrace? Trace { get; init; }
 
     public static ManifestOperationResult<PackInstallationRequest> Create(
         IFileSystem fileSystem,

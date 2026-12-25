@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "command": "uninstall",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "partial",
+    "complete": false,
+    "packs": [
+      {
+        "id": "hooked",
+        "previousId": null,
+        "change": "remove",
+        "fromVersion": "1.0.0",
+        "toVersion": null,
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [
+      {
+        "targetPath": "hooked.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "hooked",
+          "version": "1.0.0"
+        },
+        "action": "delete",
+        "localModification": "none",
+        "backupPath": null
+      }
+    ],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [
+    {
+      "code": "plan.hooks.unavailable",
+      "severity": "warning",
+      "subject": {
+        "kind": "pack",
+        "id": "hooked"
+      },
+      "message": "The installed release cannot be loaded, so its uninstall hooks are unknown and would not run.",
+      "disposition": "report-only"
+    }
+  ],
+  "summary": {
+    "totalFindings": 1,
+    "bySeverity": {
+      "info": 0,
+      "warning": 1,
+      "error": 0
+    }
+  }
+}

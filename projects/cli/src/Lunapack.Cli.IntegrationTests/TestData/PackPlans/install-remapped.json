@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "command": "install",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "base",
+        "previousId": null,
+        "change": "install",
+        "fromVersion": null,
+        "toVersion": "1.0.0",
+        "direct": false
+      },
+      {
+        "id": "demo",
+        "previousId": null,
+        "change": "install",
+        "fromVersion": null,
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [
+      {
+        "packId": "demo",
+        "declaredTargetPath": "docs/guide.txt",
+        "targetPath": "handbook/guide.txt",
+        "origin": "command"
+      },
+      {
+        "packId": "demo",
+        "declaredTargetPath": "docs/legacy.txt",
+        "targetPath": null,
+        "origin": "command"
+      }
+    ],
+    "files": [
+      {
+        "targetPath": ".gitignore",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "base",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": ".gitignore",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "merge-lines",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "base.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "base",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/config.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "handbook/guide.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      }
+    ],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

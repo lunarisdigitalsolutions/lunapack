@@ -75,6 +75,25 @@ internal static class CliJsonWriter
             LunapackJsonContext.Default.CliJsonSearchEnvelope
         );
 
+    /// <param name="command">The lifecycle command: install, uninstall, or update.</param>
+    public static void WritePackPlan(
+        TextWriter output,
+        string command,
+        CliJsonPackPlanResult? result,
+        IReadOnlyList<CliJsonFinding> findings
+    ) =>
+        Write(
+            output,
+            new CliJsonEnvelope<CliJsonPackPlanResult>(
+                SchemaVersion,
+                command,
+                result,
+                findings,
+                CliJsonSummary.FromFindings(findings)
+            ),
+            LunapackJsonContext.Default.CliJsonPackPlanEnvelope
+        );
+
     public static void WriteFailure(TextWriter output, string command)
     {
         switch (command)
@@ -87,6 +106,9 @@ internal static class CliJsonWriter
                 break;
             case "audit":
                 WriteAuditFailure(output);
+                break;
+            case "install" or "uninstall" or "update":
+                WritePackPlan(output, command, null, []);
                 break;
             case "outdated":
                 WriteOutdated(output, null);

@@ -62,8 +62,12 @@ internal static class CliOutputFormatOption
             return false;
         }
 
-        return command is "audit" or "discover" or "outdated" or "search" or "validate";
+        return command is "audit" or "discover" or "outdated" or "search" or "validate"
+            || IsLifecycleCommand(command);
     }
+
+    public static bool IsLifecycleCommand(string? command) =>
+        command is "install" or "uninstall" or "update";
 
     public static bool TryGetCommand(IReadOnlyList<string> args, out string command)
     {

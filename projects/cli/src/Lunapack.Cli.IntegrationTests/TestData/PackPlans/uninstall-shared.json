@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "command": "uninstall",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "demo",
+        "previousId": null,
+        "change": "remove",
+        "fromVersion": "1.0.0",
+        "toVersion": null,
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [
+      {
+        "targetPath": ".gitignore",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "retain",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/config.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "delete",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/guide.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "delete",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/legacy.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "delete",
+        "localModification": "none",
+        "backupPath": null
+      }
+    ],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

@@ -19,7 +19,8 @@ internal sealed class PackUninstallPlanner(IFileSystem fileSystem)
         string projectDirectory,
         ProjectState state,
         ProjectConfiguration.RequestedPack requestedRoot,
-        bool inspectRetainedFiles
+        bool inspectRetainedFiles,
+        PackPlanTrace? trace = null
     )
     {
         var nextConfiguration = state.Configuration with
@@ -40,6 +41,7 @@ internal sealed class PackUninstallPlanner(IFileSystem fileSystem)
         }
 
         var removedPacks = GetRemovedPacks(state.LockFile, lockFile);
+        trace?.RemovedPacks = removedPacks;
         var files = new List<PlannedManagedFileRemoval>();
         foreach (
             var file in PlanFiles(projectDirectory, removedPacks, lockFile, inspectRetainedFiles)

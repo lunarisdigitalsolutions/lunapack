@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "command": "install",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "rejected",
+    "complete": false,
+    "packs": [],
+    "remappings": [],
+    "files": [],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": false
+    },
+    "hooks": []
+  },
+  "findings": [
+    {
+      "code": "plan.parameter.required",
+      "severity": "error",
+      "subject": {
+        "kind": "parameter",
+        "id": "token"
+      },
+      "message": "The required parameter has no value. Use --parameter to set it.",
+      "disposition": "blocking"
+    }
+  ],
+  "summary": {
+    "totalFindings": 1,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 1
+    }
+  }
+}

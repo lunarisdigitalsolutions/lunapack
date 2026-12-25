@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "command": "update",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "base",
+        "previousId": null,
+        "change": "unchanged",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.0.0",
+        "direct": false
+      },
+      {
+        "id": "demo",
+        "previousId": null,
+        "change": "update",
+        "fromVersion": "1.0.0",
+        "toVersion": "2.0.0",
+        "direct": true
+      },
+      {
+        "id": "hooked",
+        "previousId": null,
+        "change": "unchanged",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [
+      {
+        "targetPath": ".gitignore",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "base",
+          "version": "1.0.0"
+        },
+        "action": "merge-lines",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/guide.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "2.0.0"
+        },
+        "action": "keep",
+        "localModification": "preserved",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/legacy.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "preserve",
+        "localModification": "preserved",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/new.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "2.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      }
+    ],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

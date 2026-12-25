@@ -95,12 +95,13 @@ internal sealed class PackUpdateService(
             return UpdateResult.Failure(loadedState.Error ?? "Unable to load project state.");
         }
 
+        options.Trace?.State = state;
         if (state.Configuration.Sources.Count == 0)
         {
             return UpdateResult.Failure("No sources are configured.");
         }
 
-        var policy = EnforcePolicy(state, scriptMode);
+        var policy = EnforcePolicy(state, scriptMode, options.Trace);
         if (!policy.IsSuccess)
         {
             return UpdateResult.FailureFrom(policy, "Project policy blocked the update.");
@@ -113,6 +114,7 @@ internal sealed class PackUpdateService(
         }
 
         state = migratedState;
+        options.Trace?.State = state;
         packReference = packReference is null
             ? null
             : PackRenameMigrator.Translate(packReference, state.Renames);
@@ -184,15 +186,20 @@ internal sealed class PackUpdateService(
 
     private ManifestOperationResult<bool> EnforcePolicy(
         ProjectState state,
-        ScriptExecutionMode scriptMode
+        ScriptExecutionMode scriptMode,
+        PackPlanTrace? trace
     )
     {
         var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
-        return policy.Value is { } policyEvaluation
-            ? ProjectPolicyReporter.Enforce(console, policyEvaluation)
-            : ManifestOperationResult<bool>.Failure(
+        if (policy.Value is not { } policyEvaluation)
+        {
+            return ManifestOperationResult<bool>.Failure(
                 policy.Error ?? "Unable to evaluate project policy."
             );
+        }
+
+        trace?.AddPolicy(policyEvaluation);
+        return ProjectPolicyReporter.Enforce(console, policyEvaluation);
     }
 
     private Task<string?> GetNamedIntegrityErrorAsync(
@@ -986,11 +993,7 @@ internal sealed class PackUpdateService(
             );
         }
 
-        updateRequest = ConfigureUpdateRequest(
-            updateRequest,
-            acceptSources,
-            options.RemoveModified
-        );
+        updateRequest = ConfigureUpdateRequest(updateRequest, acceptSources, options);
         selectedRequestedRoots = ApplySavedRemapping(
             selectedRequestedRoots,
             updateRequestRoot,
@@ -1041,8 +1044,14 @@ internal sealed class PackUpdateService(
     private static PackInstallationRequest ConfigureUpdateRequest(
         PackInstallationRequest request,
         bool acceptSources,
-        bool removeModified
-    ) => request with { AcceptSources = acceptSources, RemoveModified = removeModified };
+        PackUpdateOptions options
+    ) =>
+        request with
+        {
+            AcceptSources = acceptSources,
+            RemoveModified = options.RemoveModified,
+            Trace = options.Trace,
+        };
 
     private static IReadOnlyList<ProjectConfiguration.RequestedPack> ApplySavedRemapping(
         IReadOnlyList<ProjectConfiguration.RequestedPack> requestedRoots,

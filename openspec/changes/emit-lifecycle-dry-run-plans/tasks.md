@@ -21,12 +21,12 @@
 
 ## 4. JSON output
 
-- [ ] 4.1 Add the plan result type, mapper, and source-generated serialization;
+- [x] 4.1 Add the plan result type, mapper, and source-generated serialization;
       verify ordering, enum values, outcomes, and findings with unit tests.
-- [ ] 4.2 Accept `--format json` with `--dry-run`; verify checked-in documents,
+- [x] 4.2 Accept `--format json` with `--dry-run`; verify checked-in documents,
       one document on stdout, equal exit codes in both formats, an unchanged
       workspace, and that no location, value, or hook command is printed.
-- [ ] 4.3 Compare each plan that is not rejected with the result of the real
+- [x] 4.3 Compare each plan that is not rejected with the result of the real
       command.
 
 ## 5. Documentation and validation

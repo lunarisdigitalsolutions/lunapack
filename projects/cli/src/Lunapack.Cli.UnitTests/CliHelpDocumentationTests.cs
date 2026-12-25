@@ -76,6 +76,7 @@ public sealed class CliHelpDocumentationTests
             [
                 "--dry-run",
                 "-D",
+                "--format",
                 "--no-file-change-output",
                 "--destination",
                 "-d",
@@ -97,7 +98,7 @@ public sealed class CliHelpDocumentationTests
                 "--allow-hidden-characters",
             ]
         ),
-        new("uninstall", "<pack-reference> [<pack-reference>...]", ["--dry-run", "-D"]),
+        new("uninstall", "<pack-reference> [<pack-reference>...]", ["--dry-run", "-D", "--format"]),
         new("outdated", null, ["--offline", "--format"]),
         new(
             "update",
@@ -105,6 +106,7 @@ public sealed class CliHelpDocumentationTests
             [
                 "--dry-run",
                 "-D",
+                "--format",
                 "--no-file-change-output",
                 "--prompt",
                 "-p",

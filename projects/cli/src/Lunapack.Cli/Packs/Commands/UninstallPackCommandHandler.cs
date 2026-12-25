@@ -3,6 +3,7 @@ using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Links;
+using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Trust;
 
@@ -82,13 +83,18 @@ internal sealed class UninstallPackCommandHandler(
             Scripts: scriptsOption,
             SkipInstructions: skipInstructionsOption
         );
-        command.SetAction(
-            (parseResult, cancellationToken) =>
+        command.SetPlanAction(
+            packReferenceArgument,
+            dryRunOption,
+            [],
+            console,
+            (parseResult, json, cancellationToken) =>
                 ExecuteAsync(
                     projectDirectory,
                     workspaceOption,
                     parseResult,
                     options,
+                    json,
                     cancellationToken
                 )
         );
@@ -109,6 +115,7 @@ internal sealed class UninstallPackCommandHandler(
             Option<string?> Scripts,
             Option<bool> SkipInstructions
         ) options,
+        PackPlanJsonOutput? json,
         CancellationToken cancellationToken
     )
     {
@@ -169,7 +176,7 @@ internal sealed class UninstallPackCommandHandler(
             }
 
             var exitCode = dryRun
-                ? await PreviewUninstallAsync(workspaceDirectory, request)
+                ? await PreviewUninstallAsync(workspaceDirectory, request, json)
                 : await UninstallAsync(workspaceDirectory, request, cancellationToken);
             if (exitCode != 0)
             {
@@ -187,16 +194,33 @@ internal sealed class UninstallPackCommandHandler(
 
     private async Task<int> PreviewUninstallAsync(
         string workspaceDirectory,
-        PackInstallationRequest hookRequest
+        PackInstallationRequest hookRequest,
+        PackPlanJsonOutput? json
     )
     {
         var plannedUninstall = await packLifecycleService.DryRunUninstallAsync(
             workspaceDirectory,
-            hookRequest
+            hookRequest with
+            {
+                Trace = json?.Trace,
+            }
+        );
+        var jsonExitCode = json?.Write(
+            PackPlanJsonMapper.MapUninstall(
+                json.Trace,
+                hookRequest.PackReference,
+                plannedUninstall.Value,
+                plannedUninstall.IsSuccess ? null : new PackPlanFailure(plannedUninstall.Rejection)
+            )
         );
         if (plannedUninstall.Value is not { } plan)
         {
             return console.Fail(plannedUninstall.Error);
+        }
+
+        if (jsonExitCode is not null)
+        {
+            return jsonExitCode.Value;
         }
 
         foreach (var line in PackDryRunFormatter.FormatUninstall(plan))

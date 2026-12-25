@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "command": "update",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "base",
+        "previousId": null,
+        "change": "unchanged",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.0.0",
+        "direct": false
+      },
+      {
+        "id": "demo",
+        "previousId": null,
+        "change": "unchanged",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.0.0",
+        "direct": true
+      },
+      {
+        "id": "hooked",
+        "previousId": null,
+        "change": "unchanged",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

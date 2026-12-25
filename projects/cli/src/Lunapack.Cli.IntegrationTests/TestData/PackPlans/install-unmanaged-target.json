@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "command": "install",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "rejected",
+    "complete": false,
+    "packs": [
+      {
+        "id": "base",
+        "previousId": null,
+        "change": "install",
+        "fromVersion": null,
+        "toVersion": "1.0.0",
+        "direct": false
+      },
+      {
+        "id": "demo",
+        "previousId": null,
+        "change": "install",
+        "fromVersion": null,
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [
+    {
+      "code": "plan.conflict.unmanaged-target",
+      "severity": "error",
+      "subject": {
+        "kind": "file",
+        "id": "docs/guide.txt",
+        "path": "docs/guide.txt"
+      },
+      "message": "The target exists and is not managed by LunaPack.",
+      "disposition": "blocking"
+    }
+  ],
+  "summary": {
+    "totalFindings": 1,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 1
+    }
+  }
+}
