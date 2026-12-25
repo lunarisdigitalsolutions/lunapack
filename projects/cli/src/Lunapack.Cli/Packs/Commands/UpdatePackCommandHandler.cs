@@ -327,6 +327,24 @@ internal sealed class UpdatePackCommandHandler(
         CancellationToken cancellationToken
     )
     {
+        // Links ignore pack-only values, but an invalid value must still fail before a link changes.
+        var optionError = PackInstallationRequest.FindInputError(
+            updateOptions.Parameters,
+            updateOptions.NoVariables,
+            updateOptions.SkippedVariables
+        )
+            ?? await linkCommandDispatcher.FindPackOnlyOptionErrorAsync(
+                workspaceDirectory,
+                referenceValues,
+                "updates",
+                dryRun,
+                updateOptions.RemoveModified
+            );
+        if (optionError is not null)
+        {
+            return console.Fail(optionError);
+        }
+
         for (var index = 0; index < referenceValues.Length; index++)
         {
             var referenceValue = referenceValues[index];
@@ -334,9 +352,7 @@ internal sealed class UpdatePackCommandHandler(
                 workspaceDirectory,
                 referenceValue,
                 targetRemapping,
-                updateOptions.SaveRemapping,
-                dryRun,
-                updateOptions.RemoveModified
+                updateOptions.SaveRemapping
             );
             if (linkExitCode is not null)
             {

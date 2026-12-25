@@ -13,23 +13,49 @@ internal sealed class LinkCommandDispatcher(
     CliConsole console
 )
 {
+    /// <summary>
+    /// Finds a configured link among the references that cannot honor a pack-only option. Commands
+    /// check this for all references first, so none is processed when one of them is rejected.
+    /// </summary>
+    public async Task<string?> FindPackOnlyOptionErrorAsync(
+        string projectDirectory,
+        IEnumerable<string> names,
+        string operation,
+        bool dryRun,
+        bool removeModified = false
+    )
+    {
+        var option =
+            dryRun ? "--dry-run"
+            : removeModified ? "--remove-modified"
+            : null;
+        if (option is null)
+        {
+            return null;
+        }
+
+        foreach (var name in names)
+        {
+            if (await IsConfiguredLinkAsync(projectDirectory, name))
+            {
+                return $"{option} is not available for named link {operation}.";
+            }
+        }
+
+        return null;
+    }
+
     public async Task<int?> TryInstallAsync(
         string projectDirectory,
         string name,
         bool adoptExisting,
         ManagedFileTargetRemapping targetRemapping,
-        bool saveRemapping,
-        bool dryRun
+        bool saveRemapping
     )
     {
         if (!await IsConfiguredLinkAsync(projectDirectory, name))
         {
             return null;
-        }
-
-        if (dryRun)
-        {
-            return console.Fail("--dry-run is not available for named link installs.");
         }
 
         TimeSpan? managedFileChangesDuration = null;
@@ -57,24 +83,12 @@ internal sealed class LinkCommandDispatcher(
         string projectDirectory,
         string name,
         ManagedFileTargetRemapping targetRemapping,
-        bool saveRemapping,
-        bool dryRun,
-        bool removeModified
+        bool saveRemapping
     )
     {
         if (!await IsConfiguredLinkAsync(projectDirectory, name))
         {
             return null;
-        }
-
-        if (dryRun)
-        {
-            return console.Fail("--dry-run is not available for named link updates.");
-        }
-
-        if (removeModified)
-        {
-            return console.Fail("--remove-modified is not available for named link updates.");
         }
 
         var exitCode = await linkLifecycleService.UpdateAsync(

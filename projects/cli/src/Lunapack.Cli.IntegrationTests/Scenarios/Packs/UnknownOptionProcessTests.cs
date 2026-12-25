@@ -152,9 +152,43 @@ public sealed class UnknownOptionProcessTests
     }
 
     [Test]
+    [Arguments("install raw-link -sv --bogus", "Invalid skipped variable '--bogus'.")]
+    [Arguments("install raw-link -p --bogus", "Invalid parameter '--bogus'.")]
+    public async Task Install_WhenLinkIsGivenInvalidPackInput_ChangesNothing(
+        string command,
+        string error
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(workspace.Path, command, error);
+    }
+
+    [Test]
+    [Arguments("update raw-link -sv --bogus", "Invalid skipped variable '--bogus'.")]
+    [Arguments("update raw-link --parameter --bogus", "Invalid parameter '--bogus'.")]
+    [Arguments("uninstall raw-link -sv --dry-run", "Invalid skipped variable '--dry-run'.")]
+    [Arguments("update raw-link --dry-run", "--dry-run is not available for named link updates.")]
+    [Arguments("update first raw-link -D", "--dry-run is not available for named link updates.")]
+    [Arguments(
+        "update first raw-link --remove-modified",
+        "--remove-modified is not available for named link updates."
+    )]
+    public async Task InstalledRoots_WhenLinkCannotUseOption_ChangesNothing(
+        string command,
+        string error
+    )
+    {
+        using var workspace = await CreateInstalledWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(workspace.Path, command, error);
+    }
+
+    [Test]
     [Arguments("install raw-link -D")]
     [Arguments("install raw-link --dry-run")]
     [Arguments("install -D raw-link first")]
+    [Arguments("install first raw-link -D")]
     public async Task Install_WhenLinkIsPreviewed_ChangesNothing(string command)
     {
         using var workspace = await CreateWorkspaceAsync();

@@ -147,6 +147,17 @@ internal sealed class InstallPackCommandHandler(
             projectDirectory,
             parseResult.GetValue(workspaceOption)
         );
+        var linkOptionError = await linkCommandDispatcher.FindPackOnlyOptionErrorAsync(
+            workspaceDirectory,
+            packReferences,
+            "installs",
+            dryRun
+        );
+        if (linkOptionError is not null)
+        {
+            return console.Fail(linkOptionError);
+        }
+
         foreach (var packReference in packReferences)
         {
             var exitCode = await InstallAsync(
@@ -328,38 +339,49 @@ internal sealed class InstallPackCommandHandler(
             return console.Fail(remapping.Error);
         }
 
+        // Links ignore pack-only values, but an invalid value must still fail before a link changes.
+        var installationRequest = CreateInstallationRequest(
+            workspaceDirectory,
+            packReference,
+            destination,
+            directoryRemappings,
+            fileRemappings,
+            adoptExisting,
+            parameters,
+            noVariables,
+            skippedVariables,
+            scriptMode,
+            skipInstructions,
+            saveRemapping
+        );
+        if (installationRequest.Value is not { } request)
+        {
+            return console.Fail(installationRequest.Error);
+        }
+
         var linkExitCode = await linkCommandDispatcher.TryInstallAsync(
             workspaceDirectory,
             packReference,
             adoptExisting,
             targetRemapping,
-            saveRemapping,
-            dryRun
+            saveRemapping
         );
         if (linkExitCode is not null)
         {
             return linkExitCode.Value;
         }
 
-        return await PrepareAndInstallPackAsync(
+        return await RunPreparedInstallAsync(
             workspaceDirectory,
-            packReference,
-            destination,
-            directoryRemappings,
-            fileRemappings,
-            saveRemapping,
-            adoptExisting,
-            parameters,
-            promptParameters,
-            noVariables,
-            skippedVariables,
-            scriptMode,
-            skipInstructions,
+            request with
+            {
+                AcceptSources = acceptSources,
+                AllowHiddenCharacters = allowHiddenCharacters,
+            },
             dryRun,
             noFileChangeOutput,
-            acceptSources,
-            allowHiddenCharacters,
             skipInstalledRoots,
+            promptParameters,
             cancellationToken
         );
     }
@@ -390,63 +412,6 @@ internal sealed class InstallPackCommandHandler(
         }
 
         return remapping;
-    }
-
-    private async Task<int> PrepareAndInstallPackAsync(
-        string workspaceDirectory,
-        string packReference,
-        string? destination,
-        string[] directoryRemappings,
-        string[] fileRemappings,
-        bool saveRemapping,
-        bool adoptExisting,
-        string[] parameters,
-        bool promptParameters,
-        bool noVariables,
-        string[] skippedVariables,
-        ScriptExecutionMode scriptMode,
-        bool skipInstructions,
-        bool dryRun,
-        bool noFileChangeOutput,
-        bool acceptSources,
-        bool allowHiddenCharacters,
-        bool skipInstalledRoots,
-        CancellationToken cancellationToken
-    )
-    {
-        var installationRequest = CreateInstallationRequest(
-            workspaceDirectory,
-            packReference,
-            destination,
-            directoryRemappings,
-            fileRemappings,
-            adoptExisting,
-            parameters,
-            noVariables,
-            skippedVariables,
-            scriptMode,
-            skipInstructions,
-            saveRemapping
-        );
-        if (installationRequest.Value is not { } request)
-        {
-            return console.Fail(installationRequest.Error);
-        }
-
-        request = request with
-        {
-            AcceptSources = acceptSources,
-            AllowHiddenCharacters = allowHiddenCharacters,
-        };
-        return await RunPreparedInstallAsync(
-            workspaceDirectory,
-            request,
-            dryRun,
-            noFileChangeOutput,
-            skipInstalledRoots,
-            promptParameters,
-            cancellationToken
-        );
     }
 
     private static string? GetParameterPromptOptionError(
