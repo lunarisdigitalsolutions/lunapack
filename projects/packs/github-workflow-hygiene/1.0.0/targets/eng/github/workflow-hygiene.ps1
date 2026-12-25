@@ -5,11 +5,12 @@
   Checks the GitHub Actions workflows of this repository.
 
 .DESCRIPTION
-  Runs three checks on the files in .github/workflows and on the action
-  files below .github/actions:
+  Runs three checks on the files in .github/workflows and on every action
+  file (action.yml or action.yaml) in the repository:
 
   - "pins": every action that is not part of this repository is pinned to a
-    full commit SHA, and every container image to a digest.
+    full commit SHA, and every container image of a job, a service, or a
+    step to a digest.
   - "actionlint": actionlint finds no error in a workflow.
   - "zizmor": zizmor finds no security problem in a workflow, an action, or
     the Dependabot configuration.
@@ -73,64 +74,247 @@ $runError = 2
 
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 
+# Folders that hold no workflow or action file of this repository.
+$skippedFolders = '.git', '.tools', 'node_modules'
+
 # Returns the workflow files and the action files, relative to the root.
+# GitHub reads workflows only from .github/workflows. An action can be in
+# any folder, so the whole repository is searched for action files.
 function Get-WorkflowFiles {
     $files = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
     $workflows = Join-Path $root '.github/workflows'
     if (Test-Path -LiteralPath $workflows -PathType Container) {
-        Get-ChildItem -LiteralPath $workflows -File |
+        Get-ChildItem -LiteralPath $workflows -File -Force |
             Where-Object { $_.Extension -cin '.yml', '.yaml' } |
             ForEach-Object { $null = $files.Add(".github/workflows/$($_.Name)") }
     }
-    $actions = Join-Path $root '.github/actions'
-    if (Test-Path -LiteralPath $actions -PathType Container) {
-        Get-ChildItem -LiteralPath $actions -File -Recurse |
-            Where-Object { $_.Name -cin 'action.yml', 'action.yaml' } |
-            ForEach-Object { $null = $files.Add([System.IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/')) }
-    }
-    foreach ($name in 'action.yml', 'action.yaml') {
-        if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) {
-            $null = $files.Add($name)
+    $folders = [System.Collections.Generic.Stack[string]]::new()
+    $folders.Push($root)
+    while ($folders.Count -gt 0) {
+        $folder = $folders.Pop()
+        foreach ($entry in Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue) {
+            if ($entry.PSIsContainer) {
+                # A link to a folder is not followed.
+                if ($entry.Name -cnotin $skippedFolders -and -not $entry.LinkType) {
+                    $folders.Push($entry.FullName)
+                }
+            }
+            elseif ($entry.Name -cin 'action.yml', 'action.yaml') {
+                $null = $files.Add([System.IO.Path]::GetRelativePath($root, $entry.FullName).Replace('\', '/'))
+            }
         }
     }
     return @($files)
 }
 
-# Reports every "uses:" that can change without a change to this repository.
-# Returns the number of findings.
+# Returns a line of YAML without its comment.
+function Remove-YamlComment {
+    param([string] $Line)
+
+    $quote = [char] 0
+    for ($index = 0; $index -lt $Line.Length; $index++) {
+        $character = $Line[$index]
+        if ($quote -ne [char] 0) {
+            if ($character -eq '\' -and $quote -eq '"') {
+                $index++
+            }
+            elseif ($character -eq $quote) {
+                $quote = [char] 0
+            }
+            continue
+        }
+        $atStart = $index -eq 0 -or " `t{[,:".Contains($Line[$index - 1])
+        if (($character -eq '"' -or $character -eq "'") -and $atStart) {
+            $quote = $character
+        }
+        elseif ($character -eq '#' -and ($index -eq 0 -or [char]::IsWhiteSpace($Line[$index - 1]))) {
+            return $Line.Substring(0, $index)
+        }
+    }
+    return $Line
+}
+
+# Returns how many flow collections ("{" and "[") a text opens, minus how
+# many it closes. Brackets inside quotes do not count.
+function Get-FlowChange {
+    param([string] $Text)
+
+    $change = 0
+    $quote = [char] 0
+    foreach ($character in $Text.ToCharArray()) {
+        if ($quote -ne [char] 0) {
+            if ($character -eq $quote) { $quote = [char] 0 }
+        }
+        elseif ($character -eq '"' -or $character -eq "'") { $quote = $character }
+        elseif ($character -eq '{' -or $character -eq '[') { $change++ }
+        elseif ($character -eq '}' -or $character -eq ']') { $change-- }
+    }
+    return $change
+}
+
+# Returns what is wrong with one reference, or $null when it is pinned.
+# "uses" is the value of a "uses:" key, and "image" is a container image.
+function Get-PinProblem {
+    param([string] $Kind, [string] $Value)
+
+    $value = $Value.Trim()
+    if ($value.Length -ge 2 -and $value[0] -eq $value[-1] -and '"'''.Contains($value[0])) {
+        $value = $value.Substring(1, $value.Length - 2)
+    }
+    # A value on the next line, in a block, or behind an anchor is valid
+    # YAML that this check does not read. It asks for the plain form.
+    if ($value -eq '' -or $value -cmatch '^[|>&*!]') {
+        return "'$Kind' has no plain value on the same line. Write the pinned reference directly behind '${Kind}:'."
+    }
+    if ($Kind -ceq 'image') {
+        # The value of an expression is not known here.
+        if ($value.Contains('${{')) {
+            return $null
+        }
+        if ($value -cnotmatch '@sha256:[0-9a-f]{64}$') {
+            return "'$value' is not pinned to a digest. Use <image>@sha256:<digest>."
+        }
+        return $null
+    }
+    # An action or a workflow of this repository changes only with a commit
+    # to this repository.
+    if ($value -cmatch '^\.\.?/') {
+        return $null
+    }
+    if ($value -cmatch '^docker://') {
+        if ($value -cnotmatch '@sha256:[0-9a-f]{64}$') {
+            return "'$value' is not pinned to a digest. Use docker://<image>@sha256:<digest>."
+        }
+        return $null
+    }
+    if ($value -cnotmatch '^[^@\s]+@[0-9a-f]{40}$') {
+        return "'$value' is not pinned to a full commit SHA. Use <owner>/<repository>@<40 hexadecimal digits> and add the version as a comment."
+    }
+    return $null
+}
+
+# Reports every "uses:" and every container image that can change without a
+# change to this repository. Returns the number of findings.
+#
+# PowerShell has no YAML parser, so this reads the files line by line. It
+# knows keys in block style and in flow style ("{ uses: ... }"), keys in
+# quotes, comments, and block scalars such as "run: |", whose text it skips.
 function Test-Pins {
     param([string[]] $Files)
 
+    # A key in block style: the key, and what follows the colon.
+    $keyPattern = '^(?<quote>[''"]?)(?<key>[^\s''":{}\[\],&*!|>%@`#-][^''":]*?)\k<quote>\s*:(?:\s+(?<rest>.*))?$'
+    # A key in flow style, at the start of a line or behind "{", "[" or ",".
+    $flowPattern = '(?:^\s*|(?<=[{\[,]\s*))(?<quote>[''"]?)(?<key>uses|image|container)\k<quote>\s*:\s*(?<value>"[^"]*"|''[^'']*''|[^\s,}\]]*)'
+    # Below these keys, "uses" and "image" are names that a project chose.
+    $valueKeys = 'with', 'env', 'secrets', 'inputs', 'outputs', 'vars'
+
     $findings = 0
     foreach ($file in $Files) {
+        $isAction = ($file -split '/')[-1] -cin 'action.yml', 'action.yaml'
+        # The keys above the current line, each with its column.
+        $stack = [System.Collections.Generic.List[object]]::new()
+        $scalarColumn = -1
+        $depth = 0
         $number = 0
-        foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $root $file))) {
+        foreach ($raw in [System.IO.File]::ReadAllLines((Join-Path $root $file))) {
             $number++
-            if ($line -cnotmatch '^\s*(?:-\s+)?[''"]?uses[''"]?\s*:\s*(.*)$') {
-                continue
-            }
-            $value = ($Matches[1] -replace '\s+#.*$', '').Trim().Trim('''', '"')
-            # An action or a workflow of this repository changes only with a
-            # commit to this repository.
-            if ($value -cmatch '^\.\.?/') {
-                continue
-            }
-            if ($value -cmatch '^docker://') {
-                if ($value -cnotmatch '@sha256:[0-9a-f]{64}$') {
-                    $findings++
-                    Write-Host "${file}:${number}: '$value' is not pinned to a digest. Use docker://<image>@sha256:<digest>."
+            $indent = $raw.Length - $raw.TrimStart(' ').Length
+            if ($scalarColumn -ge 0) {
+                # The text of a block scalar is indented more than its key.
+                if ($raw.Trim() -eq '' -or $indent -gt $scalarColumn) {
+                    continue
                 }
+                $scalarColumn = -1
+            }
+            $line = (Remove-YamlComment $raw).TrimEnd()
+            if ($line.Trim() -eq '') {
                 continue
             }
-            if ($value -cnotmatch '^[^@\s]+@[0-9a-f]{40}$') {
-                $findings++
-                Write-Host "${file}:${number}: '$value' is not pinned to a full commit SHA. Use <owner>/<repository>@<40 hexadecimal digits> and add the version as a comment."
+            # The column of the key or value, behind the dashes of a list.
+            $column = ($line -replace '^(\s*(?:-\s+)*).*$', '$1').Length
+            $content = $line.Substring($column)
+            $problems = [System.Collections.Generic.List[string]]::new()
+
+            $key = $null
+            $rest = $content
+            $parents = @($stack | ForEach-Object { $_.Key })
+            if ($depth -eq 0 -and $content -cmatch $keyPattern) {
+                $key = $Matches['key']
+                $rest = ([string] $Matches['rest']).Trim()
+                while ($stack.Count -gt 0 -and $stack[$stack.Count - 1].Column -ge $column) {
+                    $stack.RemoveAt($stack.Count - 1)
+                }
+                $parents = @($stack | ForEach-Object { $_.Key })
+                $stack.Add([pscustomobject]@{ Column = $column; Key = $key })
+            }
+            if ($rest -cmatch '^[|>][+-]?[0-9]?[+-]?$') {
+                $scalarColumn = $null -ne $key ? $column : $indent
+            }
+
+            $flowText = if ($depth -gt 0) { $content } elseif ($rest -cmatch '^[{\[]') { $rest } else { '' }
+            if ($null -ne $key -and $flowText -eq '') {
+                $inJob = $parents.Count -ge 2 -and $parents[0] -ceq 'jobs'
+                if ($key -ceq 'uses' -and ($parents.Count -eq 0 -or $parents[-1] -cnotin $valueKeys)) {
+                    $problems.Add((Get-PinProblem 'uses' $rest))
+                }
+                elseif ($key -ceq 'container' -and $inJob -and $parents.Count -eq 2 -and $rest -ne '') {
+                    # The short form: "container: <image>".
+                    $problems.Add((Get-PinProblem 'image' $rest))
+                }
+                elseif ($key -ceq 'image') {
+                    $ofContainer = $inJob -and $parents.Count -eq 3 -and $parents[2] -ceq 'container'
+                    $ofService = $inJob -and $parents.Count -eq 4 -and $parents[2] -ceq 'services'
+                    if ($ofContainer -or $ofService) {
+                        $problems.Add((Get-PinProblem 'image' $rest))
+                    }
+                    elseif ($isAction -and $parents.Count -eq 1 -and $parents[0] -ceq 'runs' -and $rest.Trim('''', '"') -cmatch '^docker://') {
+                        # An action that runs in a container. A Dockerfile of
+                        # this repository needs no pin.
+                        $problems.Add((Get-PinProblem 'uses' $rest))
+                    }
+                }
+            }
+            if ($flowText -ne '') {
+                # In flow style the check does not know the keys between the
+                # last key in block style and this one. It reads every
+                # "uses", and every image at a place where a job can have a
+                # container or a service.
+                $context = @($stack | ForEach-Object { $_.Key })
+                $inJobs = $context.Count -ge 1 -and $context[0] -ceq 'jobs'
+                $imagePlace = $inJobs -and ($context.Count -le 2 -or $context[2] -cin 'container', 'services')
+                foreach ($match in [regex]::Matches($flowText, $flowPattern)) {
+                    $name = $match.Groups['key'].Value
+                    $value = $match.Groups['value'].Value
+                    if ($name -ceq 'uses') {
+                        $problems.Add((Get-PinProblem 'uses' $value))
+                    }
+                    elseif ($value -cmatch '^[{\[]') {
+                        continue
+                    }
+                    elseif ($name -ceq 'image' -and $imagePlace) {
+                        $problems.Add((Get-PinProblem 'image' $value))
+                    }
+                    elseif ($name -ceq 'image' -and $isAction -and $value.Trim('''', '"') -cmatch '^docker://') {
+                        $problems.Add((Get-PinProblem 'uses' $value))
+                    }
+                    elseif ($name -ceq 'container' -and $inJobs -and $context.Count -le 2 -and $value -ne '') {
+                        $problems.Add((Get-PinProblem 'image' $value))
+                    }
+                }
+                $depth = [Math]::Max(0, $depth + (Get-FlowChange $flowText))
+            }
+
+            foreach ($problem in $problems) {
+                if ($problem) {
+                    $findings++
+                    Write-Host "${file}:${number}: $problem"
+                }
             }
         }
     }
     return $findings
 }
-
 # Returns the path of a program in .tools, and downloads it when it is not
 # there yet.
 function Get-Tool {
