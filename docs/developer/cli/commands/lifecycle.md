@@ -20,6 +20,12 @@ approval, script authorization, hook execution, or mutation. With
 `policy.enforcement: report`, findings warn and planning continues. With
 `block`, planning stops unless the exact finding has an active waiver.
 
+A `--destination` that starts with a dash is rejected, because it is usually a
+misplaced option. For a directory with such a name, put `./` before it, as in
+`--destination ./-drafts`. See
+[pack references and options](../commands.md) for all checks that run before the
+first reference is processed.
+
 ## `luna update`
 
 ```text

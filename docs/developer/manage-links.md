@@ -85,6 +85,11 @@ lock entry. An already absent target needs no file action. `--dry-run` and
 options, and installs that name a link reject `--dry-run`. Luna checks this
 before it processes any pack or link in the command.
 
+Links ignore `--destination`, `--no-variables`, and well-formed `--parameter` and
+`--skip-variable` values, also in combinations that packs reject. Malformed
+values, and a `--destination` that starts with a dash, still fail before the link
+changes. To place link files elsewhere, use a remapping.
+
 ## Remove or recover
 
 Use uninstall when a link is installed:

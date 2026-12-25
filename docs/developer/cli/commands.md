@@ -615,16 +615,31 @@ without changing script consent behavior. Uninstall also accepts repeatable
 the first reference. They exit with code `1` and change nothing when:
 
 - an option is unknown;
-- an option that needs a value is followed by another option of the command, as
-  in `--destination --dry-run`. For a directory with such a name, use
+- the value of `--destination`, `--parameter`, `--skip-variable`, or `--scripts`
+  starts with `-` or a typographic dash, as in `--destination --dry-run`,
+  `-d=-D`, or `-d -1`. For a directory with such a name, put `./` before it:
   `--destination ./--dry-run`;
+- another option of the command, its short alias, or a bundle such as `-Da` is
+  in place of any other option value;
 - a reference is not `<id>` or `<id>@<version>`. IDs consist of alphanumeric
   segments separated by single hyphens, and the version must be a semantic
   version;
+- the command names a reference, and a `--parameter` value is not
+  `<name>=<value>` or a `--skip-variable` value is not a variable name;
 - a reference names a configured link that cannot use a supplied option:
   `--dry-run` for `install`, `--dry-run` or `--remove-modified` for `update`.
 
-This check does not cover whether a pack or version exists or can be applied.
+The part of a `--parameter` value after `=` may start with a dash, as in
+`--parameter level=-1`. The source of a remapping may start with a dash too, so
+`--remap-file --name=value` is a remapping and not an unknown option.
+
+For links, `install` and `update` ignore well-formed `--parameter` and
+`--skip-variable` values and `--no-variables`, and `install` ignores
+`--destination`. Rules about combining these options, or about a destination
+outside the workspace, apply only when the command also names a pack. They are
+then checked before the first reference is processed.
+
+These checks do not cover whether a pack or version exists or can be applied.
 
 Lifecycle history is stored per user in
 `~/.lunapack/lifecycle-hook-history.jsonl` with at most 100 entries. It records
