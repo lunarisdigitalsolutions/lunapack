@@ -1,4 +1,4 @@
-﻿using Lunapack.Cli.Application;
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Project;
@@ -13,6 +13,37 @@ internal sealed class LinkCommandDispatcher(
     CliConsole console
 )
 {
+    /// <summary>
+    /// Selects the references that name a configured link. Commands use this to check the options
+    /// for all references first, so none is processed when one of them is rejected.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> FindConfiguredLinksAsync(
+        string projectDirectory,
+        IEnumerable<string> names
+    )
+    {
+        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        return loadedState.Value is { } state
+            ? [.. names.Where(name => IsConfiguredLink(state, name))]
+            : [];
+    }
+
+    public static string? FindPackOnlyOptionError(
+        IReadOnlyList<string> links,
+        string operation,
+        bool dryRun,
+        bool removeModified = false
+    )
+    {
+        var option =
+            dryRun ? "--dry-run"
+            : removeModified ? "--remove-modified"
+            : null;
+        return option is not null && links.Count > 0
+            ? $"{option} is not available for named link {operation}."
+            : null;
+    }
+
     public async Task<int?> TryInstallAsync(
         string projectDirectory,
         string name,
@@ -51,24 +82,12 @@ internal sealed class LinkCommandDispatcher(
         string projectDirectory,
         string name,
         ManagedFileTargetRemapping targetRemapping,
-        bool saveRemapping,
-        bool dryRun,
-        bool removeModified
+        bool saveRemapping
     )
     {
         if (!await IsConfiguredLinkAsync(projectDirectory, name))
         {
             return null;
-        }
-
-        if (dryRun)
-        {
-            return console.Fail("--dry-run is not available for named link updates.");
-        }
-
-        if (removeModified)
-        {
-            return console.Fail("--remove-modified is not available for named link updates.");
         }
 
         var exitCode = await linkLifecycleService.UpdateAsync(
@@ -105,10 +124,12 @@ internal sealed class LinkCommandDispatcher(
     private async Task<bool> IsConfiguredLinkAsync(string projectDirectory, string name)
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
-        return loadedState.Value is { } state
-            && state.Configuration.Links.ContainsKey(name)
-            && !state.LockFile.Packs.Exists(pack =>
-                string.Equals(pack.Id, name, StringComparison.Ordinal)
-            );
+        return loadedState.Value is { } state && IsConfiguredLink(state, name);
     }
+
+    private static bool IsConfiguredLink(ProjectState state, string name) =>
+        state.Configuration.Links.ContainsKey(name)
+        && !state.LockFile.Packs.Exists(pack =>
+            string.Equals(pack.Id, name, StringComparison.Ordinal)
+        );
 }

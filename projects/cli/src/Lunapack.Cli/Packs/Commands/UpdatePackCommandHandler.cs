@@ -54,6 +54,12 @@ internal sealed class UpdatePackCommandHandler(
             allowHiddenCharactersOption,
         };
         AddConfigurationOptions(command, configurationOptions);
+        command.RejectOptionsAsValues(
+            directoryOption: null,
+            configurationOptions.Parameter,
+            configurationOptions.SkipVariable,
+            scriptsOption
+        );
         command.SetAction(
             (parseResult, cancellationToken) =>
                 ExecuteCommandAsync(
@@ -326,6 +332,29 @@ internal sealed class UpdatePackCommandHandler(
         CancellationToken cancellationToken
     )
     {
+        var links = await linkCommandDispatcher.FindConfiguredLinksAsync(
+            workspaceDirectory,
+            referenceValues
+        );
+        // Links ignore pack-only options, so --no-variables conflicts with --skip-variable only
+        // when a pack is requested.
+        var requestsPack = links.Count < referenceValues.Length;
+        var optionError = PackInstallationRequest.FindInputError(
+            updateOptions.Parameters,
+            updateOptions.NoVariables && requestsPack,
+            updateOptions.SkippedVariables
+        )
+            ?? LinkCommandDispatcher.FindPackOnlyOptionError(
+                links,
+                "updates",
+                dryRun,
+                updateOptions.RemoveModified
+            );
+        if (optionError is not null)
+        {
+            return console.Fail(optionError);
+        }
+
         for (var index = 0; index < referenceValues.Length; index++)
         {
             var referenceValue = referenceValues[index];
@@ -333,9 +362,7 @@ internal sealed class UpdatePackCommandHandler(
                 workspaceDirectory,
                 referenceValue,
                 targetRemapping,
-                updateOptions.SaveRemapping,
-                dryRun,
-                updateOptions.RemoveModified
+                updateOptions.SaveRemapping
             );
             if (linkExitCode is not null)
             {
@@ -383,6 +410,7 @@ internal sealed class UpdatePackCommandHandler(
             Description = "Pack IDs, optionally followed by @version.",
             HelpName = "pack-reference",
         };
+        argument.RejectInvalidPackReferences();
         argument.CompletionSources.Add(completionProvider.GetInstalledReferences);
         return argument;
     }

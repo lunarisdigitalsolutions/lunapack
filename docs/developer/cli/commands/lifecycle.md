@@ -14,11 +14,17 @@ Key options include `--dry-run`, `--destination`, `--adopt-existing`,
 `--save-remap`, `--accept-sources`, and `--allow-hidden-characters`.
 
 Install resolves and applies each requested pack. `--dry-run` performs planning
-without file or state changes. Script modes are `prompt`, `run`, and `skip`.
-Project policy is evaluated before source approval, script authorization, hook
-execution, or mutation. With `policy.enforcement: report`, findings warn and
-planning continues. With `block`, planning stops unless the exact finding has
-an active waiver.
+without file or state changes for packs and is rejected for links. Script modes
+are `prompt`, `run`, and `skip`. Project policy is evaluated before source
+approval, script authorization, hook execution, or mutation. With
+`policy.enforcement: report`, findings warn and planning continues. With
+`block`, planning stops unless the exact finding has an active waiver.
+
+A `--destination` that starts with a dash is rejected, because it is usually a
+misplaced option. For a directory with such a name, put `./` before it, as in
+`--destination ./-drafts`. See
+[pack references and options](../commands.md) for all checks that run before the
+first reference is processed.
 
 ## `luna update`
 

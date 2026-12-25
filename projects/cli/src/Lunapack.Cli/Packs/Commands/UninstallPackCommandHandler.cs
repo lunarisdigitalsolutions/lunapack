@@ -28,6 +28,7 @@ internal sealed class UninstallPackCommandHandler(
             Description = "Pack IDs, optionally followed by @version.",
             HelpName = "pack-reference",
         };
+        packReferenceArgument.RejectInvalidPackReferences();
         packReferenceArgument.CompletionSources.Add(completionProvider.GetInstalledReferences);
         var parameterOption = new Option<string[]>("--parameter", "-p")
         {
@@ -61,6 +62,12 @@ internal sealed class UninstallPackCommandHandler(
             scriptsOption,
             skipInstructionsOption,
         };
+        command.RejectOptionsAsValues(
+            directoryOption: null,
+            parameterOption,
+            skipVariableOption,
+            scriptsOption
+        );
         var options = (
             PackReferences: packReferenceArgument,
             Parameters: parameterOption,

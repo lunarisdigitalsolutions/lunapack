@@ -32,6 +32,38 @@ Update this section before creating a release tag.
   to `resource-limits.pack-manifest-bytes`, so it normally finds the earlier
   version. When it does not and the history is larger than it reads, it
   warns "Unable to verify that ... existed" instead.
+- `luna install`, `luna update`, and `luna uninstall` now reject an unknown option
+  before they change anything, with exit code `1` and "Unrecognized command or
+  argument '--dry-run'". Before, they read it as a pack ID and failed only after
+  they had processed the packs and links before it. For example,
+  `luna uninstall <pack> --dry-run` removed the pack. `luna trust pack` and
+  `luna trust revoke pack` now reject unknown options too.
+- The same commands now reject an option in place of an option value. This also
+  covers short aliases, bundles such as `-Da`, and the forms `-d=-D`, `-d:-D`, and
+  `--destination:--dry-run`. Before, `luna install <pack> --destination --dry-run`
+  installed the pack into a directory named `--dry-run`.
+- `luna install --destination` (`-d`) now rejects every value that starts with `-`
+  or a typographic dash, for example `--dryrun` or `-1`. For a directory with such
+  a name, put `./` before it: `--destination ./-1`. The `--parameter`,
+  `--skip-variable`, and `--scripts` options of `install`, `update`, and
+  `uninstall` reject such values too, but `--parameter level=-1` stays valid.
+- `luna install`, `luna update`, and `luna uninstall` now check the syntax of all
+  references before they process the first one. A reference such as `/D`,
+  `pack@latest`, or `–dry-run` with a typographic dash now changes nothing.
+  Before, the packs and links before it were processed. A valid reference that
+  fails later, for example an unknown pack, still leaves earlier ones applied.
+- `luna install <link> --dry-run` (`-D`) now fails without changing files or
+  state. Before, it ignored the option and installed the link.
+- `luna install` and `luna update` now check the options for all references before
+  they process the first one. For example, `luna update <pack> <link>` with
+  `--remove-modified` no longer updates the pack before it fails, and
+  `luna install <link> <pack>` with `--no-variables --skip-variable <name>` no
+  longer installs the link. `luna update <pack>` now also reports invalid
+  `--parameter` and `--skip-variable` input when the pack is current.
+- `luna install <link>` and `luna update <link>` now reject a `--parameter` that is
+  not `<name>=<value>` and a `--skip-variable` that is not a variable name.
+  Before, they ignored them and changed the link. Well-formed values are still
+  ignored for links.
 
 ## Version 1.13.0 - 2026-12-24
 

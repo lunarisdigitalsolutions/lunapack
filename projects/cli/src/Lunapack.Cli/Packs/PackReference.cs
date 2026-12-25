@@ -1,4 +1,7 @@
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Packs.Manifest;
+using NuGet.Versioning;
 
 namespace Lunapack.Cli.Packs;
 
@@ -24,5 +27,32 @@ internal sealed record PackReference(string Id, string? Version)
         return ManifestOperationResult<PackReference>.Success(
             new PackReference(value[..versionSeparator], value[(versionSeparator + 1)..])
         );
+    }
+
+    /// <summary>
+    /// Describes why a value cannot name any pack or link, or returns <see langword="null"/>.
+    /// Pack manifests and link definitions only allow IDs with this syntax, and a version that
+    /// is not a NuGet version never matches a release.
+    /// </summary>
+    public static string? FindSyntaxError(string value)
+    {
+        var parsed = Parse(value);
+        if (parsed.Value is not { } reference)
+        {
+            return parsed.Error;
+        }
+
+        // The pack-ID pattern tolerates one trailing line feed.
+        if (!ManifestModelValidator.IsPackId(reference.Id) || reference.Id.EndsWith('\n'))
+        {
+            var hint = UnknownOptionValidation.StartsWithUnicodeDash(value)
+                ? " Options start with '-' or '--', not with a typographic dash."
+                : string.Empty;
+            return $"Invalid pack reference '{value}'.{hint}";
+        }
+
+        return reference.Version is null || NuGetVersion.TryParse(reference.Version, out _)
+            ? null
+            : $"Invalid pack reference '{value}'. Version '{reference.Version}' is not a valid semantic version.";
     }
 }

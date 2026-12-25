@@ -120,6 +120,15 @@ internal sealed record PackInstallationRequest(
             );
     }
 
+    /// <summary>
+    /// Validates parameter and variable input without a pack reference.
+    /// </summary>
+    public static string? FindInputError(
+        IEnumerable<string> parameterValues,
+        bool noVariables,
+        IEnumerable<string> skippedVariables
+    ) => ParseInputs(parameterValues, noVariables, skippedVariables).Error;
+
     private static PackInstallationRequest CreateRequest(
         PackReference packReference,
         string? destination,

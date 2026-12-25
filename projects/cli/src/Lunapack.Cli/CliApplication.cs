@@ -134,6 +134,25 @@ internal sealed class CliApplication(
         return commandExitCode;
     }
 
+    /// <summary>
+    /// Creates the complete command tree without running a command, so that every command,
+    /// including hidden ones, can be inspected. Do not invoke it, because its services are disposed.
+    /// </summary>
+    internal RootCommand CreateCommandTree(string projectDirectory)
+    {
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        using var services = CreateCommandServices(console, new NextStepRenderer(console));
+        return CreateRootCommand(
+            projectDirectory,
+            console,
+            CreateSuppressNextStepsOption(),
+            CreateWorkspaceOption(),
+            services,
+            TextWriter.Null,
+            TextWriter.Null
+        );
+    }
+
     private async Task<int?> TryRunStateIndependentAsync(
         string[] args,
         string projectDirectory,

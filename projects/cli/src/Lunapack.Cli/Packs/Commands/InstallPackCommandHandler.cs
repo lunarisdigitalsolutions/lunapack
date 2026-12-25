@@ -63,6 +63,12 @@ internal sealed class InstallPackCommandHandler(
             skipInstructionsOption,
             allowHiddenCharactersOption,
         };
+        command.RejectOptionsAsValues(
+            directoryOption: destinationOption,
+            parameterOption,
+            skipVariableOption,
+            scriptsOption
+        );
         command.SetAction(
             (parseResult, cancellationToken) =>
                 ExecuteCommandAsync(
@@ -146,6 +152,22 @@ internal sealed class InstallPackCommandHandler(
             projectDirectory,
             parseResult.GetValue(workspaceOption)
         );
+        var validationFailure = await ValidateRequestAsync(
+            workspaceDirectory,
+            packReferences,
+            dryRun,
+            parseResult.GetValue(destinationOption),
+            parseResult.GetValue(remapDirectoryOption) ?? [],
+            parseResult.GetValue(remapFileOption) ?? [],
+            parseResult.GetValue(parameterOption) ?? [],
+            parseResult.GetValue(noVariablesOption),
+            parseResult.GetValue(skipVariableOption) ?? []
+        );
+        if (validationFailure is not null)
+        {
+            return validationFailure.Value;
+        }
+
         foreach (var packReference in packReferences)
         {
             var exitCode = await InstallAsync(
@@ -188,6 +210,7 @@ internal sealed class InstallPackCommandHandler(
             Description = "Pack IDs, optionally followed by @version.",
             HelpName = "pack-reference",
         };
+        argument.RejectInvalidPackReferences();
         argument.CompletionSources.Add(completionProvider.GetInstallReferences);
         return argument;
     }
@@ -287,6 +310,65 @@ internal sealed class InstallPackCommandHandler(
             Description = "Continue after reviewing high-confidence hidden Unicode findings.",
         };
 
+    /// <summary>
+    /// Reports missing sources and invalid options before any reference is processed. Links ignore
+    /// most pack-only options, so rules about their combination or meaning apply only when a pack
+    /// is requested.
+    /// </summary>
+    private async Task<int?> ValidateRequestAsync(
+        string workspaceDirectory,
+        string[] packReferences,
+        bool dryRun,
+        string? destination,
+        string[] directoryRemappings,
+        string[] fileRemappings,
+        string[] parameters,
+        bool noVariables,
+        string[] skippedVariables
+    )
+    {
+        var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(workspaceDirectory);
+        if (prerequisiteFailure is not null)
+        {
+            return prerequisiteFailure.Value;
+        }
+
+        var links = await linkCommandDispatcher.FindConfiguredLinksAsync(
+            workspaceDirectory,
+            packReferences
+        );
+        if (
+            LinkCommandDispatcher.FindPackOnlyOptionError(links, "installs", dryRun) is
+            { } linkOptionError
+        )
+        {
+            return console.Fail(linkOptionError);
+        }
+
+        var requestedPack = packReferences.Except(links, StringComparer.Ordinal).FirstOrDefault();
+        var inputError = requestedPack is null
+            ? PackInstallationRequest.FindInputError(
+                parameters,
+                noVariables: false,
+                skippedVariables
+            )
+            : PackInstallationRequest
+                .Create(
+                    fileSystem,
+                    workspaceDirectory,
+                    requestedPack,
+                    destination,
+                    adoptExisting: false,
+                    parameters,
+                    noVariables,
+                    skippedVariables,
+                    directoryRemappings,
+                    fileRemappings
+                )
+                .Error;
+        return inputError is null ? null : console.Fail(inputError);
+    }
+
     private async Task<int> InstallAsync(
         string workspaceDirectory,
         string packReference,
@@ -309,12 +391,6 @@ internal sealed class InstallPackCommandHandler(
         CancellationToken cancellationToken
     )
     {
-        var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(workspaceDirectory);
-        if (prerequisiteFailure is not null)
-        {
-            return prerequisiteFailure.Value;
-        }
-
         var remapping = CreateTargetRemapping(
             workspaceDirectory,
             directoryRemappings,
