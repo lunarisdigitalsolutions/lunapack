@@ -140,36 +140,87 @@ if (args[0] === 'api') {
 }
 
 if (args[0] === 'label') {
-  const find = (name) =>
-    state.labels.findIndex(
-      (label) => label.name.toLowerCase() === name.toLowerCase()
-    )
+  // Reads the arguments as gh does: an argument that starts with "-" is an
+  // option, until "--" ends the options. Everything else is a name.
+  const withValue = {
+    create: ['--repo', '--color', '--description'],
+    edit: ['--repo', '--color', '--description', '--name'],
+    delete: ['--repo'],
+    list: ['--repo', '--json', '--limit']
+  }[args[1]]
+  const withoutValue = { create: ['--force'], delete: ['--yes'] }[args[1]] ?? []
+  if (!withValue) {
+    fail(`unknown command "${args[1]}" for "gh label"`)
+  }
+  const options = {}
+  const names = []
+  for (let index = 2; index < args.length; index += 1) {
+    const argument = args[index]
+    if (argument === '--') {
+      names.push(...args.slice(index + 1))
+      break
+    }
+    if (!argument.startsWith('-')) {
+      names.push(argument)
+    } else if (withValue.includes(argument)) {
+      if (index + 1 >= args.length) {
+        fail(`flag needs an argument: ${argument}`)
+      }
+      options[argument] = args[(index += 1)]
+    } else if (withoutValue.includes(argument)) {
+      options[argument] = true
+    } else {
+      fail(`unknown flag: ${argument}`)
+    }
+  }
   if (args[1] === 'list') {
+    if (names.length !== 0) {
+      fail('accepts 0 arg(s)')
+    }
     print(state.labels)
     process.exit(0)
   }
+  if (names.length !== 1) {
+    fail(`accepts 1 arg(s), received ${names.length}`)
+  }
+  if (options['--repo'] !== state.repository) {
+    fail('gh: Not Found (HTTP 404)')
+  }
+  const index = state.labels.findIndex(
+    (label) => label.name.toLowerCase() === names[0].toLowerCase()
+  )
   if (!state.canWriteLabels) {
     fail('gh: Resource not accessible (HTTP 403)')
   }
   if (args[1] === 'create') {
+    if (index >= 0) {
+      fail(`label with name "${names[0]}" already exists`)
+    }
     state.labels.push({
-      name: args[2],
-      color: option('--color'),
-      description: option('--description')
+      name: names[0],
+      color: options['--color'],
+      description: options['--description']
     })
     save()
     process.exit(0)
   }
+  if (index < 0) {
+    fail('gh: Not Found (HTTP 404)')
+  }
   if (args[1] === 'edit') {
-    Object.assign(state.labels[find(args[2])], {
-      color: option('--color'),
-      description: option('--description')
+    Object.assign(state.labels[index], {
+      color: options['--color'],
+      description: options['--description']
     })
     save()
     process.exit(0)
   }
   if (args[1] === 'delete') {
-    state.labels.splice(find(args[2]), 1)
+    // Without a terminal, gh deletes only with "--yes".
+    if (!options['--yes']) {
+      fail('--yes required when not running interactively')
+    }
+    state.labels.splice(index, 1)
     save()
     process.exit(0)
   }

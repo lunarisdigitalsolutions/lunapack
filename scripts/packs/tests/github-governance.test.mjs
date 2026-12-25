@@ -33,6 +33,7 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -93,7 +94,7 @@ function run(folder, command, args, options = {}) {
     cwd: folder,
     encoding: 'utf8',
     env: options.cleanEnv ?? { ...process.env, NO_COLOR: '1', ...options.env },
-    input: '',
+    input: options.input ?? '',
     shell: options.shell ?? false,
     timeout: 10 * minutes
   })
@@ -272,17 +273,116 @@ function seedTools(repository) {
   cpSync(toolFolder, join(repository, '.tools'), { recursive: true })
 }
 
-// Downloads a file once and stops when its checksum differs.
+// Downloads a file and stops when its checksum differs. A download that
+// fails is tried three times, because one failed request must not fail the
+// test. A wrong checksum is not tried again.
 async function pinnedJson(address, checksum) {
-  const response = await fetch(address)
-  assert.ok(response.ok, `${address} answered ${response.status}.`)
-  const content = Buffer.from(await response.arrayBuffer())
+  let content = null
+  let failure = null
+  for (let attempt = 1; attempt <= 3 && content === null; attempt += 1) {
+    try {
+      const response = await fetch(address, {
+        signal: AbortSignal.timeout(60_000)
+      })
+      if (response.ok) {
+        content = Buffer.from(await response.arrayBuffer())
+      } else {
+        failure = `${address} answered ${response.status}.`
+      }
+    } catch (error) {
+      failure = `${address} could not be read: ${error.message}`
+    }
+    if (content === null && attempt < 3) {
+      await new Promise((resolve) => setTimeout(resolve, attempt * 3000))
+    }
+  }
+  assert.ok(content !== null, failure)
   assert.equal(
     createHash('sha256').update(content).digest('hex'),
     checksum,
     `The checksum of ${address} differs.`
   )
   return JSON.parse(content.toString('utf8'))
+}
+
+// The pull request titles that Dependabot writes for a commit prefix. A
+// title is the prefix and a text that starts with "bump" or "update".
+// Dependabot adds a colon to a prefix that ends with a letter, a digit, ")"
+// or "]", and then a space. It decides from the commits of the repository
+// whether the text starts with a capital letter, so both forms are here.
+function dependabotTitles(prefix) {
+  let start = prefix
+  if (/[A-Za-z0-9)\]]$/.test(start)) {
+    start += ':'
+  }
+  if (!start.endsWith(' ')) {
+    start += ' '
+  }
+  return [
+    'bump example from 1.2.3 to 1.2.4',
+    'bump example from 1.2.3 to 1.2.4 in /src/web',
+    'bump @example/package and other-package',
+    'update example requirement from ^1.2.3 to ^2.0.0',
+    'bump the npm-minor group with 3 updates',
+    'bump the npm-patch group in /src/web with 1 update',
+    'bump example in the npm-patch group',
+    'bump the nuget-minor group across 2 directories with 3 updates',
+    'bump actions/checkout from 4.2.2 to 5.0.0'
+  ].flatMap((title) => [
+    `${start}${title}`,
+    `${start}${title[0].toUpperCase()}${title.slice(1)}`
+  ])
+}
+
+// The pull request titles that Renovate writes for a configuration that
+// extends "config:recommended" and ":semanticCommits". That preset sets the
+// type "chore" for every package and "fix" for the packages of an
+// application, and the rules of the configuration come after it. Renovate
+// writes the whole title in lower case when the type has no capital letter,
+// unless "commitMessageLowerCase" is "never".
+function renovateTitles(configuration) {
+  const rules = [
+    { matchPackageNames: ['*'], semanticCommitType: 'chore' },
+    { matchDepTypes: ['dependencies', 'require'], semanticCommitType: 'fix' },
+    ...(configuration.packageRules ?? [])
+  ].filter((rule) => rule.semanticCommitType)
+  const top = configuration.semanticCommitType ?? 'chore'
+  const typeOf = (dependencyType) =>
+    rules
+      .filter(
+        (rule) =>
+          rule.matchPackageNames?.includes('*') ||
+          rule.matchDepTypes?.includes(dependencyType)
+      )
+      .at(-1).semanticCommitType
+  const scope =
+    'semanticCommitScope' in configuration
+      ? configuration.semanticCommitScope
+      : 'deps'
+  const action = configuration.commitMessageAction ?? 'Update'
+  const title = (type, subject) => {
+    const text = `${type}${scope ? `(${scope})` : ''}: ${subject}`
+    return /[A-Z]/.test(type) ||
+      configuration.commitMessageLowerCase === 'never'
+      ? text
+      : text.toLowerCase()
+  }
+  return [
+    ...['dependencies', 'devDependencies', 'action'].flatMap((dependencyType) =>
+      [
+        `${action} dependency example to v1.2.4`,
+        `${action} dependency @example/package to v2`,
+        `${action} npm minor`,
+        `${action} github-actions digests`,
+        `${action} actions/checkout action to v5`,
+        `${action} dependency example to v1.2.4 [SECURITY]`,
+        // Renovate has its own word for an update that pins a version.
+        'Pin dependencies'
+      ].map((subject) => title(typeOf(dependencyType), subject))
+    ),
+    // Lock file maintenance is no package, so no package rule matches it.
+    title(top, 'Lock file maintenance')
+  ]
 }
 
 describe('requirements', () => {
@@ -436,11 +536,14 @@ describe('the generated files', () => {
           const name = update['package-ecosystem']
           assert.deepEqual(update.cooldown, { 'default-days': 5 }, label)
           assert.equal(update.schedule.interval, 'weekly')
-          assert.equal(update['commit-message'].include, 'scope')
-          assert.equal(
-            update['commit-message'].prefix,
-            name === 'github-actions' ? 'ci' : 'build'
-          )
+          // No scope: repository-commitlint allows only the scopes that a
+          // project selects.
+          assert.deepEqual(update['commit-message'], {
+            prefix:
+              name === 'github-actions'
+                ? 'ci: Dependencies:'
+                : 'build: Dependencies:'
+          })
           assert.deepEqual(update.groups, {
             [`${name}-minor`]: { 'update-types': ['minor'] },
             [`${name}-patch`]: { 'update-types': ['patch'] }
@@ -494,7 +597,17 @@ describe('the generated files', () => {
       assert.equal(configuration.lockFileMaintenance.enabled, true)
       assert.deepEqual(
         configuration.packageRules.map((rule) => rule.matchUpdateTypes),
-        [['minor'], ['patch'], ['digest', 'pinDigest']]
+        [undefined, ['minor'], ['patch'], ['digest', 'pinDigest']]
+      )
+      // Titles that the commit rules of repository-commitlint accept: the
+      // type "build", no scope, and a subject that keeps its capital letter.
+      assert.equal(configuration.semanticCommitType, 'build')
+      assert.equal(configuration.semanticCommitScope, null)
+      assert.equal(configuration.commitMessageAction, 'Update')
+      assert.equal(configuration.commitMessageLowerCase, 'never')
+      assert.deepEqual(
+        (({ description, ...rule }) => rule)(configuration.packageRules[0]),
+        { matchPackageNames: ['*'], semanticCommitType: 'build' }
       )
 
       // The check must be able to fail.
@@ -601,6 +714,43 @@ describe('the generated files', () => {
   )
 
   it(
+    'warns in the CODEOWNERS file itself that its rule wins over earlier rules',
+    { skip },
+    () => {
+      const earlier = '/docs/ @example-org/writers'
+      const { repository, runLuna } = createRepository({
+        existing: new Map([['.github/CODEOWNERS', `${earlier}\n`]])
+      })
+      install(runLuna, 'repository-codeowners', [
+        'defaultOwner=@example-org/maintainers'
+      ])
+      const lines = read(repository, '.github/CODEOWNERS').split(/\r?\n/)
+      // The section is below the rule that was there, so its "*" line is
+      // the last line that matches a file in docs.
+      const rule = lines.indexOf('* @example-org/maintainers')
+      assert.ok(lines.indexOf(earlier) >= 0)
+      assert.ok(rule > lines.indexOf(earlier), lines.join('\n'))
+      const begin = lines.indexOf('# BEGIN Lunapack code owners')
+      const warning = lines.findIndex((line) =>
+        line.startsWith('# Warning: when this section is below other rules')
+      )
+      assert.ok(begin >= 0 && begin < warning && warning < rule)
+      assert.match(
+        lines.slice(warning, warning + 4).join(' '),
+        /Move the whole section, from the BEGIN # line to the END line, to the top of the file/
+      )
+      // The examples and the warning are comments, so the section has one
+      // rule.
+      assert.deepEqual(
+        lines
+          .slice(begin)
+          .filter((line) => line !== '' && !line.startsWith('#')),
+        ['* @example-org/maintainers']
+      )
+    }
+  )
+
+  it(
     'requires the check that the gate workflow reports',
     { skip: false },
     () => {
@@ -620,6 +770,17 @@ describe('the generated files', () => {
       const required = manifest.parameters.requiredCheck.default
       assert.equal(jobs[0].name, required)
       assert.equal(jobs[0].steps.at(-1).env.GATE_CHECK_NAME, required)
+      // A merge queue gets the same check, for the commit of the merge group.
+      assert.ok('merge_group' in workflow.on)
+      assert.equal(
+        jobs[0].steps.at(-1).env.HEAD_SHA,
+        '${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}'
+      )
+      // Two merge groups must not cancel the gate of each other.
+      assert.equal(
+        workflow.concurrency.group,
+        'required-check-${{ github.event.pull_request.number || github.ref }}'
+      )
       assert.match(
         packFile('github-required-check', 'instructions/install.md'),
         new RegExp(`\`${required}\``)
@@ -687,7 +848,7 @@ describe('the workflows', () => {
     [
       'github-required-check',
       'required-check.yml',
-      { contents: 'read', checks: 'read', statuses: 'read' }
+      { contents: 'read', actions: 'read', checks: 'read', statuses: 'read' }
     ],
     ['github-workflow-hygiene', 'workflow-hygiene.yml', { contents: 'read' }]
   ]
@@ -809,6 +970,215 @@ describe('the workflows', () => {
     }
   )
 
+  // What zizmor reports, with the configuration of the pack, in the
+  // workflows of packs that were released before github-workflow-hygiene.
+  // A released version does not change, so these stay until a new version
+  // of each pack. The page of github-workflow-hygiene lists them, with the
+  // entries that hide them in a project. Every other workflow of the
+  // catalog must be without a finding.
+  const knownZizmorFindings = [
+    [
+      'github-acr-publish-workflow',
+      'publish-lunapacks-acr.yml',
+      'adhoc-packages'
+    ],
+    ['github-acr-publish-workflow', 'publish-lunapacks-acr.yml', 'artipacked'],
+    [
+      'github-commitlint-workflow',
+      'pull-request-validation.yml',
+      'adhoc-packages'
+    ],
+    ['github-commitlint-workflow', 'pull-request-validation.yml', 'artipacked'],
+    [
+      'github-ghcr-publish-workflow',
+      'publish-lunapacks-ghcr.yml',
+      'adhoc-packages'
+    ],
+    [
+      'github-ghcr-publish-workflow',
+      'publish-lunapacks-ghcr.yml',
+      'artipacked'
+    ],
+    [
+      'github-oci-publish-workflow',
+      'publish-lunapacks-oci.yml',
+      'adhoc-packages'
+    ],
+    ['github-oci-publish-workflow', 'publish-lunapacks-oci.yml', 'artipacked'],
+    [
+      'github-pull-request-gate-workflow',
+      'pull-request-check-gate.yml',
+      'artipacked'
+    ]
+  ]
+
+  // Runs the zizmor that the script downloaded, with the options of the
+  // script, and returns one line for each finding.
+  function zizmorFindings(repository) {
+    const folder = '.github/workflows'
+    const result = run(
+      repository,
+      join(
+        repository,
+        '.tools/zizmor/1.33.1',
+        process.platform === 'win32' ? 'zizmor.exe' : 'zizmor'
+      ),
+      [
+        '--offline',
+        '--no-progress',
+        '--color',
+        'never',
+        '--config',
+        '.github/zizmor.yml',
+        '--format',
+        'json',
+        ...readdirSync(join(repository, folder))
+          .sort()
+          .map((name) => `${folder}/${name}`)
+      ]
+    )
+    // zizmor ends with 10 or more for a finding.
+    assert.ok(
+      result.exitCode === 0 || result.exitCode >= 10,
+      `zizmor could not run:\n${result.output}`
+    )
+    const start = result.output.indexOf('[')
+    return JSON.parse(
+      result.output.slice(start, result.output.lastIndexOf(']') + 1)
+    )
+      .filter((finding) => !finding.ignored)
+      .map((finding) => {
+        const place =
+          finding.locations.find(
+            (location) => location.symbolic.kind === 'Primary'
+          ) ?? finding.locations[0]
+        const path = place.symbolic.key.Local.verbatim_path
+        return `${path.slice(folder.length + 1)}: ${finding.ident}`
+      })
+      .sort()
+  }
+
+  it(
+    'finds with zizmor only the listed findings in the workflows of the catalog',
+    { skip },
+    () => {
+      const { repository, names } = installCatalogWorkflows()
+      seedTools(repository)
+      // A new finding fails this test, and so does a listed finding that is
+      // gone. Remove the entry then, here and on the page of the pack.
+      assert.deepEqual(
+        zizmorFindings(repository),
+        knownZizmorFindings
+          .map(([id, file, rule]) => `${id}--${file}: ${rule}`)
+          .sort()
+      )
+      // The workflows of the packs of this test and of the security
+      // workflow packs are part of the run, and none of them is listed.
+      const clean = [
+        ...own.map(([id]) => id),
+        'github-gitleaks-workflow',
+        'github-dependency-scan-workflow',
+        'github-license-check-workflow'
+      ]
+      for (const id of clean) {
+        assert.ok(
+          names.some((name) => name.startsWith(`${id}: `)),
+          `${id} has no workflow in this run.`
+        )
+        assert.ok(
+          !knownZizmorFindings.some(([listed]) => listed === id),
+          `${id} must have no finding.`
+        )
+      }
+      // Every listed pack was released before this test.
+      for (const [id, file] of knownZizmorFindings) {
+        assert.ok(names.includes(`${id}: .github/workflows/${file}`), id)
+      }
+      // The script reports them as findings, not as a check that failed.
+      const result = pwsh(repository, 'eng/github/workflow-hygiene.ps1', [
+        '-Only',
+        'zizmor'
+      ])
+      assert.equal(result.exitCode, 1, result.output)
+      assert.match(result.output, /zizmor: reported the findings above/)
+    }
+  )
+
+  it(
+    'has entries on its page that hide exactly the listed findings in a project',
+    { skip },
+    () => {
+      const { repository, runLuna } = createRepository()
+      install(runLuna, 'github-workflow-hygiene')
+      // The five workflows at the paths where their packs install them.
+      const scratch = installCatalogWorkflows()
+      const files = [
+        ...new Set(knownZizmorFindings.map(([id, file]) => `${id}--${file}`))
+      ]
+      assert.equal(files.length, 5)
+      for (const file of files) {
+        copyFileSync(
+          join(scratch.repository, '.github/workflows', file),
+          join(repository, '.github/workflows', file.split('--')[1])
+        )
+      }
+      seedTools(repository)
+      const script = 'eng/github/workflow-hygiene.ps1'
+      let result = pwsh(repository, script, ['-Only', 'zizmor'])
+      assert.equal(result.exitCode, 1, result.output)
+      assert.deepEqual(
+        zizmorFindings(repository),
+        knownZizmorFindings.map(([, file, rule]) => `${file}: ${rule}`).sort()
+      )
+
+      // The page names every listed finding with its pack.
+      const page = readFileSync(
+        join(
+          testFolder,
+          '../../../docs/developer/packs/reference/packs/github-workflow-hygiene.md'
+        ),
+        'utf8'
+      )
+      for (const [id, file, rule] of knownZizmorFindings) {
+        const row = page
+          .split('\n')
+          .find((line) => line.includes(`\`${id}\``) && line.includes(file))
+        assert.ok(row, `The page has no row for ${id}.`)
+        assert.ok(
+          row.includes(`\`${rule}\``),
+          `${id}: ${rule} is not on the page.`
+        )
+      }
+      // The entries on the page go below "rules:" of the configuration.
+      const entries = /```yaml\n(rules:\n(?: {2}.*\n)+)```/.exec(page)
+      assert.ok(entries, 'The page has no entries for the configuration.')
+      const configuration = read(repository, '.github/zizmor.yml')
+      assert.equal(configuration.match(/^rules:$/gm).length, 1)
+      write(
+        repository,
+        '.github/zizmor.yml',
+        `${configuration.trimEnd()}\n${entries[1].replace('rules:\n', '')}`
+      )
+      result = pwsh(repository, script, ['-Only', 'zizmor'])
+      assert.equal(result.exitCode, 0, result.output)
+      assert.match(result.output, /zizmor: no finding in 6 file/)
+
+      // The entries hide nothing else: another finding in a listed file,
+      // and a listed finding in another file, are still reported.
+      const gate = '.github/workflows/pull-request-check-gate.yml'
+      write(repository, '.github/workflows/copy.yml', read(repository, gate))
+      assert.deepEqual(zizmorFindings(repository), ['copy.yml: artipacked'])
+      rmSync(join(repository, '.github/workflows/copy.yml'))
+      write(
+        repository,
+        gate,
+        `${read(repository, gate).trimEnd()}\n\n      - name: Planted\n        run: echo "\${{ github.event.pull_request.title }}"\n`
+      )
+      assert.deepEqual(zizmorFindings(repository), [
+        'pull-request-check-gate.yml: template-injection'
+      ])
+    }
+  )
   it(
     'reports an action that is not pinned to a full commit SHA',
     { skip: skipScripts },
@@ -858,19 +1228,250 @@ describe('the workflows', () => {
         const result = check(uses)
         assert.equal(result.exitCode, 0, `${uses} failed:\n${result.output}`)
       }
-      // An action file below .github/actions is checked as well.
+      // An action file is checked as well, in whatever folder it is.
       check(`actions/checkout@${sha}`)
-      write(
-        repository,
+      const composite = (uses) =>
+        `name: Sample\nruns:\n  using: composite\n  steps:\n    - uses: ${uses}\n`
+      for (const path of [
         '.github/actions/sample/action.yml',
-        'name: Sample\nruns:\n  using: composite\n  steps:\n    - uses: example-org/example-action@v1\n'
+        'tools/build/action.yml',
+        'action.yaml'
+      ]) {
+        write(repository, path, composite('example-org/example-action@v1'))
+        let result = pwsh(repository, 'eng/github/workflow-hygiene.ps1', [
+          '-Only',
+          'pins'
+        ])
+        assert.equal(result.exitCode, 1, result.output)
+        assert.ok(result.output.includes(`${path}:5: `), result.output)
+        write(repository, path, composite(`example-org/example-action@${sha}`))
+        result = pwsh(repository, 'eng/github/workflow-hygiene.ps1', [
+          '-Only',
+          'pins'
+        ])
+        assert.equal(result.exitCode, 0, result.output)
+        assert.match(result.output, /every action in 2 file\(s\) is pinned/)
+        rmSync(join(repository, path))
+      }
+      // The folders of Git, of the downloaded tools, and of Node.js packages
+      // are not searched.
+      for (const folder of ['.git', '.tools', 'node_modules/example']) {
+        write(
+          repository,
+          `${folder}/action.yml`,
+          composite('example-org/example-action@v1')
+        )
+      }
+      assert.equal(check(`actions/checkout@${sha}`).exitCode, 0)
+    }
+  )
+
+  it(
+    'reports an unpinned action or image in every way to write it',
+    { skip: skipScripts },
+    () => {
+      const repository = temporaryFolder('pin-forms')
+      cpSync(
+        join(packFolder('github-workflow-hygiene'), 'targets/eng'),
+        join(repository, 'eng'),
+        { recursive: true }
       )
-      const result = pwsh(repository, 'eng/github/workflow-hygiene.ps1', [
-        '-Only',
-        'pins'
-      ])
+      const sha = 'a'.repeat(40)
+      const digest = `sha256:${'b'.repeat(64)}`
+      const head = 'name: Sample\non:\n  pull_request:\njobs:\n'
+      const job = '  sample:\n    runs-on: ubuntu-latest\n'
+      const steps = `${job}    steps:\n`
+      const pinned = `      - uses: actions/checkout@${sha}\n`
+      const check = (body, path = '.github/workflows/sample.yml') => {
+        write(repository, path, path.includes('workflows') ? head + body : body)
+        const result = pwsh(repository, 'eng/github/workflow-hygiene.ps1', [
+          '-Only',
+          'pins'
+        ])
+        rmSync(join(repository, path))
+        return result
+      }
+      // Each entry is a name, the text below "jobs:", and the lines of the
+      // file that the check must report.
+      const unpinned = [
+        [
+          'a step in flow style',
+          `${steps}      - { uses: actions/checkout@v4 }\n`,
+          [8]
+        ],
+        [
+          'a step in flow style with other keys',
+          `${steps}      - { name: Step, "uses": 'actions/checkout@v4', with: { ref: main } }\n`,
+          [8]
+        ],
+        [
+          'steps as a list in flow style',
+          `${job}    steps: [{ uses: actions/checkout@${sha} }, { uses: example-org/example-action@v1 }]\n`,
+          [7]
+        ],
+        [
+          'a job in flow style that calls a workflow',
+          '  sample: { uses: example-org/workflows/.github/workflows/build.yml@v2 }\n',
+          [5]
+        ],
+        [
+          'all jobs in flow style',
+          `  { sample: { runs-on: ubuntu-latest, steps: [ { uses: actions/checkout@v4 } ] } }\n`,
+          [5]
+        ],
+        [
+          'a flow mapping over several lines',
+          `${steps}      - {\n          name: Step,\n          uses: actions/checkout@v4\n        }\n${pinned}`,
+          [10]
+        ],
+        [
+          'a second key on a later line of a flow mapping',
+          `${steps}      - { name: Step,\n          with: { ref: main }, uses: actions/checkout@v4 }\n`,
+          [9]
+        ],
+        [
+          'a key in double quotes',
+          `${steps}      - "uses": actions/checkout@v4\n`,
+          [8]
+        ],
+        [
+          'a key in single quotes with a space before the colon',
+          `${steps}      - name: Step\n        'uses' : actions/checkout@v4\n`,
+          [9]
+        ],
+        [
+          'a value on the next line',
+          `${steps}      - uses:\n          actions/checkout@v4\n`,
+          [8]
+        ],
+        [
+          'a value in a block',
+          `${steps}      - uses: >-\n          actions/checkout@v4\n`,
+          [8]
+        ],
+        [
+          'a value behind an anchor',
+          `${steps}      - uses: &checkout actions/checkout@v4\n`,
+          [8]
+        ],
+        [
+          'a step after a block of shell commands',
+          `${steps}      - run: |\n          echo one\n\n          echo two\n      - uses: actions/checkout@v4\n`,
+          [12]
+        ],
+        [
+          'a container in the short form',
+          `${job}    container: node:22\n    steps:\n${pinned}`,
+          [7]
+        ],
+        [
+          'a container with an image',
+          `${job}    container:\n      image: "node:22"\n      options: --cpus 1\n    steps:\n${pinned}`,
+          [8]
+        ],
+        [
+          'a container in flow style',
+          `${job}    container: { image: node:22, options: --cpus 1 }\n    steps:\n${pinned}`,
+          [7]
+        ],
+        [
+          'a container with a tag and no digest',
+          `${job}    container:\n      image: ghcr.io/example-org/build:1.2.3\n    steps:\n${pinned}`,
+          [8]
+        ],
+        [
+          'a service',
+          `${job}    services:\n      database:\n        image: postgres:17\n      cache:\n        image: redis:8\n    steps:\n${pinned}`,
+          [9, 11]
+        ],
+        [
+          'a service in flow style',
+          `${job}    services:\n      database: { image: postgres:17 }\n    steps:\n${pinned}`,
+          [8]
+        ],
+        [
+          'all services in flow style',
+          `${job}    services: { database: { "image": postgres:17 } }\n    steps:\n${pinned}`,
+          [7]
+        ],
+        [
+          'a job in flow style with a container',
+          `  sample: { runs-on: ubuntu-latest, container: node:22, steps: [ { run: "true" } ] }\n`,
+          [5]
+        ]
+      ]
+      for (const [name, body, lines] of unpinned) {
+        const result = check(body)
+        assert.equal(result.exitCode, 1, `${name} passed:\n${result.output}`)
+        assert.deepEqual(
+          [...result.output.matchAll(/^.*sample\.yml:(\d+): /gm)].map((match) =>
+            Number(match[1])
+          ),
+          lines,
+          `${name}:\n${result.output}`
+        )
+        assert.match(
+          result.output,
+          new RegExp(`pins: ${lines.length} action\\(s\\) or image\\(s\\)`),
+          name
+        )
+      }
+
+      const accepted = [
+        [
+          'pinned steps in flow style',
+          `${steps}      - { uses: actions/checkout@${sha} } # v7.0.1\n      - { name: Step, "uses": 'example-org/example-action@${sha}' }\n`
+        ],
+        [
+          'a pinned job in flow style',
+          `  sample: { uses: example-org/workflows/.github/workflows/build.yml@${sha} }\n  local: { uses: ./.github/workflows/build.yml }\n`
+        ],
+        [
+          'pinned images',
+          `${job}    container:\n      image: node:22@${digest}\n    services:\n      database: { image: 'postgres@${digest}' }\n      cache:\n        image: ghcr.io/example-org/cache:1@${digest}\n    steps:\n${pinned}`
+        ],
+        [
+          'a pinned container in the short form',
+          `${job}    container: node@${digest}\n    steps:\n${pinned}`
+        ],
+        [
+          // The text of a command is no key of the workflow.
+          'the words in a block of shell commands',
+          `${steps}      - name: Write a file\n        run: |\n          cat > step.yml <<'END'\n          - uses: actions/checkout@v4\n          container:\n            image: node:22\n          END\n\n          echo "uses: actions/checkout@v4"\n${pinned}      - run: >-\n          echo\n          uses: actions/checkout@v4\n      - name: Last\n        shell: bash\n        run: echo done\n`
+        ],
+        [
+          'the same words in a comment and in a name',
+          `${steps}      # - uses: actions/checkout@v4\n      - name: "This step uses: actions/checkout@v4"\n        uses: actions/checkout@${sha} # uses: actions/checkout@v4\n`
+        ],
+        [
+          // An input of an action can have any name.
+          'inputs with the names of the keys',
+          `${steps}      - uses: example-org/example-action@${sha}\n        with:\n          image: node:22\n          uses: plain text\n        env:\n          image: node:22\n`
+        ],
+        [
+          // The check cannot know the value of an expression.
+          'an image from an expression',
+          `  sample:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        image: ['node:20@${digest}', 'node:22@${digest}']\n    container:\n      image: \${{ matrix.image }}\n    steps:\n${pinned}`
+        ]
+      ]
+      for (const [name, body] of accepted) {
+        const result = check(body)
+        assert.equal(result.exitCode, 0, `${name} failed:\n${result.output}`)
+      }
+
+      // An action that runs in a container names its image in "runs".
+      const action = (image) =>
+        `name: Sample\nruns:\n  using: docker\n  image: ${image}\n`
+      let result = check(action('docker://alpine:3.22'), 'tools/action.yml')
       assert.equal(result.exitCode, 1, result.output)
-      assert.match(result.output, /\.github\/actions\/sample\/action\.yml:5:/)
+      assert.match(
+        result.output,
+        /tools\/action\.yml:4: .* not pinned to a digest/
+      )
+      for (const image of [`docker://alpine@${digest}`, 'Dockerfile']) {
+        result = check(action(image), 'tools/action.yml')
+        assert.equal(result.exitCode, 0, `${image}:\n${result.output}`)
+      }
     }
   )
 
@@ -995,6 +1596,22 @@ describe('the scripts that change GitHub settings', () => {
       reset: () => writeFileSync(join(folder, 'calls.jsonl'), '')
     }
   }
+
+  // Values of -Repository that must not become part of a command or of an
+  // API address.
+  const repositoryNamesThatAreNone = [
+    'not a repository',
+    'example',
+    'example-org/example/extra',
+    'example-org/',
+    '/example',
+    'example-org/..',
+    '../example',
+    './example',
+    'example-org/.',
+    'example-org/example?x=1',
+    'example-org/exa mple'
+  ]
 
   // The calls that would change something on GitHub.
   const changes = (calls) =>
@@ -1205,11 +1822,11 @@ describe('the scripts that change GitHub settings', () => {
             [],
             /rulesets of example-org\/example could not be read/
           ],
-          [
+          ...repositoryNamesThatAreNone.map((name) => [
             {},
-            ['-Repository', 'not a repository'],
+            ['-Apply', '-Repository', name],
             /is not a repository in the form owner\/name/
-          ],
+          ]),
           [{}, ['-File', 'missing.json'], /does not exist/],
           [
             {
@@ -1317,22 +1934,27 @@ describe('the scripts that change GitHub settings', () => {
           /created 8, updated 1, deleted 0 label\(s\)/
         )
         const calls = changes(stub.calls())
+        // The name is the last argument, behind "--".
         assert.deepEqual(
-          calls.map((args) => `${args[1]} ${args[2]}`),
+          calls.map((args) => `${args[1]} ${args.at(-2)} ${args.at(-1)}`),
           [
             ...wanted
               .filter((label) => !['bug', 'enhancement'].includes(label.name))
-              .map((label) => `create ${label.name}`),
-            'edit enhancement'
+              .map((label) => `create -- ${label.name}`),
+            'edit -- enhancement'
           ]
         )
-        assert.deepEqual(calls[0].slice(3), [
+        assert.deepEqual(calls[0], [
+          'label',
+          'create',
           '--repo',
           repositoryName,
           '--color',
           '0075ca',
           '--description',
-          'A change to the documentation.'
+          'A change to the documentation.',
+          '--',
+          'documentation'
         ])
         const names = stub.state().labels.map((label) => label.name)
         assert.ok(names.includes('wontfix'))
@@ -1351,11 +1973,17 @@ describe('the scripts that change GitHub settings', () => {
           env: stub.env
         })
         assert.equal(result.exitCode, 0, result.output)
-        assert.deepEqual(
-          changes(stub.calls()).map((args) => args.slice(0, 3)),
-          [['label', 'delete', 'wontfix']]
-        )
-        assert.ok(changes(stub.calls())[0].includes('--yes'))
+        assert.deepEqual(changes(stub.calls()), [
+          [
+            'label',
+            'delete',
+            '--repo',
+            repositoryName,
+            '--yes',
+            '--',
+            'wontfix'
+          ]
+        ])
         assert.deepEqual(
           stub
             .state()
@@ -1363,6 +1991,83 @@ describe('the scripts that change GitHub settings', () => {
             .sort(),
           wanted.map((label) => label.name).sort()
         )
+      }
+    )
+
+    it(
+      'creates, updates, and deletes labels with names like options',
+      { skip },
+      () => {
+        const repository = createProject('github-labels')
+        const file = join(repository, 'labels.json')
+        const label = (name, color, description) => ({
+          name,
+          color,
+          description
+        })
+        // An empty description, and a description with quotes and spaces.
+        const wanted = [
+          label('--yes', 'ffffff', ''),
+          label('-R', '000000', 'Says "no" to \\ and \'it\''),
+          label('--repo=example-org/other', 'abcdef', '--force'),
+          label('--', '123456', 'Two dashes')
+        ]
+        writeFileSync(file, JSON.stringify(wanted))
+        const stub = createStub({
+          labels: [
+            label('--yes', '111111', 'Old text'),
+            label('--help', 'ffffff', 'Not in the file'),
+            label('-h', 'ffffff', 'Not in the file')
+          ]
+        })
+        const args = ['-File', file, '-Repository', repositoryName]
+        let result = pwsh(repository, script, args, { env: stub.env })
+        assert.equal(result.exitCode, 1, result.output)
+        assert.match(result.output, /3 to create, 1 to update, 0 to delete/)
+        assert.deepEqual(changes(stub.calls()), [])
+
+        stub.reset()
+        result = pwsh(repository, script, [...args, '-Apply', '-Prune'], {
+          env: stub.env
+        })
+        assert.equal(result.exitCode, 0, result.output)
+        assert.match(
+          result.output,
+          /created 3, updated 1, deleted 2 label\(s\)/
+        )
+        const calls = changes(stub.calls())
+        assert.deepEqual(
+          calls.map((call) => [call[1], call.at(-2), call.at(-1)]),
+          [
+            ['create', '--', '-R'],
+            ['create', '--', '--repo=example-org/other'],
+            ['create', '--', '--'],
+            ['edit', '--', '--yes'],
+            ['delete', '--', '--help'],
+            ['delete', '--', '-h']
+          ]
+        )
+        // Every value arrives as it is in the file.
+        assert.deepEqual(calls[0].slice(2, 8), [
+          '--repo',
+          repositoryName,
+          '--color',
+          '000000',
+          '--description',
+          'Says "no" to \\ and \'it\''
+        ])
+        assert.equal(calls[3][7], '')
+        assert.deepEqual(
+          [...stub.state().labels].sort((a, b) => a.name.localeCompare(b.name)),
+          [...wanted].sort((a, b) => a.name.localeCompare(b.name))
+        )
+
+        stub.reset()
+        result = pwsh(repository, script, [...args, '-Apply', '-Prune'], {
+          env: stub.env
+        })
+        assert.equal(result.exitCode, 0, result.output)
+        assert.match(result.output, /match the file\. Nothing to do\./)
       }
     )
 
@@ -1375,7 +2080,7 @@ describe('the scripts that change GitHub settings', () => {
           [{ signedIn: false }, /is not signed in/],
           [
             { canWriteLabels: false },
-            /change\(s\) failed\. Changing labels needs the Triage role/
+            /change\(s\) failed\. Creating, editing, and deleting labels needs the Write role/
           ]
         ]) {
           const stub = createStub(state)
@@ -1393,8 +2098,8 @@ describe('the scripts that change GitHub settings', () => {
             /is not six hexadecimal digits/
           ],
           [
-            '[{"name":"-a","color":"ffffff","description":""}]',
-            /starts with '-'/
+            '[{"name":" a","color":"ffffff","description":""}]',
+            /has a space at an end/
           ],
           [
             '[{"name":"a","color":"ffffff","description":""},{"name":"A","color":"ffffff","description":""}]',
@@ -1411,12 +2116,46 @@ describe('the scripts that change GitHub settings', () => {
           assert.deepEqual(stub.calls(), [])
         }
 
+        // A repository name that is no "owner/name" reaches no command.
+        for (const name of repositoryNamesThatAreNone) {
+          const stub = createStub()
+          const result = pwsh(
+            repository,
+            script,
+            ['-Apply', '-Repository', name],
+            { env: stub.env }
+          )
+          assert.equal(result.exitCode, 2, `${name}\n${result.output}`)
+          assert.match(
+            result.output,
+            /is not a repository in the form owner\/name/
+          )
+          assert.deepEqual(
+            stub.calls().filter((call) => call[0] !== 'auth'),
+            [],
+            name
+          )
+        }
+
         const result = pwsh(repository, script, ['-Apply'], withoutGh())
         assert.equal(result.exitCode, 2, result.output)
         assert.match(result.output, /the GitHub CLI was not found/)
       }
     )
   })
+
+  it(
+    'needs PowerShell 7.4, which passes every argument to gh as it is',
+    { skip: false },
+    () => {
+      for (const [id, path] of [
+        ['github-ruleset', 'targets/eng/github/apply-ruleset.ps1'],
+        ['github-labels', 'targets/eng/github/sync-labels.ps1']
+      ]) {
+        assert.match(packFile(id, path), /^#requires -Version 7\.4\r?\n/)
+      }
+    }
+  )
 
   it(
     'has no hook and no workflow that starts either script',
@@ -1448,9 +2187,8 @@ describe('the gate script of github-required-check', async () => {
     packFolder('github-required-check'),
     'targets/.github/scripts/required-check.mjs'
   )
-  const { createSnapshot, evaluate, runGate } = await import(
-    pathToFileURL(scriptPath)
-  )
+  const { createRequest, createSnapshot, evaluate, rateLimitWait, runGate } =
+    await import(pathToFileURL(scriptPath))
   const self = { name: 'Required checks', checkRunId: '1' }
   let nextId = 10
   const checkRun = (name, conclusion, extra = {}) => ({
@@ -1673,53 +2411,589 @@ describe('the gate script of github-required-check', async () => {
     }
   })
 
-  it('never waits for itself', { skip: false }, async () => {
-    // By name: every run of the gate job, also an earlier one that failed.
-    const earlier = checkRun(self.name, 'failure')
-    assert.equal(
-      evaluate({ checkRuns: [gate(), earlier], self }).state,
-      'success'
-    )
-    // By check run: also when the job has another name than the script knows.
-    const renamed = checkRun('Gate', null, { id: 1 })
-    assert.equal(evaluate({ checkRuns: [renamed], self }).state, 'success')
-    assert.equal(
-      evaluate({ checkRuns: [renamed], self: { name: self.name } }).state,
-      'pending'
-    )
-  })
+  // A workflow run as GitHub lists it for a commit. Its jobs are check runs
+  // in the check suite of the run.
+  let nextRun = 500
+  const workflowRun = (workflow, conclusion, extra = {}) => {
+    const id = (nextRun += 1)
+    return {
+      id,
+      name: workflow,
+      workflow_id: 9000 + workflow.length * 97 + workflow.charCodeAt(0),
+      check_suite_id: id + 10_000,
+      event: 'pull_request',
+      status: conclusion ? 'completed' : 'in_progress',
+      conclusion: conclusion ?? null,
+      created_at: '2026-01-01T00:00:00Z',
+      ...extra
+    }
+  }
+  const job = (run, name, conclusion, extra = {}) =>
+    checkRun(name, conclusion, {
+      check_suite: { id: run.check_suite_id },
+      ...extra
+    })
+  // The gate with its own workflow run, as GitHub Actions starts it.
+  const gateRun = workflowRun('Required check', null)
+  const own = { runId: gateRun.id, checkRunId: '1' }
+  const gateJob = () => job(gateRun, 'Required checks', null, { id: 1 })
 
-  it('reads every page of checks and statuses', { skip: false }, async () => {
-    const paths = []
-    const request = async (path) => {
-      paths.push(path)
-      const page = Number(/[?&]page=(\d+)/.exec(path)[1])
-      const count = page === 1 ? 100 : 3
-      return path.includes('/check-runs')
-        ? {
-            check_runs: Array.from({ length: count }, (_, index) =>
-              checkRun(`Job ${page}-${index}`, 'success')
+  it(
+    'fails when one of two workflows with the same job name failed',
+    { skip: false },
+    async () => {
+      const first = workflowRun('Backend', 'failure')
+      const second = workflowRun('Frontend', 'success')
+      // The successful job started later. It must not hide the failed one.
+      const failedJob = job(first, 'build', 'failure', {
+        started_at: '2026-01-01T00:00:00Z'
+      })
+      const passedJob = job(second, 'build', 'success', {
+        started_at: '2026-01-01T00:05:00Z'
+      })
+      for (const checkRuns of [
+        [gateJob(), failedJob, passedJob],
+        [gateJob(), passedJob, failedJob]
+      ]) {
+        const result = evaluate({
+          checkRuns,
+          workflowRuns: [gateRun, first, second],
+          self: own
+        })
+        assert.equal(result.state, 'failure')
+        assert.deepEqual(result.failed, ['Backend / build (failure)'])
+        assert.deepEqual(result.passed, ['Frontend / build (success)'])
+      }
+      // The same holds without the list of workflow runs, because two
+      // workflows have two check suites.
+      assert.equal(
+        evaluate({ checkRuns: [failedJob, passedJob], self }).state,
+        'failure'
+      )
+      // And for a second app that reports a check of the same name.
+      const foreign = checkRun('build', 'success', {
+        app: { id: 77 },
+        started_at: '2026-01-01T00:09:00Z'
+      })
+      assert.equal(
+        evaluate({
+          checkRuns: [gateJob(), failedJob, foreign],
+          workflowRuns: [gateRun, first],
+          self: own
+        }).state,
+        'failure'
+      )
+    }
+  )
+
+  it(
+    'passes when the same job of the same workflow run ran again and succeeded',
+    { skip: false },
+    async () => {
+      // After the job ran again, the workflow run is successful.
+      const run = workflowRun('Backend', 'success', { run_attempt: 2 })
+      const first = job(run, 'build', 'failure', {
+        started_at: '2026-01-01T00:00:00Z'
+      })
+      const second = job(run, 'build', 'success', {
+        started_at: '2026-01-01T00:05:00Z'
+      })
+      for (const checkRuns of [
+        [gateJob(), first, second],
+        [gateJob(), second, first]
+      ]) {
+        const result = evaluate({
+          checkRuns,
+          workflowRuns: [gateRun, run],
+          self: own
+        })
+        assert.equal(result.state, 'success')
+        assert.deepEqual(result.passed, ['Backend / build (success)'])
+      }
+      // While the job runs again, the gate waits.
+      const again = job(run, 'build', null, {
+        started_at: '2026-01-01T00:05:00Z'
+      })
+      assert.equal(
+        evaluate({
+          checkRuns: [gateJob(), first, again],
+          workflowRuns: [gateRun, { ...run, status: 'in_progress' }],
+          self: own
+        }).state,
+        'pending'
+      )
+    }
+  )
+
+  it(
+    'counts only the newest run of a workflow that started again for the same event',
+    { skip: false },
+    async () => {
+      // A pull request that was closed and opened again starts the workflow
+      // a second time, and the first run is cancelled.
+      const cancelled = workflowRun('Backend', 'cancelled', {
+        created_at: '2026-01-01T00:00:00Z'
+      })
+      const newer = workflowRun('Backend', 'success', {
+        workflow_id: cancelled.workflow_id,
+        created_at: '2026-01-01T00:02:00Z'
+      })
+      const checkRuns = [
+        gateJob(),
+        job(cancelled, 'build', 'cancelled'),
+        job(newer, 'build', 'success')
+      ]
+      let result = evaluate({
+        checkRuns,
+        workflowRuns: [gateRun, cancelled, newer],
+        self: own
+      })
+      assert.equal(result.state, 'success')
+      assert.deepEqual(result.passed, ['Backend / build (success)'])
+
+      // A run of the same workflow for another event is not a newer attempt.
+      result = evaluate({
+        checkRuns,
+        workflowRuns: [gateRun, { ...cancelled, event: 'push' }, newer],
+        self: own
+      })
+      assert.equal(result.state, 'failure')
+      assert.deepEqual(result.failed, ['Backend / build (cancelled)'])
+    }
+  )
+
+  it(
+    'waits for a workflow run that has no check run yet, also after the settle time',
+    { skip: false },
+    async () => {
+      const done = workflowRun('Backend', 'success')
+      const build = job(done, 'build', 'success')
+      const late = workflowRun('Scan', null, { status: 'queued' })
+      const waiting = {
+        self: own,
+        checkRuns: [gateJob(), build],
+        workflowRuns: [gateRun, done, late]
+      }
+      const finished = (conclusion) => ({
+        self: own,
+        checkRuns: [gateJob(), build, job(late, 'scan', conclusion)],
+        workflowRuns: [
+          gateRun,
+          done,
+          { ...late, status: 'completed', conclusion }
+        ]
+      })
+      // The queued run is listed for much longer than the settle time.
+      const pictures = Array.from({ length: 12 }, () => waiting)
+      let result = await simulate([...pictures, finished('failure')])
+      assert.equal(result.outcome, 'failure')
+      assert.deepEqual(result.failed, ['Scan / scan (failure)'])
+      assert.match(
+        result.log,
+        /Waiting for 1 check\(s\): workflow Scan \(queued\)/
+      )
+
+      result = await simulate([...pictures, finished('success')])
+      assert.equal(result.outcome, 'success')
+      assert.equal(result.time, 12 * 20_000 + 60_000)
+
+      // A run that never starts ends the gate with a timeout, not a pass.
+      result = await simulate([waiting])
+      assert.equal(result.outcome, 'timeout')
+      assert.deepEqual(result.pending, ['workflow Scan (queued)'])
+
+      // A workflow run that ended without a job, for example because its
+      // file has an error, has no check run that could fail.
+      for (const conclusion of ['startup_failure', 'failure', 'cancelled']) {
+        result = evaluate({
+          checkRuns: [gateJob(), build],
+          workflowRuns: [
+            gateRun,
+            done,
+            { ...late, status: 'completed', conclusion }
+          ],
+          self: own
+        })
+        assert.equal(result.state, 'failure', conclusion)
+        assert.deepEqual(result.failed, [`workflow Scan (${conclusion})`])
+      }
+    }
+  )
+
+  it(
+    'leaves out its own workflow, and no other check with the same name',
+    { skip: false },
+    async () => {
+      // Its own check run, an earlier attempt of its own job that failed, and
+      // an earlier run of its own workflow that was cancelled.
+      const earlierAttempt = job(gateRun, 'Required checks', 'failure')
+      const earlierRun = workflowRun('Required check', 'cancelled', {
+        workflow_id: gateRun.workflow_id
+      })
+      const picture = {
+        checkRuns: [
+          gateJob(),
+          earlierAttempt,
+          job(earlierRun, 'Required checks', 'cancelled')
+        ],
+        workflowRuns: [gateRun, earlierRun],
+        self: own
+      }
+      let result = evaluate(picture)
+      assert.equal(result.state, 'success')
+      assert.deepEqual(result.passed, [])
+      // Also when the workflow does not pass the id of the check run.
+      assert.equal(
+        evaluate({ ...picture, self: { runId: gateRun.id } }).state,
+        'success'
+      )
+      // And by the check run alone, when the job has another name.
+      const renamed = checkRun('Gate', null, { id: 1 })
+      assert.equal(evaluate({ checkRuns: [renamed], self }).state, 'success')
+      assert.equal(evaluate({ checkRuns: [renamed] }).state, 'pending')
+
+      // A job of the same name in another workflow counts.
+      const other = workflowRun('Release', 'failure')
+      result = evaluate({
+        checkRuns: [gateJob(), job(other, 'Required checks', 'failure')],
+        workflowRuns: [gateRun, other],
+        self: own
+      })
+      assert.equal(result.state, 'failure')
+      assert.deepEqual(result.failed, ['Release / Required checks (failure)'])
+
+      // A check of the same name from another app counts as well.
+      for (const [conclusion, state] of [
+        ['failure', 'failure'],
+        [null, 'pending'],
+        ['success', 'success']
+      ]) {
+        result = evaluate({
+          checkRuns: [
+            gateJob(),
+            checkRun('Required checks', conclusion, {
+              app: { id: 77 },
+              check_suite: { id: 31 }
+            })
+          ],
+          workflowRuns: [gateRun],
+          self: own
+        })
+        assert.equal(result.state, state)
+      }
+
+      // While GitHub does not list the run of the gate, the gate cannot tell
+      // which checks are its own, and waits.
+      result = evaluate({
+        checkRuns: [gateJob()],
+        workflowRuns: [],
+        self: own
+      })
+      assert.equal(result.state, 'pending')
+      assert.match(result.pending[0], /the workflow run of this job/)
+    }
+  )
+
+  it(
+    'looks less often after the first five minutes',
+    { skip: false },
+    async () => {
+      const running = { checkRuns: [gate(), checkRun('Build', null)] }
+      const result = await simulate([running], {
+        pollMs: 20_000,
+        slowPollMs: 60_000,
+        timeoutMs: 15 * 60_000
+      })
+      assert.equal(result.outcome, 'timeout')
+      assert.equal(result.time, 15 * 60_000)
+      // 15 looks in the first five minutes, and one a minute after that.
+      assert.equal(result.looks, 15 + 11)
+      // Three requests for each look stay far below the 1000 requests that
+      // the token of a workflow has in one hour.
+      const hour = await simulate([running], { timeoutMs: 60 * 60_000 })
+      assert.equal(hour.looks, 15 + 56)
+      assert.ok(hour.looks * 3 <= 250)
+    }
+  )
+
+  it(
+    'reads every page of workflow runs, checks, and statuses',
+    { skip: false },
+    async () => {
+      const paths = []
+      const request = async (path) => {
+        paths.push(path)
+        const page = Number(/[?&]page=(\d+)/.exec(path)[1])
+        const count = page === 1 ? 100 : 3
+        if (path.includes('/actions/runs')) {
+          return {
+            total_count: 103,
+            workflow_runs: Array.from({ length: count }, (_, index) =>
+              workflowRun(`Workflow ${page}-${index}`, 'success')
             )
           }
-        : { statuses: [] }
+        }
+        return path.includes('/check-runs')
+          ? {
+              check_runs: Array.from({ length: count }, (_, index) =>
+                checkRun(`Job ${page}-${index}`, 'success')
+              )
+            }
+          : { statuses: [] }
+      }
+      const sha = 'c'.repeat(40)
+      const picture = await createSnapshot({
+        request,
+        repository: 'example-org/example',
+        sha,
+        self
+      })()
+      assert.equal(picture.checkRuns.length, 103)
+      assert.equal(picture.workflowRuns.length, 103)
+      assert.deepEqual(paths, [
+        `/repos/example-org/example/actions/runs?head_sha=${sha}&per_page=100&page=1`,
+        `/repos/example-org/example/actions/runs?head_sha=${sha}&per_page=100&page=2`,
+        `/repos/example-org/example/commits/${sha}/check-runs?filter=all&per_page=100&page=1`,
+        `/repos/example-org/example/commits/${sha}/check-runs?filter=all&per_page=100&page=2`,
+        `/repos/example-org/example/commits/${sha}/status?per_page=100&page=1`
+      ])
     }
-    const sha = 'c'.repeat(40)
-    const picture = await createSnapshot({
-      request,
-      repository: 'example-org/example',
-      sha,
-      self
-    })()
-    assert.equal(picture.checkRuns.length, 103)
-    assert.deepEqual(paths, [
-      `/repos/example-org/example/commits/${sha}/check-runs?filter=latest&per_page=100&page=1`,
-      `/repos/example-org/example/commits/${sha}/check-runs?filter=latest&per_page=100&page=2`,
-      `/repos/example-org/example/commits/${sha}/status?per_page=100&page=1`
-    ])
+  )
+
+  describe('requests to GitHub', () => {
+    // Answers one request after the other from a list, with a clock that
+    // only a wait moves on.
+    function createApi(answers) {
+      let time = 1_000_000
+      const waits = []
+      const log = []
+      const calls = []
+      const request = createRequest({
+        apiUrl: 'https://api.example.test',
+        token: 'not-a-token',
+        fetch: async (address, options) => {
+          calls.push({ address, options })
+          const answer = answers[Math.min(calls.length - 1, answers.length - 1)]
+          if (answer instanceof Error) {
+            throw answer
+          }
+          return new Response(JSON.stringify(answer.body ?? {}), {
+            status: answer.status,
+            headers: answer.headers
+          })
+        },
+        sleep: async (milliseconds) => {
+          waits.push(milliseconds)
+          time += milliseconds
+        },
+        now: () => time,
+        log: (message) => log.push(message),
+        giveUpAt: time + 60 * 60_000
+      })
+      return { request, waits, log, calls, now: () => time }
+    }
+    const ok = { status: 200, body: { check_runs: [] } }
+    const limited = (headers, status = 403) => ({
+      status,
+      headers,
+      body: { message: 'API rate limit exceeded for installation.' }
+    })
+
+    it(
+      'waits for the reset of a used-up rate limit and continues',
+      { skip: false },
+      async () => {
+        // The limit resets 20 minutes after the start of this case.
+        const reset = String((1_000_000 + 20 * 60_000) / 1000)
+        const api = createApi([
+          limited({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset }),
+          ok
+        ])
+        assert.deepEqual(await api.request('/checks'), ok.body)
+        assert.equal(api.calls.length, 2)
+        assert.deepEqual(api.waits, [20 * 60_000 + 1000])
+        assert.match(api.log.join('\n'), /Waiting 1201 second\(s\)/)
+        assert.equal(api.calls[0].address, 'https://api.example.test/checks')
+        assert.equal(
+          api.calls[0].options.headers.authorization,
+          'Bearer not-a-token'
+        )
+      }
+    )
+
+    it(
+      'waits as long as "retry-after" says, also more than three times',
+      { skip: false },
+      async () => {
+        for (const status of [403, 429]) {
+          const answer = limited({ 'retry-after': '30' }, status)
+          const api = createApi([answer, answer, answer, answer, ok])
+          assert.deepEqual(await api.request('/checks'), ok.body)
+          assert.deepEqual(api.waits, [30_000, 30_000, 30_000, 30_000])
+        }
+        // A secondary rate limit without a header waits one minute.
+        const api = createApi([
+          {
+            status: 403,
+            body: { message: 'You have exceeded a secondary rate limit.' }
+          },
+          { status: 429, body: {} },
+          ok
+        ])
+        assert.deepEqual(await api.request('/checks'), ok.body)
+        assert.deepEqual(api.waits, [60_000, 60_000])
+      }
+    )
+
+    it(
+      'keeps the gate running through a rate limit',
+      { skip: false },
+      async () => {
+        const run = workflowRun('Backend', 'success')
+        const answers = new Map([
+          ['/actions/runs', { workflow_runs: [gateRun, run] }],
+          [
+            '/check-runs',
+            { check_runs: [gateJob(), job(run, 'build', 'success')] }
+          ],
+          ['/status', { statuses: [] }]
+        ])
+        let time = 0
+        let limitedOnce = false
+        const request = createRequest({
+          apiUrl: 'https://api.example.test',
+          token: 'not-a-token',
+          fetch: async (address) => {
+            if (address.includes('/check-runs') && !limitedOnce) {
+              limitedOnce = true
+              return new Response('{"message":"API rate limit exceeded"}', {
+                status: 403,
+                headers: {
+                  'x-ratelimit-remaining': '0',
+                  'x-ratelimit-reset': String((time + 600_000) / 1000)
+                }
+              })
+            }
+            const [, body] = [...answers].find(([part]) =>
+              address.includes(part)
+            )
+            return new Response(JSON.stringify(body), { status: 200 })
+          },
+          sleep: async (milliseconds) => {
+            time += milliseconds
+          },
+          now: () => time,
+          giveUpAt: 60 * 60_000
+        })
+        const result = await runGate({
+          snapshot: createSnapshot({
+            request,
+            repository: 'example-org/example',
+            sha: 'd'.repeat(40),
+            self: own
+          }),
+          sleep: async (milliseconds) => {
+            time += milliseconds
+          },
+          now: () => time,
+          settleMs: 60_000,
+          pollMs: 20_000,
+          timeoutMs: 60 * 60_000
+        })
+        assert.equal(result.outcome, 'success')
+        assert.deepEqual(result.passed, ['Backend / build (success)'])
+        assert.ok(limitedOnce)
+        assert.ok(time >= 601_000)
+      }
+    )
+
+    it(
+      'gives up on a rate limit that lasts longer than the gate waits',
+      { skip: false },
+      async () => {
+        const reset = String((1_000_000 + 2 * 60 * 60_000) / 1000)
+        const api = createApi([
+          limited({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset })
+        ])
+        await assert.rejects(
+          api.request('/checks'),
+          /limits the requests of this repository for 7201 more second\(s\)/
+        )
+        assert.deepEqual(api.waits, [])
+      }
+    )
+
+    it(
+      'fails at once without the permission, and after three server errors',
+      { skip: false },
+      async () => {
+        // A missing permission is no rate limit, and waiting does not help.
+        let api = createApi([
+          {
+            status: 403,
+            headers: { 'x-ratelimit-remaining': '900' },
+            body: { message: 'Resource not accessible by integration' }
+          }
+        ])
+        await assert.rejects(
+          api.request('/checks'),
+          /GitHub answered 403 for \/checks\. Resource not accessible/
+        )
+        assert.equal(api.calls.length, 1)
+        assert.deepEqual(api.waits, [])
+
+        api = createApi([{ status: 404, body: { message: 'Not Found' } }])
+        await assert.rejects(api.request('/checks'), /GitHub answered 404/)
+        assert.equal(api.calls.length, 1)
+
+        api = createApi([{ status: 502 }])
+        await assert.rejects(api.request('/checks'), /GitHub answered 502/)
+        assert.equal(api.calls.length, 3)
+
+        // One error of the server or the network does not fail the gate.
+        api = createApi([{ status: 502 }, new Error('socket hang up'), ok])
+        assert.deepEqual(await api.request('/checks'), ok.body)
+        assert.equal(api.calls.length, 3)
+      }
+    )
+
+    it('reads the wait from the answer of GitHub', { skip: false }, () => {
+      const wait = (status, headers, message) =>
+        rateLimitWait({
+          status,
+          headers: new Headers(headers),
+          message,
+          now: () => 5_000_000
+        })
+      assert.equal(wait(200, {}), null)
+      assert.equal(wait(500, { 'retry-after': '5' }), null)
+      assert.equal(wait(403, {}, 'Resource not accessible'), null)
+      assert.equal(wait(403, { 'retry-after': '5' }), 5000)
+      assert.equal(wait(429, { 'retry-after': '0' }), 1000)
+      assert.equal(
+        wait(403, {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '5030'
+        }),
+        31_000
+      )
+      // A reset time in the past still waits a moment.
+      assert.equal(
+        wait(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '10' }),
+        1000
+      )
+      assert.equal(wait(429, {}), 60_000)
+      assert.equal(wait(403, {}, 'secondary rate limit'), 60_000)
+    })
   })
 
   it('fails when it is started without what it needs', { skip: false }, () => {
-    const environment = { ...process.env, GITHUB_TOKEN: '', HEAD_SHA: '' }
+    const environment = {
+      ...process.env,
+      GITHUB_TOKEN: '',
+      GITHUB_RUN_ID: '1',
+      HEAD_SHA: ''
+    }
     let result = run(tmpdir(), process.execPath, [scriptPath], {
       cleanEnv: environment
     })
@@ -1747,7 +3021,7 @@ describe('all nine packs with the three foundations', () => {
   it(
     'install together, pass the checks, find a file that is not formatted, and uninstall',
     { skip },
-    () => {
+    async () => {
       const { repository, runLuna } = createRepository({ withGit: true })
       const foundations = [
         // The README gets its title from the project name.
@@ -1792,6 +3066,120 @@ describe('all nine packs with the three foundations', () => {
       // The checks of the documentation foundation accept the installed files.
       result = pwsh(repository, 'lint.ps1')
       assert.equal(result.exitCode, 0, result.output)
+
+      // The titles of the update pull requests pass the commit rules that
+      // repository-commitlint installed with the repository foundation.
+      // The command checks one message for each start. For the many titles
+      // below, the test calls the same rules without a new process.
+      const commitlint = (message) =>
+        run(repository, 'npx --no-install commitlint', [], {
+          shell: true,
+          input: `${message}\n`
+        })
+      const packages = createRequire(join(repository, 'package.json'))
+      const fromRepository = async (name) =>
+        (await import(pathToFileURL(packages.resolve(name)))).default
+      const loadRules = await fromRepository('@commitlint/load')
+      const lintMessage = await fromRepository('@commitlint/lint')
+      const rules = await loadRules({}, { cwd: repository })
+      assert.deepEqual(rules.rules['scope-enum'][2].scopes, [null])
+      const accepted = async (titles) => {
+        const passing = []
+        for (const title of titles) {
+          const outcome = await lintMessage(title, rules.rules, {
+            parserOpts: rules.parserPreset?.parserOpts,
+            plugins: rules.plugins,
+            ignores: rules.ignores,
+            defaultIgnores: rules.defaultIgnores
+          })
+          if (outcome.valid) {
+            passing.push(title)
+          }
+        }
+        return passing
+      }
+      result = commitlint(
+        'build: Dependencies: bump example from 1.2.3 to 1.2.4'
+      )
+      assert.equal(result.exitCode, 0, result.output)
+      result = commitlint('build(deps): bump example from 1.2.3 to 1.2.4')
+      assert.equal(result.exitCode, 1, result.output)
+      assert.match(result.output, /scope-enum/)
+      assert.match(result.output, /subject-case/)
+      const dependabot = parseYaml(
+        read(repository, '.github/dependabot.yml'),
+        'dependabot.yml'
+      )
+      const prefixes = dependabot.updates.map(
+        (update) => update['commit-message'].prefix
+      )
+      assert.deepEqual(prefixes, ['ci: Dependencies:'])
+      for (const prefix of [...prefixes, 'build: Dependencies:']) {
+        const titles = dependabotTitles(prefix)
+        assert.equal(titles.length, 18)
+        assert.match(titles[0], /^\w+: Dependencies: bump example from 1/)
+        assert.deepEqual(await accepted(titles), titles, prefix)
+      }
+      // A commit as Dependabot writes it, with its text below the title.
+      result = commitlint(
+        [
+          'build: Dependencies: bump example from 1.2.3 to 1.2.4',
+          '',
+          'Bumps [example](https://github.com/example-org/example) from 1.2.3 to 1.2.4.',
+          '- [Release notes](https://github.com/example-org/example/releases)',
+          '- [Changelog](https://github.com/example-org/example/blob/main/CHANGELOG.md)',
+          '- [Commits](https://github.com/example-org/example/compare/v1.2.3...v1.2.4)',
+          '',
+          '---',
+          'updated-dependencies:',
+          '- dependency-name: example',
+          '  dependency-version: 1.2.4',
+          '  dependency-type: direct:production',
+          '  update-type: version-update:semver-patch',
+          '...',
+          '',
+          'Signed-off-by: dependabot[bot] <support@github.com>'
+        ].join('\n')
+      )
+      assert.equal(result.exitCode, 0, result.output)
+      // The check must be able to fail: a plain type gives a title whose
+      // text starts in lower case in a repository without a commit history,
+      // and the scope that Dependabot can add is not in the list.
+      assert.deepEqual(
+        await accepted(dependabotTitles('build')),
+        dependabotTitles('build').filter((title) => /: [A-Z]/.test(title))
+      )
+      assert.deepEqual(await accepted(dependabotTitles('build(deps)')), [])
+
+      const renovate = JSON.parse(read(repository, 'renovate.json'))
+      const titles = renovateTitles(renovate)
+      assert.equal(titles.length, 22)
+      assert.equal(titles[0], 'build: Update dependency example to v1.2.4')
+      assert.equal(titles.at(-1), 'build: Lock file maintenance')
+      assert.deepEqual(await accepted(titles), titles)
+      // Without the four settings and the rule, no title passes.
+      const {
+        semanticCommitType,
+        semanticCommitScope,
+        commitMessageLowerCase,
+        ...defaults
+      } = renovate
+      defaults.packageRules = renovate.packageRules.slice(1)
+      assert.equal(
+        renovateTitles(defaults)[0],
+        'fix(deps): update dependency example to v1.2.4'
+      )
+      assert.deepEqual(await accepted(renovateTitles(defaults)), [])
+      // Each of them is needed.
+      for (const [name, change] of [
+        ['type', { semanticCommitType: 'chore' }],
+        ['scope', { semanticCommitScope: 'deps' }],
+        ['lower case', { commitMessageLowerCase: 'auto' }],
+        ['rule', { packageRules: renovate.packageRules.slice(1) }]
+      ]) {
+        const changed = renovateTitles({ ...renovate, ...change })
+        assert.ok((await accepted(changed)).length < changed.length, name)
+      }
 
       // The format check needs a working folder without changes.
       const check = 'eng/github/format-check.ps1'
