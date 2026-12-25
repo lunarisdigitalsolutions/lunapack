@@ -21,8 +21,8 @@ does not authorize scripts.
 
 ## Choose an approval path
 
-Interactive installation asks once for all conflict-free missing sources. You
-can accept or decline the complete proposal.
+Interactive installs and updates ask once for all conflict-free missing sources.
+You can accept or decline the complete proposal.
 
 Luna groups requirements by normalized source fingerprint: repository URL,
 canonical ref, and optional base path. Different pack aliases with the same
@@ -36,12 +36,33 @@ Preconfigure an equivalent source when its project-facing name matters.
 
 For reviewed automation, pass `--accept-sources`:
 
-Add it to the reviewed install command from the authoring workflow. Do not use
-it before inspecting the dry-run source proposal.
+Add it to the reviewed install or update command. Do not use it before inspecting
+the dry-run source proposal. Without an interactive terminal and without this
+option, a command that needs a new source exits with code `1`. It changes nothing
+for that pack and does not fetch the source content.
 
 This option accepts only conflict-free additions. It does not bypass Git
 authentication, path validation, script trust, transaction handling, or a
 source-name conflict.
+
+## Review sources during updates
+
+A new pack version, or a new version of one of its dependencies, can require
+another source. `luna update` then asks for approval in the same way as
+`luna install`:
+
+```powershell
+luna update example-documentation-standard --dry-run
+luna update example-documentation-standard --accept-sources
+```
+
+Sources that `lunapack.yml` already configures need no new approval, and new
+commits on an approved ref do not either. A different repository URL, ref, or
+base path is a different source and needs approval. `luna outdated` never asks. It
+reports the reason `external source approval required` when an installed pack
+needs a new source without a newer version.
+
+## Resolve a source-name conflict
 
 When a proposed source name already identifies a different source, configure
 the required repository explicitly under another valid name, then retry:

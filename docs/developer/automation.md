@@ -60,7 +60,9 @@ defaults and explicit values; the preview fails if a required parameter remains
 unresolved. Initialization and source registration do write `lunapack.yml` and
 `lunapack-lock.yml` in the fixture.
 
-When a pack declares additional Git sources, add `--accept-sources` only after
+When a pack declares additional Git sources, `luna install` and `luna update` fail
+in a noninteractive job until the sources are approved. This also applies when a
+new pack version adds or changes a source. Add `--accept-sources` only after
 reviewing them. It approves conflict-free source additions; it does not bypass
 Git authentication, path validation, lifecycle trust, or rollback.
 
