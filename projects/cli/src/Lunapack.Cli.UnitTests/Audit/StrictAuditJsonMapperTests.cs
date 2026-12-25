@@ -62,7 +62,56 @@ public sealed class StrictAuditJsonMapperTests
             .IsEqualTo(new CliJsonFinding.SubjectInfo("managed-file", "z.txt", "example", "z.txt"));
         await Assert
             .That(findings[4].Subject)
-            .IsEqualTo(new CliJsonFinding.SubjectInfo("managed-file", "a.txt", null, "a.txt"));
+            .IsEqualTo(new CliJsonFinding.SubjectInfo("link-file", "linked", null, "a.txt"));
+    }
+
+    [Test]
+    public async Task MapFindings_WhenOwnersShareTarget_ReportsDistinctSubjects()
+    {
+        var evaluation = CreateEvaluation(
+            [],
+            [
+                new(_pack, "shared.txt", ManagedFileIntegrityStatus.Modified),
+                new(
+                    new ManagedRootOwner(ManagedRootKind.Pack, "other", "1.0.0"),
+                    "shared.txt",
+                    ManagedFileIntegrityStatus.Modified
+                ),
+                new(_link, "shared.txt", ManagedFileIntegrityStatus.Modified),
+                new(
+                    new ManagedRootOwner(ManagedRootKind.Link, "second"),
+                    "shared.txt",
+                    ManagedFileIntegrityStatus.Modified
+                ),
+            ]
+        );
+
+        var findings = StrictAuditJsonMapper.MapFindings(evaluation);
+
+        await Assert
+            .That(
+                findings.All(finding =>
+                    string.Equals(
+                        finding.Code,
+                        "audit.strict.target-modified",
+                        StringComparison.Ordinal
+                    )
+                )
+            )
+            .IsTrue();
+        await Assert
+            .That(findings.Select(finding => finding.Subject))
+            .IsEquivalentTo([
+                new CliJsonFinding.SubjectInfo(
+                    "managed-file",
+                    "shared.txt",
+                    "example",
+                    "shared.txt"
+                ),
+                new CliJsonFinding.SubjectInfo("managed-file", "shared.txt", "other", "shared.txt"),
+                new CliJsonFinding.SubjectInfo("link-file", "linked", null, "shared.txt"),
+                new CliJsonFinding.SubjectInfo("link-file", "second", null, "shared.txt"),
+            ]);
     }
 
     [Test]

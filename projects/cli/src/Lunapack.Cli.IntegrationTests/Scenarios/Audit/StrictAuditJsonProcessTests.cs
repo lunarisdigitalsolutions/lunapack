@@ -101,10 +101,36 @@ public sealed class StrictAuditJsonProcessTests
 
         await Assert
             .That(DescribeFindings(document))
-            .IsEquivalentTo([$"{code} error blocking linked/link.txt"]);
+            .IsEquivalentTo([$"{code} error blocking linked"]);
         var finding = document.RootElement.GetProperty("findings")[0];
         await Assert.That(finding.GetProperty("origin").GetString()).IsEqualTo("link linked");
-        await Assert.That(finding.GetProperty("subject").TryGetProperty("packId", out _)).IsFalse();
+        var subject = finding.GetProperty("subject");
+        await Assert.That(subject.GetProperty("kind").GetString()).IsEqualTo("link-file");
+        await Assert.That(subject.GetProperty("path").GetString()).IsEqualTo("linked/link.txt");
+        await Assert.That(subject.TryGetProperty("packId", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task StrictAuditJson_WhenPackAndLinkShareTarget_ReportsDistinctSubjects()
+    {
+        using var workspace = await StrictAuditWorkspace.CreateAsync();
+        // Installation refuses a shared target, but a lock file can still record one.
+        var lockPath = Path.Combine(workspace.Path, "lunapack-lock.yml");
+        var lockFile = await File.ReadAllTextAsync(lockPath);
+        await File.WriteAllTextAsync(
+            lockPath,
+            lockFile.Replace("linked/link.txt", "pack.txt", StringComparison.Ordinal)
+        );
+        ModifyPackTarget(workspace);
+
+        using var document = await AuditAsync(workspace, expectedExitCode: 2);
+
+        await Assert
+            .That(DescribeFindings(document))
+            .IsEquivalentTo([
+                "audit.strict.target-modified error blocking pack.txt",
+                "audit.strict.target-modified error blocking linked",
+            ]);
     }
 
     [Test]

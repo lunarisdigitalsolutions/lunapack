@@ -46,6 +46,15 @@ a strict finding blocks. Only `blocking` findings lead to exit code `2`. The new
 finding fields are omitted when they do not apply, so report-only output does not
 change.
 
+### Name the target owner in the subject
+
+A lock file can record the same target for several packs or links. `code` and
+`subject` must still identify one finding. A pack-owned target uses kind
+`managed-file` with `packId`, and a link-owned target uses kind `link-file` with
+the link name as `id`, like the report-only link findings. A lock file holds one
+version for each pack ID, so the subject needs no version. `origin` repeats the
+owner as text for people.
+
 ### Compute scan completeness
 
 The scan returns the number of recorded targets with its results. The scan is

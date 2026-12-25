@@ -70,17 +70,27 @@ internal static class StrictAuditJsonMapper
         return new CliJsonFinding(
             code,
             "error",
-            new CliJsonFinding.SubjectInfo(
-                "managed-file",
-                target.TargetPath,
-                target.Owner.Kind is ManagedRootKind.Pack ? target.Owner.Name : null,
-                target.TargetPath
-            ),
+            MapSubject(target),
             $"Managed target '{target.TargetPath}' of {AuditOutputFormatter.Format(target.Owner)} {description}.",
             Disposition: Blocking,
             Origin: FormatOrigin(target.Owner)
         );
     }
+
+    // Several owners can record the same target, so the subject must name the owner.
+    // A lock file holds one version per pack ID, so the ID is sufficient for packs.
+    private static CliJsonFinding.SubjectInfo MapSubject(ManagedFileIntegrityResult target) =>
+        target.Owner.Kind switch
+        {
+            ManagedRootKind.Pack => new(
+                "managed-file",
+                target.TargetPath,
+                target.Owner.Name,
+                target.TargetPath
+            ),
+            ManagedRootKind.Link => new("link-file", target.Owner.Name, Path: target.TargetPath),
+            _ => throw new ArgumentOutOfRangeException(nameof(target)),
+        };
 
     private static CliJsonStrictAuditResult.Target MapTarget(ManagedFileIntegrityResult target) =>
         new(

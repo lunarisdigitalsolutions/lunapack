@@ -238,9 +238,24 @@ Strict findings use these codes:
 | `report-only` | `warning` | Policy finding of a project that uses `enforcement: report`.                     |
 | `waived`      | `info`    | Policy finding with an active waiver. `waiver` has its `reason` and `expiresOn`. |
 
-For a policy finding, `subject.id` is the value that a waiver uses as `subject`.
-LunaPack reports one finding for each rule and subject. `origin` names one
-affected source, pack, or link, even when several use the same subject.
+`code` and `subject` together identify a finding. If a pack and a link record the
+same target, each gets its own finding with a different `subject`:
+
+| Finding            | `subject.kind`   | `subject.id`                              | Other subject fields |
+| ------------------ | ---------------- | ----------------------------------------- | -------------------- |
+| Pack-owned target  | `managed-file`   | Project-relative target path              | `packId`, `path`     |
+| Link-owned target  | `link-file`      | Link name                                 | `path`               |
+| Policy finding     | `policy-subject` | Value that a waiver uses as its `subject` | None                 |
+
+For example, a missing link target has this subject:
+
+```json
+{ "kind": "link-file", "id": "linked", "path": "linked/link.txt" }
+```
+
+LunaPack reports one policy finding for each rule and subject. `origin` is
+descriptive text, not an identifier. For a policy finding it names one affected
+source, pack, or link, even when several use the same subject.
 
 Exit code `1` comes with `result: null` and no findings. Standard error contains
 the reason.

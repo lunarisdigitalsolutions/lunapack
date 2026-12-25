@@ -325,8 +325,9 @@ audit. Array properties SHALL remain present when empty.
 
 Each strict audit finding SHALL contain a `disposition` of `blocking`,
 `report-only`, or `waived` and an `origin` that names the owner or configuration
-entry it applies to. A waived finding SHALL contain a `waiver` object with
-`reason` and `expiresOn`. Findings of the report-only audit SHALL NOT contain
+entry it applies to. `code` and `subject` SHALL together identify a finding
+within one result; `origin` is descriptive text and not part of that identity. A
+waived finding SHALL contain a `waiver` object with `reason` and `expiresOn`. Findings of the report-only audit SHALL NOT contain
 these fields. Policy findings SHALL precede integrity findings, and both SHALL
 keep a deterministic order.
 
@@ -346,11 +347,18 @@ keep a deterministic order.
 #### Scenario: Identify strict finding subjects
 
 - **WHEN** strict audit reports a finding
-- **THEN** a managed-target subject has kind `managed-file` with the
-  project-relative path as `id` and `path`, plus `packId` for a pack-owned
-  target
+- **THEN** the subject of a pack-owned target has kind `managed-file` with the
+  project-relative path as `id` and `path`, plus the owning `packId`
+- **AND** the subject of a link-owned target has kind `link-file` with the link
+  name as `id` and the project-relative path as `path`
 - **AND** a policy subject has kind `policy-subject` with the canonical policy
   subject that a waiver names as `id`
+
+#### Scenario: Distinguish owners of the same target
+
+- **WHEN** several packs or links record the same drifted target path
+- **THEN** strict audit reports one finding for each owner, and their subjects
+  differ
 
 #### Scenario: Keep an expired waiver blocking
 

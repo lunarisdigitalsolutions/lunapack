@@ -49,6 +49,10 @@ output then contains exactly what decided the exit code.
 - Managed-target drift uses the new codes `audit.strict.target-missing` and
   `audit.strict.target-modified`. Policy findings use `audit.policy.` plus the
   policy rule.
+- `code` and `subject` identify a strict finding, so the subject names the owner
+  of a drifted target: `managed-file` with `packId` for a pack, and `link-file`
+  with the link name as `id` for a link, as in the report-only audit. `origin` is
+  descriptive text.
 - Each strict finding has a `disposition`: `blocking`, `report-only`, or
   `waived`. A waived finding carries the waiver as fields. An expired waiver does
   not apply, so its finding stays blocking.
