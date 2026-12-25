@@ -57,7 +57,7 @@ include the project-relative `path`; link-file subjects use the link name as
 include stable `line`, `column`, and `codePoint` fields. Message wording is not
 a stable contract.
 
-Audit findings use these schema-version-1 identifiers:
+Findings of the report-only audit use these schema-version-1 identifiers:
 
 | Code                                        | Severity  |
 | ------------------------------------------- | --------- |
@@ -100,9 +100,6 @@ content or an unwaived blocking project-policy finding:
 luna audit --strict
 ```
 
-Strict audit uses text output. `--format json` applies to report-only audit;
-combining it with `--strict` returns exit code `1` and a JSON failure envelope.
-
 Strict mode reads every pack and Luna Link target recorded in
 `lunapack-lock.yml`, computes its SHA-256 digest, and reports the owner, path,
 and `current`, `missing`, or `modified` status. Before opening a target, Luna
@@ -131,6 +128,132 @@ Source-provenance drift and ownership conflicts do not by themselves change the
 strict integrity outcome. They remain informational audit statuses. Unsafe
 paths, malformed collection state, inaccessible targets, and filesystem aliases
 are operation errors and return `1`.
+
+## Read strict findings as JSON
+
+Add `--format json` to enforce the audit and read its findings from one run:
+
+```powershell
+luna audit --strict --format json
+```
+
+The command returns the same exit code as text output. Standard output contains
+one JSON document for every exit code. Standard error contains the readable
+diagnostics.
+
+This is the result of `luna audit --strict --fail-fast --format json` for a
+project with a waived policy finding, a blocking policy finding, and a missing
+target:
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "audit",
+  "result": {
+    "mode": "strict",
+    "outcome": "violations",
+    "policy": { "enforcement": "block", "complete": true },
+    "integrity": {
+      "failFast": true,
+      "complete": false,
+      "targetsRecorded": 2,
+      "targetsInspected": 1,
+      "targets": [
+        {
+          "owner": { "kind": "pack", "name": "example", "version": "1.0.0" },
+          "targetPath": "pack.txt",
+          "status": "missing"
+        }
+      ]
+    },
+    "counts": { "blocking": 2, "reportOnly": 0, "waived": 1 }
+  },
+  "findings": [
+    {
+      "code": "audit.policy.source-denied",
+      "severity": "info",
+      "subject": { "kind": "policy-subject", "id": "local:catalog" },
+      "message": "The source matches a project policy deny selector.",
+      "disposition": "waived",
+      "origin": "pack example@1.0.0",
+      "waiver": { "reason": "Catalog migration", "expiresOn": "2099-01-01" }
+    },
+    {
+      "code": "audit.policy.source-denied",
+      "severity": "error",
+      "subject": { "kind": "policy-subject", "id": "local:link-source" },
+      "message": "The source matches a project policy deny selector.",
+      "disposition": "blocking",
+      "origin": "link linked"
+    },
+    {
+      "code": "audit.strict.target-missing",
+      "severity": "error",
+      "subject": {
+        "kind": "managed-file",
+        "id": "pack.txt",
+        "packId": "example",
+        "path": "pack.txt"
+      },
+      "message": "Managed target 'pack.txt' of pack 'example@1.0.0' is missing.",
+      "disposition": "blocking",
+      "origin": "pack example@1.0.0"
+    }
+  ],
+  "summary": {
+    "totalFindings": 3,
+    "bySeverity": { "info": 1, "warning": 0, "error": 2 }
+  }
+}
+```
+
+The result contains:
+
+| Field                                                     | Meaning                                                                                   |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `mode`                                                    | Always `strict`. The report-only result has no `mode`.                                    |
+| `outcome`                                                 | `clean` for exit code `0`, `violations` for exit code `2`.                                |
+| `policy.enforcement`                                      | `report`, `block`, or `null` when the project has no policy.                              |
+| `policy.complete`                                         | Always `true`. `--fail-fast` does not shorten the policy evaluation.                      |
+| `integrity.complete`                                      | `false` when `--fail-fast` left recorded targets uninspected.                             |
+| `integrity.targetsRecorded`, `integrity.targetsInspected` | Number of targets in the lock file and number of inspected targets.                       |
+| `integrity.targets`                                       | Every inspected target with its owner and the status `current`, `missing`, or `modified`. |
+| `counts`                                                  | Number of findings for each `disposition`.                                                |
+
+Strict findings use these codes:
+
+| Code                                   | Finding                                           |
+| -------------------------------------- | ------------------------------------------------- |
+| `audit.strict.target-missing`          | A recorded pack or link target does not exist.    |
+| `audit.strict.target-modified`         | A target differs from its locked digest.          |
+| `audit.policy.source-denied`           | A source matches a `deny` selector.               |
+| `audit.policy.source-not-allowed`      | A source matches no `allow` selector.             |
+| `audit.policy.git-commit-pin-required` | A Git source does not use a full commit as `ref`. |
+
+`disposition` says whether a finding fails the audit:
+
+| Disposition   | Severity  | Meaning                                                                          |
+| ------------- | --------- | -------------------------------------------------------------------------------- |
+| `blocking`    | `error`   | Causes exit code `2`. Includes a policy finding whose waiver has expired.        |
+| `report-only` | `warning` | Policy finding of a project that uses `enforcement: report`.                     |
+| `waived`      | `info`    | Policy finding with an active waiver. `waiver` has its `reason` and `expiresOn`. |
+
+For a policy finding, `subject.id` is the value that a waiver uses as `subject`.
+LunaPack reports one finding for each rule and subject. `origin` names one
+affected source, pack, or link, even when several use the same subject.
+
+Exit code `1` comes with `result: null` and no findings. Standard error contains
+the reason.
+
+Strict output has these limits:
+
+- It does not contain the `packs`, `links`, `externalSources`, and
+  `externalFiles` arrays, hidden-Unicode findings, or source drift. Run
+  `luna audit --format json` for them.
+- With `integrity.complete: false`, a target that is not listed was not
+  inspected. Run the audit without `--fail-fast` to inspect every target.
+- Earlier Luna versions reject `--strict --format json` with exit code `1` and
+  `result: null`.
 
 ## Recover deliberately
 

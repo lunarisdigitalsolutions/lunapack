@@ -125,3 +125,53 @@ remain present when empty.
     `invalid-workspace-source`, `configuration-drift`, `missing-target`,
     `modified-target`, or `conflicting-owner`.
   - Unavailable optional `sourcePath` or `resolvedCommit` values are `null`.
+
+### Requirement: Report audit findings with stable codes
+
+Each audit finding SHALL include a stable `code`, `severity` (`info`, `warning`,
+or `error`), a `subject` object, and a human-readable `message`. Subject kinds
+of the report-only audit are `external-source`, `external-file`, `link-file`,
+and `managed-file` for hidden-Unicode findings. Codes and subject identity SHALL
+remain stable within schema version 1; consumers SHALL not rely on message
+wording.
+
+#### Scenario: Report an external-source finding
+
+- **WHEN** an audited external source is missing, invalid, or differs from its
+  locked configuration
+- **THEN** Luna emits a coded finding identifying the source alias and owning
+  pack in its subject
+
+#### Scenario: Report an external-file finding
+
+- **WHEN** an audited external file target is missing or locally modified
+- **THEN** Luna emits a coded finding identifying the project-relative target
+  path and owning pack in its subject
+
+#### Scenario: Report a link-file finding
+
+- **WHEN** an audited link target is missing, modified, or has conflicting
+  ownership
+- **THEN** Luna emits a coded finding identifying the link and target
+
+#### Scenario: Assign stable codes and severities
+
+- **WHEN** audit finds one of the following non-current states
+- **THEN** it uses the matching code and severity:
+
+  | State | Code | Severity |
+  | --- | --- | --- |
+  | Missing workspace source | `audit.external-source.missing-workspace` | `warning` |
+  | Invalid workspace source | `audit.external-source.invalid-workspace` | `error` |
+  | Source configuration drift | `audit.external-source.configuration-drift` | `warning` |
+  | Missing external-file target | `audit.external-file.missing-target` | `warning` |
+  | Modified external-file target | `audit.external-file.modified-target` | `warning` |
+  | Missing link-file target | `audit.link-file.missing-target` | `warning` |
+  | Modified link-file target | `audit.link-file.modified-target` | `warning` |
+  | Conflicting link-file owner | `audit.link-file.conflicting-owner` | `error` |
+
+#### Scenario: Summarize findings
+
+- **WHEN** audit produces findings with different severities
+- **THEN** `summary.totalFindings` and every `summary.bySeverity` count match
+  the findings array

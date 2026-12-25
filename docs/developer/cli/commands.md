@@ -379,8 +379,8 @@ Actions](../advanced/publish-private-packs.md).
   state, including unsafe or filesystem-aliased lock paths. `--fail-fast`
   requires `--strict` and stops after the first integrity violation. Without
   `--strict`, findings remain report-only.
-  `--format json` applies to report-only audit. Combining it with `--strict`
-  returns exit code `1` and a JSON failure envelope.
+  `--format json` works with and without `--strict` and does not change the exit
+  code.
 - `luna hooks history [--limit <count>]`: Shows recent local lifecycle script
   attempts newest first. It is read-only, displays 20 entries by default, and
   accepts limits from 1 through 100.
@@ -421,6 +421,10 @@ of `audit`, `outdated`, or `validate`, and `result`. The result shapes are:
 | `audit`    | `packs`, `links`, `externalSources`, and `externalFiles` arrays                                                |
 | `outdated` | `updates`, `outdatedLinks`, `integrityViolations`, and `uncheckedOciPacks` arrays; Boolean `remoteRefsChecked` |
 | `validate` | Boolean `valid`                                                                                                |
+
+`luna audit --strict` has its own result with `mode`, `outcome`, `policy`,
+`integrity`, and `counts` instead of the audit arrays. See
+[Read strict findings as JSON](../advanced/audit-and-recover.md#read-strict-findings-as-json).
 
 Audit pack entries contain `id`, `version`, `sourcePath`, `packPath`,
 `dependencies` with `id` and `version`, and `managedFiles` with `targetPath` and
