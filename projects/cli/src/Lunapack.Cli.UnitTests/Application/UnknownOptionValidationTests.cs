@@ -3,7 +3,6 @@ using Lunapack.Cli.Application;
 
 namespace Lunapack.Cli.UnitTests.Application;
 
-[NotInParallel]
 public sealed class UnknownOptionValidationTests
 {
     /// <summary>
@@ -202,6 +201,8 @@ public sealed class UnknownOptionValidationTests
         await Assert.That(checkedOptions).Contains("install --destination");
         await Assert.That(checkedOptions).Contains("update --parameter");
         await Assert.That(checkedOptions).Contains("uninstall --skip-variable");
+        // Shows that recursive options are covered in the parse tree. Users never see this error,
+        // because the CLI resolves --workspace before it parses the command.
         await Assert.That(checkedOptions).Contains("uninstall --workspace");
         await Assert.That(checkedOptions).Contains("trust pack --source");
     }
