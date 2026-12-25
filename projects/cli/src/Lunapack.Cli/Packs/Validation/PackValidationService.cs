@@ -90,7 +90,8 @@ internal sealed class PackValidationService(
             projectDirectory,
             state.Configuration,
             catalog,
-            SelectCandidate(candidates, version)
+            SelectCandidate(candidates, version),
+            resourceLimits
         );
         return ManifestOperationResult<LocalPackValidationResult>.Success(
             validated with
@@ -104,7 +105,8 @@ internal sealed class PackValidationService(
         string projectDirectory,
         ProjectConfiguration configuration,
         IReadOnlyList<CatalogPack> catalog,
-        PackValidationCandidate candidate
+        PackValidationCandidate candidate,
+        ResourceLimits resourceLimits
     )
     {
         var result = candidate.Result;
@@ -134,7 +136,8 @@ internal sealed class PackValidationService(
             sourceCatalog,
             configuration.Sources[candidate.SourceOrder] is ProjectConfiguration.LocalSource source
                 ? fileSystem.Path.GetFullPath(source.Path, projectDirectory)
-                : null
+                : null,
+            resourceLimits
         );
         return result with { Issues = rename.Issues, Warnings = rename.Warnings };
     }

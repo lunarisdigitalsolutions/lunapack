@@ -48,7 +48,9 @@ Luna reports the redirect and validates the new pack. Validation fails when:
   one
 
 It warns about versions that are not renamed yet. It also warns when it cannot
-verify the earlier version, for example in a shallow clone.
+verify the earlier version, for example in a shallow clone, or when the
+`pack.yml` files of the earlier ID have more than 200 revisions in the Git
+history or one of them is larger than `resource-limits.pack-manifest-bytes`.
 
 ## Publish the rename to an OCI registry
 
