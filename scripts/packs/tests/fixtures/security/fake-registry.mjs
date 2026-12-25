@@ -121,6 +121,44 @@ function nupkg(entry) {
   ])
 }
 
+// The package metadata of one package, with its advisory.
+function registrationIndex(base, id) {
+  const entry = nugetPackages[id]
+  const address = `${base}/nuget/registration/${id}`
+  return {
+    count: 1,
+    items: [
+      {
+        '@id': `${address}/index.json#page/${version}/${version}`,
+        count: 1,
+        lower: version,
+        upper: version,
+        items: [
+          {
+            '@id': `${address}/${version}.json`,
+            catalogEntry: {
+              '@id': `${address}/${version}.json#entry`,
+              id: entry.id,
+              version,
+              listed: true,
+              licenseExpression: entry.license,
+              vulnerabilities: entry.advisory
+                ? [
+                    {
+                      advisoryUrl: entry.advisory.url,
+                      severity: String(entry.advisory.severity)
+                    }
+                  ]
+                : []
+            },
+            packageContent: `${base}/nuget/flat/${id}/${version}/${id}.${version}.nupkg`
+          }
+        ]
+      }
+    ]
+  }
+}
+
 function send(response, status, body, type = 'application/json') {
   const data = Buffer.isBuffer(body)
     ? body
@@ -165,6 +203,10 @@ const server = createServer(async (request, response) => {
       resources: [
         { '@id': `${base}/nuget/flat/`, '@type': 'PackageBaseAddress/3.0.0' },
         {
+          '@id': `${base}/nuget/registration/`,
+          '@type': 'RegistrationsBaseUrl/3.6.0'
+        },
+        {
           '@id': `${base}/nuget/vulnerabilities/index.json`,
           '@type': 'VulnerabilityInfo/6.7.0'
         }
@@ -189,6 +231,14 @@ const server = createServer(async (request, response) => {
       }
     }
     return send(response, 200, advisories)
+  }
+  // "dotnet list package --vulnerable" reads the advisories from the package
+  // metadata, not from the vulnerability resource above.
+  const registration = path.match(
+    /^\/nuget\/registration\/([^/]+)\/index\.json$/
+  )
+  if (registration && nugetPackages[registration[1]]) {
+    return send(response, 200, registrationIndex(base, registration[1]))
   }
   const flat = path.match(/^\/nuget\/flat\/([^/]+)\/(.+)$/)
   const entry = flat ? nugetPackages[flat[1]] : undefined

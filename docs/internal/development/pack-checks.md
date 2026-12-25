@@ -63,7 +63,9 @@ alone. A variant without `parameters` tests the default values.
 A required parameter is passed only when the pack that declares it takes part
 in the install. The test reads reference conditions that compare a parameter
 with `==` or `!=`, joined with `&&` or `||`, which is the form of the tier
-conditions. A reference with another kind of condition counts as active.
+conditions. A reference with another kind of condition counts as active. A
+variant that sets a parameter which no pack of its install declares fails the
+test, so a value in the configuration cannot be left out without a word.
 
 A composite that is not directly installable is tested through the composites
 that include it. One test fails when a hidden pack cannot be reached from any
@@ -196,31 +198,47 @@ node --test scripts/packs/tests/foundation-security.test.mjs
   it, and an allow list entry must hide it. The planted value is put together
   in the test, so that the test file does not contain it. Further cases check
   the exit code outside a Git repository, a download whose checksum differs,
-  and the hook on a computer without PowerShell.
+  and the hook on a computer without PowerShell. A configuration that Gitleaks
+  cannot read, a program file that is empty or not a program, and a passed
+  `--exit-code` must each give exit code 2 and not a finding.
 - **Dependency scan and licence check.** Each script runs against npm lock
   files and a .NET project with packages of high and moderate severity, with
   allowed and not allowed licences, with exceptions, and with a registry that
-  does not answer.
+  does not answer. The cases cover an exception that expired, that has no
+  date, that names a CVE number, and that matches no finding; a .NET project
+  that hides audit warnings with `NoWarn` and `NuGetAuditSuppress`; a
+  `package.json` with dependencies and no npm lock file, with a pnpm or Yarn
+  lock file, and as a workspace; a lock file in the format of npm 6; and a
+  lock file that npm itself writes for a package with a licence in an older
+  form.
 - **Three foundations.** All six install orders of `foundation-repository`,
   `foundation-documentation`, and `foundation-security` install and uninstall
   with the `core` tier. One order also installs the Node.js packages, runs
   `lint.ps1`, makes a real commit, and stops a commit with a planted secret.
+  That repository starts with a `SECURITY.md` that has a title, and gets the
+  policy for a repository without one as a second file, so `lint.ps1` checks
+  both shapes of the security policy.
 - **Workflows.** Each GitHub workflow pack installs a workflow that is valid
   YAML, has only `contents: read`, passes no expression to a shell command,
   and pins every action to a full commit SHA. When `actionlint` is on the
   `PATH`, or the `ACTIONLINT` environment variable names it, the test runs it
-  as well.
+  as well. CI downloads actionlint at a pinned version, compares its SHA-256
+  checksum, and sets `ACTIONLINT`. The test fails when that variable names a
+  program that does not start.
 
 The advisories and the packages come from
 `scripts/packs/tests/fixtures/security/fake-registry.mjs`, which the test
 starts on a local port. It answers the advisory request of `npm audit`, and it
-is a NuGet feed with four packages and vulnerability data. The results
-therefore do not change when a real advisory is published. Add a package or an
-advisory there when a new case needs one.
+is a NuGet feed with four packages. It publishes their advisories twice: as
+the vulnerability resource that a restore reads, and in the package metadata
+that `dotnet list package --vulnerable` reads. The results therefore do not
+change when a real advisory is published. Add a package or an advisory there
+when a new case needs one.
 
 The test needs the Luna CLI, PowerShell 7, Git, the .NET SDK, the Gitleaks
-release on GitHub, and the npm registry. It downloads Gitleaks twice and
-installs Node.js packages twice, and it takes about three minutes on Windows.
+release on GitHub, and the npm registry. It downloads Gitleaks twice, installs
+Node.js packages twice, and asks the npm registry for one small lock file. It
+takes about four and a half minutes on Windows.
 Without `LUNA_CLI` or `pwsh` it is skipped locally, and without `dotnet` the
 NuGet cases are skipped locally. In CI, each of them missing fails the run.
 

@@ -313,7 +313,7 @@ function writeNpmProject(repository, packages) {
 
 // A project that references packages of the local registry. It targets the
 // framework of the installed SDK, so that the restore needs nothing else.
-function writeDotnetProject(repository, port, packages) {
+function writeDotnetProject(repository, port, packages, settings = {}) {
   const framework = `net${dotnetVersion.stdout.trim().split('.')[0]}.0`
   const references = packages
     .map((id) => `    <PackageReference Include="${id}" Version="1.0.0" />`)
@@ -323,10 +323,10 @@ function writeDotnetProject(repository, port, packages) {
     'src/App/App.csproj',
     `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>${framework}</TargetFramework>
+    <TargetFramework>${framework}</TargetFramework>${settings.properties ?? ''}
   </PropertyGroup>
   <ItemGroup>
-${references}
+${references}${settings.items ?? ''}
   </ItemGroup>
 </Project>
 `
@@ -356,6 +356,12 @@ describe('requirements', () => {
     assert.ok(luna || !process.env.CI, 'Set LUNA_CLI to the Luna executable.')
     assert.ok(hasPwsh || !process.env.CI, 'Install PowerShell 7 (pwsh).')
     assert.ok(hasDotnet || !process.env.CI, 'Install the .NET SDK (dotnet).')
+    // CI names a pinned actionlint. A path that does not start must not turn
+    // the workflow check off without a word.
+    assert.ok(
+      !process.env.ACTIONLINT || has(process.env.ACTIONLINT, ['-version']),
+      'ACTIONLINT is set, and that program does not start.'
+    )
   })
 })
 
@@ -496,6 +502,71 @@ describe(`${composite} alone in a repository without a package.json`, () => {
     }
   )
 
+  it(
+    'reports a configuration that Gitleaks cannot read, a damaged program, and --exit-code as errors',
+    { skip, timeout: 5 * minutes },
+    () => {
+      const folder = temporaryFolder('errors')
+      initializeGit(folder)
+      cpSync(
+        join(
+          catalogFolder,
+          'security-secret-scanning-gitleaks/2.0.0/targets/eng'
+        ),
+        join(folder, 'eng'),
+        { recursive: true }
+      )
+      seedGitleaks(folder)
+      write(folder, 'config/settings.ini', fakeSecretFile)
+      git(folder, 'add', '--all')
+      git(folder, 'commit', '--quiet', '--message', 'Add settings')
+      const finding = script(folder, 'secret-scan')
+      assert.equal(finding.exitCode, 1, finding.output)
+
+      // An argument must not turn the finding into a success.
+      for (const args of [['--exit-code', '0'], ['--exit-code=0']]) {
+        const overridden = script(folder, 'secret-scan', args)
+        assert.equal(overridden.exitCode, 2, overridden.output)
+        assert.match(overridden.output, /secret-scan: do not pass --exit-code/)
+      }
+
+      // A configuration with a syntax error is an error, also while the
+      // history has a secret.
+      write(folder, '.gitleaks.toml', 'this is [not valid TOML\n')
+      const broken = script(folder, 'secret-scan')
+      assert.equal(broken.exitCode, 2, broken.output)
+      assert.match(broken.output, /unable to load gitleaks config/)
+      assert.match(
+        broken.output,
+        /secret-scan: the scan could not run\. Gitleaks ended with exit code 1, which is an error and not a finding/
+      )
+      assert.doesNotMatch(broken.output, /the scan found a secret/)
+      rmSync(join(folder, '.gitleaks.toml'))
+
+      // A program file that is empty, or that is not a program, cannot be
+      // started.
+      const version = readdirSync(join(folder, '.tools/gitleaks'))[0]
+      const program = readdirSync(join(folder, '.tools/gitleaks', version))[0]
+      for (const content of ['', 'This is not a program.\n']) {
+        writeFileSync(
+          join(folder, '.tools/gitleaks', version, program),
+          content
+        )
+        const damaged = script(folder, 'secret-scan')
+        assert.equal(damaged.exitCode, 2, damaged.output)
+        assert.match(
+          damaged.output,
+          /secret-scan: the scan could not run\. The Gitleaks program in \.tools\/gitleaks could not be started: \S/
+        )
+        assert.match(
+          damaged.output,
+          /secret-scan: delete the folder \.tools\/gitleaks and run the scan again\./
+        )
+        assert.doesNotMatch(damaged.output, /the scan found a secret/)
+      }
+    }
+  )
+
   it('stops the commit when PowerShell is missing', { skip }, () => {
     const hook = join(
       catalogFolder,
@@ -542,6 +613,8 @@ describe('security-dependency-scan', () => {
       npm_config_fetch_retries: '0',
       NUGET_PACKAGES: join(cache, 'packages'),
       NUGET_HTTP_CACHE_PATH: join(cache, 'http'),
+      // A feed that does not answer is asked once.
+      NUGET_ENHANCED_MAX_NETWORK_TRY_COUNT: '1',
       DOTNET_NOLOGO: '1',
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     }
@@ -578,11 +651,30 @@ describe('security-dependency-scan', () => {
     assert.match(high.output, /moderate: fixture-moderate .+\[reported\]/)
     assert.match(high.output, /1 finding\(s\) of severity high or critical/)
 
-    // An exception with a reason accepts the advisory, until it expires.
-    exceptions([{ advisory: 'GHSA-aaaa-bbbb-cccc', reason: 'Not reachable.' }])
+    // An exception with a reason and a date accepts the advisory. One that
+    // matches no finding is reported.
+    exceptions([
+      {
+        advisory: 'ghsa-aaaa-bbbb-cccc',
+        reason: 'Not reachable.',
+        expires: '2999-12-31'
+      },
+      {
+        advisory: 'GHSA-zzzz-zzzz-zzzz',
+        reason: 'Fixed long ago.',
+        expires: '2999-12-31'
+      }
+    ])
     const accepted = scan()
     assert.equal(accepted.exitCode, 0, accepted.output)
     assert.match(accepted.output, /\[accepted: Not reachable\.\]/)
+    assert.match(
+      accepted.output,
+      /warning: the exception for GHSA-zzzz-zzzz-zzzz matched no finding/
+    )
+    assert.doesNotMatch(accepted.output, /GHSA-aaaa-bbbb-cccc matched no/i)
+
+    // After its date, the finding blocks again.
     exceptions([
       {
         advisory: 'GHSA-aaaa-bbbb-cccc',
@@ -593,10 +685,41 @@ describe('security-dependency-scan', () => {
     const expired = scan()
     assert.equal(expired.exitCode, 1, expired.output)
     assert.match(expired.output, /expired on 2020-01-31 and is not used/)
-    exceptions([{ advisory: 'GHSA-aaaa-bbbb-cccc' }])
-    const noReason = scan()
-    assert.equal(noReason.exitCode, 2, noReason.output)
-    assert.match(noReason.output, /needs an "advisory" and a "reason"/)
+    assert.match(expired.output, /GHSA-aaaa-bbbb-cccc \[blocks\]/)
+
+    // An entry that is not complete, or that the scan could never match,
+    // is an error and not a pass.
+    for (const [entry, message] of [
+      [
+        { advisory: 'GHSA-aaaa-bbbb-cccc', expires: '2999-12-31' },
+        /needs an "advisory", a "reason" and an "expires" date/
+      ],
+      [
+        { advisory: 'GHSA-aaaa-bbbb-cccc', reason: 'Not reachable.' },
+        /the exception for GHSA-aaaa-bbbb-cccc has no "expires" date/
+      ],
+      [
+        {
+          advisory: 'GHSA-aaaa-bbbb-cccc',
+          reason: 'Not reachable.',
+          expires: '31.12.2999'
+        },
+        /has the date '31\.12\.2999' in "expires"\. Write it as YYYY-MM-DD/
+      ],
+      [
+        {
+          advisory: 'CVE-2024-0001',
+          reason: 'Not reachable.',
+          expires: '2999-12-31'
+        },
+        /the exception for 'CVE-2024-0001' does not name an advisory that the scan can match/
+      ]
+    ]) {
+      exceptions([entry])
+      const refused = scan()
+      assert.equal(refused.exitCode, 2, refused.output)
+      assert.match(refused.output, message)
+    }
     exceptions([])
 
     // Only moderate: the scan passes and reports the finding.
@@ -616,13 +739,86 @@ describe('security-dependency-scan', () => {
     assert.equal(unreachable.exitCode, 2, unreachable.output)
     assert.match(
       unreachable.output,
-      /'npm audit' got no answer from the registry for package-lock\.json/
+      /'npm audit' got no answer from the registry for package-lock\.json \(exit code \d+\): .*(ECONNREFUSED|127\.0\.0\.1)/
     )
     assert.match(unreachable.output, /the result is not complete/)
 
     rmSync(join(repository, 'package.json'))
     rmSync(join(repository, 'package-lock.json'))
   })
+
+  it(
+    'does not pass a package.json whose dependencies no npm lock file covers',
+    { skip },
+    () => {
+      const manifest = (content) =>
+        write(repository, 'package.json', `${JSON.stringify(content)}\n`)
+
+      // Without dependencies there is nothing to scan.
+      manifest({ name: 'fixture', scripts: { build: 'true' } })
+      const empty = scan()
+      assert.equal(empty.exitCode, 0, empty.output)
+      assert.match(empty.output, /dependency-scan: nothing to scan\./)
+
+      manifest({
+        name: 'fixture',
+        devDependencies: { 'fixture-high': '1.0.0' }
+      })
+      const unlocked = scan()
+      assert.equal(unlocked.exitCode, 2, unlocked.output)
+      assert.match(
+        unlocked.output,
+        /dependency-scan: package\.json lists dependencies, and there is no package-lock\.json next to it\./
+      )
+
+      for (const lock of ['pnpm-lock.yaml', 'yarn.lock']) {
+        write(repository, lock, '')
+        const other = scan()
+        assert.equal(other.exitCode, 2, other.output)
+        assert.match(
+          other.output,
+          new RegExp(
+            `package\\.json lists dependencies, and ${lock.replace('.', '\\.')} locks them\\. That package manager is not supported`
+          )
+        )
+        rmSync(join(repository, lock))
+      }
+
+      // A workspace is covered by the lock file of the folder above it, and
+      // another folder with a package.json is not.
+      writeNpmProject(repository, { 'fixture-clean': 'MIT' })
+      const lockPath = join(repository, 'package-lock.json')
+      const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
+      lock.packages['packages/member'] = {
+        version: '1.0.0',
+        dependencies: { 'fixture-clean': '1.0.0' }
+      }
+      writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+      const member = {
+        name: 'member',
+        dependencies: { 'fixture-clean': '1.0.0' }
+      }
+      write(repository, 'packages/member/package.json', JSON.stringify(member))
+      const workspace = scan()
+      assert.equal(workspace.exitCode, 0, workspace.output)
+      write(repository, 'tools/other/package.json', JSON.stringify(member))
+      const other = scan()
+      assert.equal(other.exitCode, 2, other.output)
+      assert.match(
+        other.output,
+        /dependency-scan: tools\/other\/package\.json lists dependencies, and there is no package-lock\.json next to it\./
+      )
+
+      for (const path of [
+        'package.json',
+        'package-lock.json',
+        'packages',
+        'tools'
+      ]) {
+        rmSync(join(repository, path), { recursive: true })
+      }
+    }
+  )
 
   it(
     'handles NuGet findings by severity',
@@ -639,6 +835,40 @@ describe('security-dependency-scan', () => {
         high.output,
         /moderate: Fixture\.Moderate 1\.0\.0 .+\[reported\]/
       )
+
+      // Settings that hide the audit warnings of a restore hide nothing
+      // here, and a project that treats warnings as errors is still scanned.
+      writeDotnetProject(
+        repository,
+        port,
+        ['Fixture.High', 'Fixture.Moderate'],
+        {
+          properties: `
+    <NoWarn>NU1902;NU1903</NoWarn>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>`,
+          items: `
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-gggg-hhhh-jjjj" />`
+        }
+      )
+      const hidden = scan()
+      assert.equal(hidden.exitCode, 1, hidden.output)
+      assert.match(
+        hidden.output,
+        /high: Fixture\.High 1\.0\.0 in NuGet \(src\/App\/App\.csproj\)\. \S+GHSA-gggg-hhhh-jjjj \[blocks\]/
+      )
+
+      // Only the exceptions file accepts the advisory.
+      exceptions([
+        {
+          advisory: 'GHSA-gggg-hhhh-jjjj',
+          reason: 'Not reachable.',
+          expires: '2999-12-31'
+        }
+      ])
+      const accepted = scan()
+      assert.equal(accepted.exitCode, 0, accepted.output)
+      assert.match(accepted.output, /Fixture\.High 1\.0\.0 .+\[accepted: /)
+      exceptions([])
 
       writeDotnetProject(repository, port, ['Fixture.Moderate'])
       const moderate = scan()
@@ -779,6 +1009,118 @@ describe('security-license-check', () => {
   })
 
   it(
+    'does not pass a package.json whose dependencies no npm lock file covers',
+    { skip },
+    () => {
+      const manifest = {
+        name: 'fixture',
+        dependencies: { 'fixture-mit': '1.0.0' }
+      }
+      write(repository, 'package.json', `${JSON.stringify(manifest)}\n`)
+      const unlocked = check()
+      assert.equal(unlocked.exitCode, 2, unlocked.output)
+      assert.match(
+        unlocked.output,
+        /license-check: package\.json lists dependencies, and there is no package-lock\.json next to it\./
+      )
+      write(repository, 'pnpm-lock.yaml', '')
+      const other = check()
+      assert.equal(other.exitCode, 2, other.output)
+      assert.match(
+        other.output,
+        /pnpm-lock\.yaml locks them\. That package manager is not supported/
+      )
+      rmSync(join(repository, 'pnpm-lock.yaml'))
+
+      // A lock file in the format of npm 6 has no licences.
+      const old = {
+        name: 'fixture',
+        version: '1.0.0',
+        lockfileVersion: 1,
+        requires: true,
+        dependencies: { 'fixture-mit': { version: '1.0.0' } }
+      }
+      write(repository, 'package-lock.json', `${JSON.stringify(old)}\n`)
+      const versionOne = check()
+      assert.equal(versionOne.exitCode, 2, versionOne.output)
+      assert.match(
+        versionOne.output,
+        /package-lock\.json has no "packages" list\. Write it again with npm 7 or later\./
+      )
+
+      rmSync(join(repository, 'package.json'))
+      rmSync(join(repository, 'package-lock.json'))
+    }
+  )
+
+  it(
+    'reads a lock file that npm wrote, with a package that states its licence in an older form',
+    { skip, timeout: 5 * minutes },
+    () => {
+      // json-schema 0.2.3 has a "licenses" list and no "license" value, so
+      // npm writes no licence for it into the lock file. Both packages have
+      // no dependencies.
+      const manifest = {
+        name: 'fixture',
+        version: '1.0.0',
+        dependencies: { isarray: '2.0.5', 'json-schema': '0.2.3' }
+      }
+      write(repository, 'package.json', `${JSON.stringify(manifest)}\n`)
+      const npm = (args) =>
+        runOrFail(repository, `npm install ${args} --no-audit --no-fund`, [], {
+          shell: true
+        })
+      npm('--package-lock-only')
+      const locked = JSON.parse(read(repository, 'package-lock.json')).packages
+      assert.equal(locked['node_modules/isarray'].license, 'MIT')
+      assert.equal(locked['node_modules/json-schema'].license, undefined)
+
+      // Without the installed package, the licence is unknown, and the check
+      // says how to find out.
+      const unknown = check()
+      assert.equal(unknown.exitCode, 1, unknown.output)
+      assert.match(
+        unknown.output,
+        /not allowed: json-schema 0\.2\.3 \(npm, package-lock\.json\) states no licence in the lock file, and the package is not installed/
+      )
+      assert.doesNotMatch(unknown.output, /isarray/)
+
+      // With the installed package, the check reads both licences.
+      npm('--ignore-scripts')
+      const read2 = check()
+      assert.equal(read2.exitCode, 1, read2.output)
+      assert.match(
+        read2.output,
+        /not allowed: json-schema 0\.2\.3 \(npm, package-lock\.json\) has the licence '\(AFLv2\.1 OR BSD\)'\./
+      )
+
+      setPolicy((policy) => {
+        policy.exceptions = [
+          {
+            package: 'json-schema',
+            version: '0.2.3',
+            reason: 'BSD, see its file.'
+          }
+        ]
+      })
+      const excepted = check()
+      assert.equal(excepted.exitCode, 0, excepted.output)
+      assert.match(excepted.output, /2 package\(s\) checked/)
+
+      for (const path of [
+        'package.json',
+        'package-lock.json',
+        'node_modules'
+      ]) {
+        rmSync(join(repository, path), { recursive: true })
+      }
+      setPolicy((policy) => {
+        policy.exceptions = []
+      })
+    }
+  )
+
+  it(
     'checks NuGet licences against the policy',
     { skip: skipDotnet, timeout: 10 * minutes },
     () => {
@@ -826,12 +1168,12 @@ describe('the three foundations together', () => {
 
   // The first install names the project, because every foundation brings the
   // README pack. The security foundation takes the contact.
-  function installAll(runLuna, order) {
+  function installAll(runLuna, order, securityParameters = []) {
     let named = false
     for (const pack of order) {
       const parameters = ['tier=core']
       if (pack === composite) {
-        parameters.push(contact)
+        parameters.push(contact, ...securityParameters)
       }
       if (!named) {
         parameters.push('projectName=Fixture')
@@ -922,7 +1264,32 @@ describe('the three foundations together', () => {
     { skip, timeout: 15 * minutes },
     () => {
       const { repository, runLuna } = createRepository()
-      installAll(runLuna, [foundations[2], foundations[0], foundations[1]])
+      // This repository has a security policy with a title of its own, so
+      // the section is installed without its title.
+      const existing = readFileSync(
+        join(testFolder, 'fixtures/existing/SECURITY.md'),
+        'utf8'
+      )
+      write(repository, 'SECURITY.md', existing)
+      installAll(
+        runLuna,
+        [foundations[2], foundations[0], foundations[1]],
+        ['securityPolicyTitle=false']
+      )
+      const merged = read(repository, 'SECURITY.md')
+      assert.ok(merged.startsWith(existing), 'The existing policy changed.')
+      assert.match(merged, /BEGIN Lunapack vulnerability reporting/)
+      assert.equal(merged.match(/^# /gm).length, 1)
+
+      // The policy that the pack writes into a repository without a
+      // SECURITY.md is checked here as well, as a second file.
+      const empty = createRepository()
+      install(empty.runLuna, 'security-disclosure', contact)
+      const created = read(empty.repository, 'SECURITY.md')
+      assert.equal(created.match(/^# /gm).length, 1)
+      assert.match(created, /^# Security policy$/m)
+      write(repository, 'examples/new/SECURITY.md', created)
+
       removeCatalog(repository)
       seedGitleaks(repository)
       installPackages(repository)

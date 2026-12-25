@@ -283,6 +283,14 @@ function activeGraph(composite, variant) {
 }
 
 function parameterArguments(graph, variant) {
+  // A variant value that no release of the install declares would be left
+  // out without a word, and the variant would then test something else.
+  for (const name of Object.keys(variant.parameters ?? {})) {
+    assert.ok(
+      graph.some((release) => name in release.parameters),
+      `The variant "${variant.name}" sets the parameter "${name}", which no pack that takes part in this install declares.`
+    )
+  }
   const values = new Map()
   for (const release of graph) {
     for (const [name, declaration] of Object.entries(release.parameters)) {

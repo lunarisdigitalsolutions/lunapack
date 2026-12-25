@@ -15,7 +15,6 @@
     "cspell-dictionary.txt",
     ".remarkrc.json",
     ".gitleaks.toml",
-    "SECURITY.md",
     "eng/security/license-policy.json",
     "eng/security/dependency-scan-exceptions.json"
   ],
@@ -41,9 +40,7 @@
       },
       {
         "name": "tier=core",
-        "parameters": {
-          "tier": "core"
-        },
+        "parameters": { "tier": "core" },
         "installs": [
           "docs/architecture/01-introduction-and-goals.md",
           "docs/architecture/12-glossary.md",
@@ -54,9 +51,7 @@
       },
       {
         "name": "tier=advanced",
-        "parameters": {
-          "tier": "advanced"
-        },
+        "parameters": { "tier": "advanced" },
         "installs": [
           "docs/architecture/01-introduction-and-goals.md",
           "docs/architecture/12-glossary.md",
@@ -73,16 +68,12 @@
       },
       {
         "name": "tier=core",
-        "parameters": {
-          "tier": "core"
-        },
+        "parameters": { "tier": "core" },
         "installs": [".git-blame-ignore-revs"]
       },
       {
         "name": "tier=advanced",
-        "parameters": {
-          "tier": "advanced"
-        },
+        "parameters": { "tier": "advanced" },
         "installs": [".git-blame-ignore-revs"]
       }
     ],
