@@ -28,7 +28,8 @@ public sealed class AuditServiceTests
 
         var reports = service
             .InspectManagedFiles(_projectDirectory, lockFile, failFast: false)
-            .RequireValue();
+            .RequireValue()
+            .Targets;
 
         await Assert.That(reports).Count().IsEqualTo(2);
         await Assert
@@ -46,7 +47,7 @@ public sealed class AuditServiceTests
         var report = service
             .InspectManagedFiles(_projectDirectory, lockFile, failFast: false)
             .RequireValue()
-            .Single();
+            .Targets.Single();
 
         await Assert.That(report.TargetPath).IsEqualTo("missing.txt");
         await Assert.That(report.Status).IsEqualTo(ManagedFileIntegrityStatus.Missing);
@@ -64,7 +65,7 @@ public sealed class AuditServiceTests
         var report = service
             .InspectManagedFiles(_projectDirectory, lockFile, failFast: false)
             .RequireValue()
-            .Single();
+            .Targets.Single();
 
         await Assert.That(report.Owner.Kind).IsEqualTo(ManagedRootKind.Link);
         await Assert.That(report.TargetPath).IsEqualTo("agents.txt");
@@ -84,7 +85,8 @@ public sealed class AuditServiceTests
 
         var reports = service
             .InspectManagedFiles(_projectDirectory, lockFile, failFast: false)
-            .RequireValue();
+            .RequireValue()
+            .Targets;
 
         await Assert.That(reports.Count(report => report.IsViolation)).IsEqualTo(2);
         await Assert
@@ -107,12 +109,49 @@ public sealed class AuditServiceTests
         AddFile(fileSystem, "first.txt", "modified");
         AddFile(fileSystem, "second.txt", "modified");
 
-        var reports = service
+        var scan = service
             .InspectManagedFiles(_projectDirectory, lockFile, failFast: true)
             .RequireValue();
 
-        await Assert.That(reports).Count().IsEqualTo(1);
-        await Assert.That(reports[0].TargetPath).IsEqualTo("first.txt");
+        await Assert.That(scan.Targets).Count().IsEqualTo(1);
+        await Assert.That(scan.Targets[0].TargetPath).IsEqualTo("first.txt");
+        await Assert.That(scan.TargetsRecorded).IsEqualTo(2);
+        await Assert.That(scan.IsComplete).IsFalse();
+    }
+
+    [Test]
+    public async Task InspectManagedFiles_WhenFailFastStopsAtLastTarget_ReportsCompleteScan()
+    {
+        var fileSystem = new MockFileSystem();
+        var service = CreateService(fileSystem);
+        var lockFile = CreateLockFile(
+            packs: [CreatePack(("pack.txt", "expected"))],
+            links: [CreateLink("agents", ("link.txt", "expected"))]
+        );
+        AddFile(fileSystem, "pack.txt", "expected");
+        AddFile(fileSystem, "link.txt", "modified");
+
+        var scan = service
+            .InspectManagedFiles(_projectDirectory, lockFile, failFast: true)
+            .RequireValue();
+
+        await Assert.That(scan.Targets).Count().IsEqualTo(2);
+        await Assert.That(scan.TargetsRecorded).IsEqualTo(2);
+        await Assert.That(scan.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task InspectManagedFiles_WhenNoTargetIsRecorded_ReportsCompleteScan()
+    {
+        var service = CreateService(new MockFileSystem());
+
+        var scan = service
+            .InspectManagedFiles(_projectDirectory, CreateLockFile(), failFast: true)
+            .RequireValue();
+
+        await Assert.That(scan.Targets).IsEmpty();
+        await Assert.That(scan.TargetsRecorded).IsZero();
+        await Assert.That(scan.IsComplete).IsTrue();
     }
 
     [Test]

@@ -19,8 +19,11 @@ internal sealed class AuditCommandHandler(
     ProjectPolicyEvaluator? configuredPolicyEvaluator = null
 )
 {
-    private readonly ProjectPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
-        ?? new ProjectPolicyEvaluator();
+    private readonly StrictAuditEvaluator _strictAuditEvaluator = new(
+        auditService,
+        projectStateStore,
+        configuredPolicyEvaluator ?? new ProjectPolicyEvaluator()
+    );
 
     public Command CreateCommand(string projectDirectory, Option<string?> workspaceOption)
     {
@@ -194,33 +197,19 @@ internal sealed class AuditCommandHandler(
 
     private async Task<int> AuditStrictAsync(string projectDirectory, bool failFast)
     {
-        var state = await projectStateStore.LoadAsync(projectDirectory);
-        if (state.Value is not { } projectState)
+        var audited = await _strictAuditEvaluator.EvaluateAsync(projectDirectory, failFast);
+        if (audited.Policy is { } policy)
         {
-            return console.Fail(state.Error);
+            ProjectPolicyReporter.Report(console, policy);
         }
 
-        var policy = _policyEvaluator.EvaluateState(projectState);
-        if (policy.Value is not { } policyEvaluation)
+        if (audited.Evaluation is not { } evaluation)
         {
-            return console.Fail(policy.Error ?? "Unable to evaluate project policy.");
+            return console.Fail(audited.Error);
         }
 
-        ProjectPolicyReporter.Report(console, policyEvaluation);
-        var inspected = auditService.InspectManagedFiles(
-            projectDirectory,
-            projectState.LockFile,
-            failFast
-        );
-        if (inspected.Value is not { } reports)
-        {
-            return console.Fail(inspected.Error);
-        }
-
-        RenderIntegrity(reports);
-        var managedViolationCount = reports.Count(report => report.IsViolation);
-        var policyViolationCount = policyEvaluation.Findings.Count(finding => finding.IsBlocking);
-        var violationCount = managedViolationCount + policyViolationCount;
+        RenderIntegrity(evaluation.Integrity.Targets);
+        var violationCount = evaluation.ViolationCount;
         if (violationCount == 0)
         {
             return 0;
