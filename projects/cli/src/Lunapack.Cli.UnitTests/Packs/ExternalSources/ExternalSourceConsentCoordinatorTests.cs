@@ -1,4 +1,5 @@
 using Lunapack.Cli.Packs.ExternalSources;
+using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 
@@ -18,6 +19,11 @@ public sealed class ExternalSourceConsentCoordinatorTests
 
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(result.Value).IsNull();
+        await Assert
+            .That(result.Rejection)
+            .IsEqualTo(
+                new PackPlanRejection(PackPlanRejectionKind.SourceApprovalRequired, "upstream")
+            );
     }
 
     [Test]
@@ -63,6 +69,26 @@ public sealed class ExternalSourceConsentCoordinatorTests
 
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(result.Error).Contains("luna sources add git");
+        await Assert
+            .That(result.Rejection)
+            .IsEqualTo(
+                new PackPlanRejection(PackPlanRejectionKind.SourceIdentifierConflict, "upstream")
+            );
+    }
+
+    [Test]
+    public async Task Preview_WhenIdentifierIsInUse_NamesTheSource()
+    {
+        var result = ExternalSourceConsentCoordinator.Preview(
+            CreatePlan(identifierConflict: "local:packs"),
+            CreateConfiguration()
+        );
+
+        await Assert
+            .That(result.Rejection)
+            .IsEqualTo(
+                new PackPlanRejection(PackPlanRejectionKind.SourceIdentifierConflict, "upstream")
+            );
     }
 
     [Test]

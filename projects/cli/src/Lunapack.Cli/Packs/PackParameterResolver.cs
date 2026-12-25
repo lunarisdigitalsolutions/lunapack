@@ -53,7 +53,13 @@ internal static class PackParameterResolver
                     >.Success(values)
                     : ManifestOperationResult<
                         IReadOnlyDictionary<string, IReadOnlyList<string>>
-                    >.Failure(CreateUnpromptableError(unpromptable));
+                    >.Failure(
+                        CreateUnpromptableError(unpromptable),
+                        new PackPlanRejection(
+                            PackPlanRejectionKind.ParameterRequired,
+                            unpromptable[0]
+                        )
+                    );
             }
 
             var prompt = prompts[0];
@@ -619,7 +625,7 @@ internal static class PackParameterResolver
             return ManifestOperationResult<ResolvedPackParameters>.Failure(providedValueError);
         }
 
-        var fallbackValueError = AddProjectVariableOrDefaultValues(
+        var fallbackValues = AddProjectVariableOrDefaultValues(
             declarations,
             configuration,
             installationRequest,
@@ -630,9 +636,12 @@ internal static class PackParameterResolver
                 .Select(binding => binding.Key)
                 .ToHashSet(StringComparer.Ordinal)
         );
-        if (fallbackValueError is not null)
+        if (!fallbackValues.IsSuccess)
         {
-            return ManifestOperationResult<ResolvedPackParameters>.Failure(fallbackValueError);
+            return ManifestOperationResult<ResolvedPackParameters>.FailureFrom(
+                fallbackValues,
+                "Unable to resolve parameter defaults."
+            );
         }
 
         var expressionError = AddExpressionCompositeValues(
@@ -776,7 +785,7 @@ internal static class PackParameterResolver
         return null;
     }
 
-    private static string? AddProjectVariableOrDefaultValues(
+    private static ManifestOperationResult<bool> AddProjectVariableOrDefaultValues(
         IReadOnlyDictionary<string, PackParameterDefinition> declarations,
         ProjectConfiguration configuration,
         PackInstallationRequest installationRequest,
@@ -801,7 +810,10 @@ internal static class PackParameterResolver
                 var projectValue = ParseProjectVariableValue(name, declaration, variable);
                 if (projectValue.Value is not { } resolvedValue)
                 {
-                    return projectValue.Error ?? $"Invalid project variable '{name}'.";
+                    return ManifestOperationResult<bool>.FailureFrom(
+                        projectValue,
+                        $"Invalid project variable '{name}'."
+                    );
                 }
 
                 resolvedValues.Add(name, resolvedValue);
@@ -811,24 +823,30 @@ internal static class PackParameterResolver
             var required = IsRequired(declaration, declarations, resolvedValues);
             if (!required.IsSuccess)
             {
-                return required.Error;
+                return required;
             }
 
             if (enforceRequired && required.Value)
             {
-                return $"Required parameter '{name}' has no resolved value.";
+                return ManifestOperationResult<bool>.Failure(
+                    $"Required parameter '{name}' has no resolved value.",
+                    new PackPlanRejection(PackPlanRejectionKind.ParameterRequired, name)
+                );
             }
 
             var defaultValue = ParseDefaultValue(name, declaration);
             if (defaultValue.Value is not { } resolvedDefault)
             {
-                return defaultValue.Error ?? $"Invalid default value for parameter '{name}'.";
+                return ManifestOperationResult<bool>.FailureFrom(
+                    defaultValue,
+                    $"Invalid default value for parameter '{name}'."
+                );
             }
 
             resolvedValues.Add(name, resolvedDefault);
         }
 
-        return null;
+        return ManifestOperationResult<bool>.Success(true);
     }
 
     private static ManifestOperationResult<PackParameterDefinition> ParseDeclaration(

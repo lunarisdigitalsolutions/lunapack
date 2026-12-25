@@ -1,5 +1,6 @@
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Packs.Planning;
 
 namespace Lunapack.Cli.Policy;
 
@@ -29,7 +30,8 @@ internal static class ProjectPolicyReporter
 
         return evaluation.HasBlockingFindings
             ? ManifestOperationResult<bool>.Failure(
-                "Project policy blocked the operation. Resolve or waive the reported findings."
+                "Project policy blocked the operation. Resolve or waive the reported findings.",
+                new PackPlanRejection(PackPlanRejectionKind.PolicyDenied) { Policy = evaluation }
             )
             : ManifestOperationResult<bool>.Success(true);
     }

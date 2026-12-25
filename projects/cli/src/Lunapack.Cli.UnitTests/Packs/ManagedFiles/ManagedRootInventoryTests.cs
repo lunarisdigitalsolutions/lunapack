@@ -83,7 +83,7 @@ public sealed class ManagedRootInventoryTests
         );
 
         await Assert
-            .That(collision)
+            .That(collision?.Describe())
             .IsEqualTo(
                 "Target '.github/agents/CSharpExpert.agent.md' is already managed by link 'agents-expert'."
             );

@@ -224,8 +224,9 @@ internal sealed class PackLifecycleService(
         );
         if (preparation.Value is not { } preparedInstallation)
         {
-            return ManifestOperationResult<PackInstallDryRunResult>.Failure(
-                preparation.Error ?? "Unable to plan pack installation."
+            return ManifestOperationResult<PackInstallDryRunResult>.FailureFrom(
+                preparation,
+                "Unable to plan pack installation."
             );
         }
 
@@ -240,8 +241,9 @@ internal sealed class PackLifecycleService(
             );
             if (!screening.IsSuccess)
             {
-                return ManifestOperationResult<PackInstallDryRunResult>.Failure(
-                    screening.Error ?? PackContentScreeningPolicy.BlockingMessage
+                return ManifestOperationResult<PackInstallDryRunResult>.FailureFrom(
+                    screening,
+                    PackContentScreeningPolicy.BlockingMessage
                 );
             }
 
@@ -259,8 +261,9 @@ internal sealed class PackLifecycleService(
             );
             if (lifecycle.Value is not { } dryRunLifecycle)
             {
-                return ManifestOperationResult<PackInstallDryRunResult>.Failure(
-                    lifecycle.Error ?? "Unable to plan lifecycle hooks."
+                return ManifestOperationResult<PackInstallDryRunResult>.FailureFrom(
+                    lifecycle,
+                    "Unable to plan lifecycle hooks."
                 );
             }
 
@@ -844,7 +847,7 @@ internal sealed class PackLifecycleService(
         {
             return ManifestOperationResult<
                 IReadOnlyDictionary<string, IReadOnlyList<string>>
-            >.Failure(loadedState.Error ?? "Unable to load project state.");
+            >.FailureFrom(loadedState, "Unable to load project state.");
         }
 
         var requestedPack = PackRenameMigrator.Translate(
@@ -870,10 +873,9 @@ internal sealed class PackLifecycleService(
                 _console.IsInteractive,
                 promptParameters
             )
-            : ManifestOperationResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Failure(
-                graph.Error ?? "Unable to resolve pack graph.",
-                graph.ErrorKind
-            );
+            : ManifestOperationResult<
+                IReadOnlyDictionary<string, IReadOnlyList<string>>
+            >.FailureFrom(graph, "Unable to resolve pack graph.", graph.ErrorKind);
     }
 
     private async Task<ManifestOperationResult<ResolvedPackGraph>> ResolveUninstalledGraphAsync(
@@ -892,10 +894,12 @@ internal sealed class PackLifecycleService(
             lockFile,
             resourceLimits: resourceLimits
         );
+        graph = ClassifyGraph(graph, packReference.Id);
         if (graph.Value is not { } resolvedGraph)
         {
-            return ManifestOperationResult<ResolvedPackGraph>.Failure(
-                graph.Error ?? "Unable to resolve pack graph.",
+            return ManifestOperationResult<ResolvedPackGraph>.FailureFrom(
+                graph,
+                "Unable to resolve pack graph.",
                 graph.ErrorKind
             );
         }
@@ -920,7 +924,11 @@ internal sealed class PackLifecycleService(
             if (installedVersionConflicts)
             {
                 return ManifestOperationResult<ResolvedPackGraph>.Failure(
-                    $"Pack '{pack.Manifest.Id}' is already installed as version '{installedPack.Version}', which conflicts with version '{pack.Manifest.Version}'."
+                    $"Pack '{pack.Manifest.Id}' is already installed as version '{installedPack.Version}', which conflicts with version '{pack.Manifest.Version}'.",
+                    new PackPlanRejection(
+                        PackPlanRejectionKind.PackVersionConflict,
+                        pack.Manifest.Id
+                    )
                 );
             }
         }
@@ -932,6 +940,18 @@ internal sealed class PackLifecycleService(
             }
         );
     }
+
+    /// <param name="packId">The requested pack, or null when several packs are resolved.</param>
+    private static ManifestOperationResult<ResolvedPackGraph> ClassifyGraph(
+        ManifestOperationResult<ResolvedPackGraph> graph,
+        string? packId
+    ) =>
+        graph.ErrorKind == ManifestOperationErrorKind.PackNotFound
+            ? graph with
+            {
+                Rejection = new PackPlanRejection(PackPlanRejectionKind.PackUnavailable, packId),
+            }
+            : graph;
 
     public async Task<int> UpdateAsync(
         string projectDirectory,
@@ -1063,7 +1083,7 @@ internal sealed class PackLifecycleService(
         {
             return ManifestOperationResult<
                 IReadOnlyDictionary<string, IReadOnlyList<string>>
-            >.Failure(loadedState.Error ?? "Unable to load project state.");
+            >.FailureFrom(loadedState, "Unable to load project state.");
         }
 
         var policy = EnforceProjectPolicy(state.Configuration, updateRequest.ScriptMode);
@@ -1071,7 +1091,7 @@ internal sealed class PackLifecycleService(
         {
             return ManifestOperationResult<
                 IReadOnlyDictionary<string, IReadOnlyList<string>>
-            >.Failure(policy.Error ?? "Project policy blocked update parameter prompting.");
+            >.FailureFrom(policy, "Project policy blocked update parameter prompting.");
         }
 
         var nextConfiguration = state.Configuration with { Packs = [.. selectedRequestedRoots] };
@@ -1082,6 +1102,7 @@ internal sealed class PackLifecycleService(
             state.LockFile,
             resourceLimits: state.EffectiveResourceLimits
         );
+        graph = ClassifyGraph(graph, null);
         return graph.Value is { } resolvedGraph
             ? PackParameterResolver.Prompt(
                 resolvedGraph,
@@ -1091,10 +1112,9 @@ internal sealed class PackLifecycleService(
                 _console.IsInteractive,
                 promptParameters
             )
-            : ManifestOperationResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Failure(
-                graph.Error ?? "Unable to resolve pack graph.",
-                graph.ErrorKind
-            );
+            : ManifestOperationResult<
+                IReadOnlyDictionary<string, IReadOnlyList<string>>
+            >.FailureFrom(graph, "Unable to resolve pack graph.", graph.ErrorKind);
     }
 
     public async Task<ManifestOperationResult<PackUpdatePlan>> DryRunUpdateAsync(
@@ -1110,8 +1130,9 @@ internal sealed class PackLifecycleService(
         );
         if (preparation.Value is not { } preparedUpdate)
         {
-            return ManifestOperationResult<PackUpdatePlan>.Failure(
-                preparation.Error ?? "Unable to plan pack update."
+            return ManifestOperationResult<PackUpdatePlan>.FailureFrom(
+                preparation,
+                "Unable to plan pack update."
             );
         }
 
@@ -1126,8 +1147,9 @@ internal sealed class PackLifecycleService(
             );
             if (!screening.IsSuccess)
             {
-                return ManifestOperationResult<PackUpdatePlan>.Failure(
-                    screening.Error ?? PackContentScreeningPolicy.BlockingMessage
+                return ManifestOperationResult<PackUpdatePlan>.FailureFrom(
+                    screening,
+                    PackContentScreeningPolicy.BlockingMessage
                 );
             }
 
@@ -1148,8 +1170,9 @@ internal sealed class PackLifecycleService(
                         ExternalSources = preparedUpdate.ExternalSources,
                     }
                 )
-                : ManifestOperationResult<PackUpdatePlan>.Failure(
-                    lifecycle.Error ?? "Unable to plan lifecycle hooks."
+                : ManifestOperationResult<PackUpdatePlan>.FailureFrom(
+                    lifecycle,
+                    "Unable to plan lifecycle hooks."
                 );
         }
     }
@@ -1166,8 +1189,9 @@ internal sealed class PackLifecycleService(
         );
         if (graphPreparation.Value is not { } preparedGraph)
         {
-            return ManifestOperationResult<PreparedPackInstallation>.Failure(
-                graphPreparation.Error ?? "Unable to materialize Git packs."
+            return ManifestOperationResult<PreparedPackInstallation>.FailureFrom(
+                graphPreparation,
+                "Unable to materialize Git packs."
             );
         }
 
@@ -1196,8 +1220,9 @@ internal sealed class PackLifecycleService(
             );
             if (sourcePreparation.Value is not { } preparedSources)
             {
-                return ManifestOperationResult<PreparedPackInstallation>.Failure(
-                    sourcePreparation.Error ?? "Unable to materialize external sources."
+                return ManifestOperationResult<PreparedPackInstallation>.FailureFrom(
+                    sourcePreparation,
+                    "Unable to materialize external sources."
                 );
             }
 
@@ -1250,16 +1275,18 @@ internal sealed class PackLifecycleService(
         var loadedState = await LoadMigratedStateAsync(projectDirectory, warnUnavailable: true);
         if (loadedState.Value is not { } state)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                loadedState.Error ?? "An error occurred"
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                loadedState,
+                "An error occurred"
             );
         }
 
         var policy = EnforceProjectPolicy(state.Configuration, installationRequest.ScriptMode);
         if (!policy.IsSuccess)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                policy.Error ?? "Project policy blocked installation planning."
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                policy,
+                "Project policy blocked installation planning."
             );
         }
 
@@ -1270,7 +1297,8 @@ internal sealed class PackLifecycleService(
         if (IsRequestedRoot(state, packReference))
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                $"Pack '{packReference.Id}' is already installed."
+                $"Pack '{packReference.Id}' is already installed.",
+                new PackPlanRejection(PackPlanRejectionKind.PackAlreadyInstalled, packReference.Id)
             );
         }
 
@@ -1283,8 +1311,9 @@ internal sealed class PackLifecycleService(
         );
         if (graph.Value is not { } resolvedGraph)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                graph.Error ?? "Unable to resolve pack graph."
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                graph,
+                "Unable to resolve pack graph."
             );
         }
 
@@ -1310,7 +1339,8 @@ internal sealed class PackLifecycleService(
         if (resolvedGraph.Renames.Count > 0 && IsRequestedRoot(state, packReference))
         {
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                $"Pack '{packReference.Id}' is already installed."
+                $"Pack '{packReference.Id}' is already installed.",
+                new PackPlanRejection(PackPlanRejectionKind.PackAlreadyInstalled, packReference.Id)
             );
         }
 
@@ -1376,16 +1406,18 @@ internal sealed class PackLifecycleService(
         );
         if (selectionParameterResolution.Value is not { } selectionParameters)
         {
-            return ManifestOperationResult<PreparedExternalSourceMaterialization>.Failure(
-                selectionParameterResolution.Error ?? "Unable to resolve pack parameters."
+            return ManifestOperationResult<PreparedExternalSourceMaterialization>.FailureFrom(
+                selectionParameterResolution,
+                "Unable to resolve pack parameters."
             );
         }
 
         var graphSelection = graph.Select(selectionParameters);
         if (graphSelection.Value is not { } selectedGraph)
         {
-            return ManifestOperationResult<PreparedExternalSourceMaterialization>.Failure(
-                graphSelection.Error ?? "Unable to select conditional pack references."
+            return ManifestOperationResult<PreparedExternalSourceMaterialization>.FailureFrom(
+                graphSelection,
+                "Unable to select conditional pack references."
             );
         }
 
@@ -1396,8 +1428,9 @@ internal sealed class PackLifecycleService(
         );
         if (parameterResolution.Value is not { } resolvedParameters)
         {
-            return ManifestOperationResult<PreparedExternalSourceMaterialization>.Failure(
-                parameterResolution.Error ?? "Unable to resolve pack parameters."
+            return ManifestOperationResult<PreparedExternalSourceMaterialization>.FailureFrom(
+                parameterResolution,
+                "Unable to resolve pack parameters."
             );
         }
 
@@ -1411,8 +1444,9 @@ internal sealed class PackLifecycleService(
         );
         if (externalSources.Value is not { } preparedSources)
         {
-            return ManifestOperationResult<PreparedExternalSourceMaterialization>.Failure(
-                externalSources.Error ?? "Unable to prepare external sources."
+            return ManifestOperationResult<PreparedExternalSourceMaterialization>.FailureFrom(
+                externalSources,
+                "Unable to prepare external sources."
             );
         }
 
@@ -1423,8 +1457,9 @@ internal sealed class PackLifecycleService(
         );
         if (externalMaterialization.Value is not { } materialization)
         {
-            return ManifestOperationResult<PreparedExternalSourceMaterialization>.Failure(
-                externalMaterialization.Error ?? "Unable to materialize external sources."
+            return ManifestOperationResult<PreparedExternalSourceMaterialization>.FailureFrom(
+                externalMaterialization,
+                "Unable to materialize external sources."
             );
         }
 
@@ -1454,8 +1489,9 @@ internal sealed class PackLifecycleService(
         );
         if (installationPlan.Value is not { } plan)
         {
-            return ManifestOperationResult<PreparedPackInstallation>.Failure(
-                installationPlan.Error ?? "Unable to plan pack installation."
+            return ManifestOperationResult<PreparedPackInstallation>.FailureFrom(
+                installationPlan,
+                "Unable to plan pack installation."
             );
         }
 
@@ -1467,8 +1503,9 @@ internal sealed class PackLifecycleService(
         );
         if (updatePlan.Value is not { } plannedUpdate)
         {
-            return ManifestOperationResult<PreparedPackInstallation>.Failure(
-                updatePlan.Error ?? "Unable to plan managed-file update."
+            return ManifestOperationResult<PreparedPackInstallation>.FailureFrom(
+                updatePlan,
+                "Unable to plan managed-file update."
             );
         }
 
@@ -1523,8 +1560,9 @@ internal sealed class PackLifecycleService(
         );
         if (installationPlan.Value is not { } plan)
         {
-            return ManifestOperationResult<PackInstallationPlan>.Failure(
-                installationPlan.Error ?? "Unable to plan pack installation."
+            return ManifestOperationResult<PackInstallationPlan>.FailureFrom(
+                installationPlan,
+                "Unable to plan pack installation."
             );
         }
 
@@ -1535,7 +1573,14 @@ internal sealed class PackLifecycleService(
         );
         return collision is null
             ? ManifestOperationResult<PackInstallationPlan>.Success(plan)
-            : ManifestOperationResult<PackInstallationPlan>.Failure(collision);
+            : ManifestOperationResult<PackInstallationPlan>.Failure(
+                collision.Describe(),
+                new PackPlanRejection(
+                    PackPlanRejectionKind.OwnedTarget,
+                    ProjectPath.Normalize(collision.TargetPath),
+                    collision.Owner
+                )
+            );
     }
 
     private void WriteManagedFileTemplateDiagnostics(PackInstallationPlan installationPlan)
@@ -1589,7 +1634,18 @@ internal sealed class PackLifecycleService(
             scans.Any(scan => scan.HasHighConfidenceFinding),
             allowHiddenCharacters
         )
-            ? ManifestOperationResult<bool>.Failure(PackContentScreeningPolicy.BlockingMessage)
+            ? ManifestOperationResult<bool>.Failure(
+                PackContentScreeningPolicy.BlockingMessage,
+                new PackPlanRejection(
+                    PackPlanRejectionKind.HiddenCharacters,
+                    scans
+                        .SelectMany(scan => scan.Findings)
+                        .FirstOrDefault(finding =>
+                            finding.Severity == PackContentFindingSeverity.HighConfidence
+                        )
+                        ?.Path
+                )
+            )
             : ManifestOperationResult<bool>.Success(true);
     }
 
@@ -1607,8 +1663,9 @@ internal sealed class PackLifecycleService(
         );
         if (graphPreparation.Value is not { } preparedGraph)
         {
-            return ManifestOperationResult<PreparedPackUpdate>.Failure(
-                graphPreparation.Error ?? "Unable to materialize Git packs."
+            return ManifestOperationResult<PreparedPackUpdate>.FailureFrom(
+                graphPreparation,
+                "Unable to materialize Git packs."
             );
         }
 
@@ -1629,8 +1686,9 @@ internal sealed class PackLifecycleService(
             );
             if (sourcePreparation.Value is not { } preparedSources)
             {
-                return ManifestOperationResult<PreparedPackUpdate>.Failure(
-                    sourcePreparation.Error ?? "Unable to materialize external sources."
+                return ManifestOperationResult<PreparedPackUpdate>.FailureFrom(
+                    sourcePreparation,
+                    "Unable to materialize external sources."
                 );
             }
 
@@ -1661,24 +1719,27 @@ internal sealed class PackLifecycleService(
         );
         if (loadedState.Value is not { } state)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                loadedState.Error ?? "Unable to load project state."
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                loadedState,
+                "Unable to load project state."
             );
         }
 
         var policy = EnforceProjectPolicy(state.Configuration, scriptMode);
         if (!policy.IsSuccess)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                policy.Error ?? "Project policy blocked update planning."
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                policy,
+                "Project policy blocked update planning."
             );
         }
 
         var driftValidation = ExternalSourceDriftValidator.Validate(state);
         if (!driftValidation.IsSuccess)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                driftValidation.Error ?? "External source configuration drift was detected."
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                driftValidation,
+                "External source configuration drift was detected."
             );
         }
 
@@ -1689,18 +1750,21 @@ internal sealed class PackLifecycleService(
             state.LockFile,
             resourceLimits: state.EffectiveResourceLimits
         );
+        graph = ClassifyGraph(graph, null);
         if (graph.Value is not { } resolvedGraph)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                graph.Error ?? "Unable to resolve pack graph."
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                graph,
+                "Unable to resolve pack graph."
             );
         }
 
         var renamedState = ApplyResolvedRenames(state, resolvedGraph.Renames);
         if (renamedState.Value is not { } nextState)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                renamedState.Error ?? "Unable to apply pack renames."
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                renamedState,
+                "Unable to apply pack renames."
             );
         }
 
@@ -1718,8 +1782,9 @@ internal sealed class PackLifecycleService(
         );
         if (materializationResult.Value is not { } materialization)
         {
-            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
-                materializationResult.Error ?? "Unable to materialize Git packs."
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.FailureFrom(
+                materializationResult,
+                "Unable to materialize Git packs."
             );
         }
 
@@ -1747,8 +1812,9 @@ internal sealed class PackLifecycleService(
         );
         if (installationPlan.Value is not { } plan)
         {
-            return ManifestOperationResult<PreparedPackUpdate>.Failure(
-                installationPlan.Error ?? "Unable to plan pack installation."
+            return ManifestOperationResult<PreparedPackUpdate>.FailureFrom(
+                installationPlan,
+                "Unable to plan pack installation."
             );
         }
 
@@ -1760,8 +1826,9 @@ internal sealed class PackLifecycleService(
         );
         if (updatePlan.Value is not { } plannedUpdate)
         {
-            return ManifestOperationResult<PreparedPackUpdate>.Failure(
-                updatePlan.Error ?? "Unable to plan managed-file update."
+            return ManifestOperationResult<PreparedPackUpdate>.FailureFrom(
+                updatePlan,
+                "Unable to plan managed-file update."
             );
         }
 
@@ -1802,8 +1869,9 @@ internal sealed class PackLifecycleService(
             var ignoreContext = await _sourceIgnoreService.LoadAsync(projectDirectory);
             if (ignoreContext.Value is not { } context)
             {
-                return ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
-                    ignoreContext.Error ?? "Unable to load local source ignore settings."
+                return ManifestOperationResult<ApprovedExternalSourcePlan>.FailureFrom(
+                    ignoreContext,
+                    "Unable to load local source ignore settings."
                 );
             }
 
@@ -1819,16 +1887,18 @@ internal sealed class PackLifecycleService(
         );
         if (requirements.Value is not { } plan)
         {
-            return ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
-                requirements.Error ?? "Unable to plan external sources."
+            return ManifestOperationResult<ApprovedExternalSourcePlan>.FailureFrom(
+                requirements,
+                "Unable to plan external sources."
             );
         }
 
         var externalPolicy = EnforceMissingExternalSourcePolicy(configuration, plan);
         if (!externalPolicy.IsSuccess)
         {
-            return ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
-                externalPolicy.Error ?? "Project policy blocked external source planning."
+            return ManifestOperationResult<ApprovedExternalSourcePlan>.FailureFrom(
+                externalPolicy,
+                "Project policy blocked external source planning."
             );
         }
 
@@ -1956,8 +2026,9 @@ internal sealed class PackLifecycleService(
         );
         if (preparation.Value is not { } prepared)
         {
-            return ManifestOperationResult<PackUninstallPlan>.Failure(
-                preparation.Error ?? "Unable to plan pack removal."
+            return ManifestOperationResult<PackUninstallPlan>.FailureFrom(
+                preparation,
+                "Unable to plan pack removal."
             );
         }
 
@@ -1988,8 +2059,9 @@ internal sealed class PackLifecycleService(
                     Lifecycle = dryRunLifecycle,
                 }
             )
-            : ManifestOperationResult<PackUninstallPlan>.Failure(
-                lifecycle.Error ?? "Unable to plan lifecycle hooks."
+            : ManifestOperationResult<PackUninstallPlan>.FailureFrom(
+                lifecycle,
+                "Unable to plan lifecycle hooks."
             );
     }
 
@@ -2027,8 +2099,9 @@ internal sealed class PackLifecycleService(
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
         if (loadedState.Value is not { } state)
         {
-            return ManifestOperationResult<PreparedPackUninstall>.Failure(
-                loadedState.Error ?? "Unable to load project state."
+            return ManifestOperationResult<PreparedPackUninstall>.FailureFrom(
+                loadedState,
+                "Unable to load project state."
             );
         }
 
@@ -2057,16 +2130,18 @@ internal sealed class PackLifecycleService(
         var policy = EnforceProjectPolicy(state.Configuration, hookRequest.ScriptMode);
         if (!policy.IsSuccess)
         {
-            return ManifestOperationResult<PreparedPackUninstall>.Failure(
-                policy.Error ?? "Project policy blocked the uninstall."
+            return ManifestOperationResult<PreparedPackUninstall>.FailureFrom(
+                policy,
+                "Project policy blocked the uninstall."
             );
         }
 
         var rootRequest = ValidateUninstallRequest(state, packReference);
         if (rootRequest.Value is not { } requestedRoot)
         {
-            return ManifestOperationResult<PreparedPackUninstall>.Failure(
-                rootRequest.Error ?? $"Pack '{packReference.Id}' is not installed."
+            return ManifestOperationResult<PreparedPackUninstall>.FailureFrom(
+                rootRequest,
+                $"Pack '{packReference.Id}' is not installed."
             );
         }
 
@@ -2086,8 +2161,9 @@ internal sealed class PackLifecycleService(
                 },
                 plan
             )
-            : ManifestOperationResult<PreparedPackUninstall>.Failure(
-                planning.Error ?? "Unable to plan pack removal."
+            : ManifestOperationResult<PreparedPackUninstall>.FailureFrom(
+                planning,
+                "Unable to plan pack removal."
             );
     }
 
@@ -2105,8 +2181,9 @@ internal sealed class PackLifecycleService(
         );
         if (!materialization.IsSuccess)
         {
-            return ManifestOperationResult<PreparedPackUninstall>.Failure(
-                materialization.Error ?? "Unable to securely materialize uninstall hooks."
+            return ManifestOperationResult<PreparedPackUninstall>.FailureFrom(
+                materialization,
+                "Unable to securely materialize uninstall hooks."
             );
         }
 
@@ -2146,8 +2223,9 @@ internal sealed class PackLifecycleService(
         if (parameters.Value is not { } resolvedParameters)
         {
             await snapshot.DisposeAsync();
-            return ManifestOperationResult<PreparedPackUninstall>.Failure(
-                parameters.Error ?? "Unable to resolve uninstall hook parameters."
+            return ManifestOperationResult<PreparedPackUninstall>.FailureFrom(
+                parameters,
+                "Unable to resolve uninstall hook parameters."
             );
         }
 
@@ -2275,7 +2353,8 @@ internal sealed class PackLifecycleService(
         if (rootRequest is null)
         {
             return ManifestOperationResult<ProjectConfiguration.RequestedPack>.Failure(
-                $"Pack '{packReference.Id}' is not installed."
+                $"Pack '{packReference.Id}' is not installed.",
+                new PackPlanRejection(PackPlanRejectionKind.PackNotInstalled, packReference.Id)
             );
         }
 
@@ -2291,7 +2370,8 @@ internal sealed class PackLifecycleService(
             )
             ? ManifestOperationResult<ProjectConfiguration.RequestedPack>.Success(rootRequest)
             : ManifestOperationResult<ProjectConfiguration.RequestedPack>.Failure(
-                $"Installed pack '{packReference.Id}' is not version '{packReference.Version}'."
+                $"Installed pack '{packReference.Id}' is not version '{packReference.Version}'.",
+                new PackPlanRejection(PackPlanRejectionKind.PackVersionConflict, packReference.Id)
             );
     }
 

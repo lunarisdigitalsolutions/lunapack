@@ -48,7 +48,12 @@ internal sealed class PackUninstallPlanner(IFileSystem fileSystem)
             if (file is { Kind: not null, WasModified: true })
             {
                 return ManifestOperationResult<PackUninstallPlan>.Failure(
-                    $"Managed target '{file.ManagedFile.TargetPath}' has changed."
+                    $"Managed target '{file.ManagedFile.TargetPath}' has changed.",
+                    new PackPlanRejection(
+                        PackPlanRejectionKind.ModifiedTarget,
+                        ProjectPath.Normalize(file.ManagedFile.TargetPath),
+                        file.Owner
+                    )
                 );
             }
 

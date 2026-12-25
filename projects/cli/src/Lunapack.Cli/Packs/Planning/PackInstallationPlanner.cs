@@ -33,8 +33,9 @@ internal sealed class PackInstallationPlanner(
         var existingManagedTargets = CreateExistingManagedTargetMap(lockFile);
         if (existingManagedTargets.Value is not { } managedTargetMap)
         {
-            return ManifestOperationResult<PackInstallationPlan>.Failure(
-                existingManagedTargets.Error ?? "Unable to read lock-file ownership."
+            return ManifestOperationResult<PackInstallationPlan>.FailureFrom(
+                existingManagedTargets,
+                "Unable to read lock-file ownership."
             );
         }
 
@@ -54,8 +55,9 @@ internal sealed class PackInstallationPlanner(
         );
         if (plannedManagedFiles.Value is not { } plan)
         {
-            return ManifestOperationResult<PackInstallationPlan>.Failure(
-                plannedManagedFiles.Error ?? "Unable to plan managed files.",
+            return ManifestOperationResult<PackInstallationPlan>.FailureFrom(
+                plannedManagedFiles,
+                "Unable to plan managed files.",
                 plannedManagedFiles.ErrorKind
             );
         }
@@ -121,8 +123,9 @@ internal sealed class PackInstallationPlanner(
         );
         if (expandedCandidates.Value is not { } candidates)
         {
-            return ManifestOperationResult<PackInstallationPlan>.Failure(
-                expandedCandidates.Error ?? "Unable to expand managed files.",
+            return ManifestOperationResult<PackInstallationPlan>.FailureFrom(
+                expandedCandidates,
+                "Unable to expand managed files.",
                 expandedCandidates.ErrorKind
             );
         }
@@ -151,8 +154,9 @@ internal sealed class PackInstallationPlanner(
             );
             if (!added.IsSuccess)
             {
-                return ManifestOperationResult<PackInstallationPlan>.Failure(
-                    added.Error ?? "Unable to plan managed file.",
+                return ManifestOperationResult<PackInstallationPlan>.FailureFrom(
+                    added,
+                    "Unable to plan managed file.",
                     added.ErrorKind
                 );
             }
@@ -204,8 +208,9 @@ internal sealed class PackInstallationPlanner(
         );
         if (managedFilePlan.Value is not { } planning)
         {
-            return ManifestOperationResult<bool>.Failure(
-                managedFilePlan.Error ?? "Unable to plan managed file.",
+            return ManifestOperationResult<bool>.FailureFrom(
+                managedFilePlan,
+                "Unable to plan managed file.",
                 managedFilePlan.ErrorKind
             );
         }
@@ -224,7 +229,16 @@ internal sealed class PackInstallationPlanner(
             if (!CanShareTarget(existingTargets, plan))
             {
                 return ManifestOperationResult<bool>.Failure(
-                    $"Target '{plan.TargetPathRelativeToProject}' is claimed by both '{existingTargets[0].Pack.Manifest.Id}' and '{candidate.Pack.Manifest.Id}'."
+                    $"Target '{plan.TargetPathRelativeToProject}' is claimed by both '{existingTargets[0].Pack.Manifest.Id}' and '{candidate.Pack.Manifest.Id}'.",
+                    new PackPlanRejection(
+                        PackPlanRejectionKind.OwnedTarget,
+                        plan.TargetPathRelativeToProject,
+                        new ManagedRootOwner(
+                            ManagedRootKind.Pack,
+                            existingTargets[0].Pack.Manifest.Id,
+                            existingTargets[0].Pack.Manifest.Version
+                        )
+                    )
                 );
             }
 
@@ -974,8 +988,9 @@ internal sealed class PackInstallationPlanner(
         );
         if (renderedContent.Value is not { } rendered)
         {
-            return ManifestOperationResult<ManagedFilePlanning>.Failure(
-                renderedContent.Error ?? "Unable to render managed file.",
+            return ManifestOperationResult<ManagedFilePlanning>.FailureFrom(
+                renderedContent,
+                "Unable to render managed file.",
                 renderedContent.ErrorKind
             );
         }
@@ -998,7 +1013,10 @@ internal sealed class PackInstallationPlanner(
         );
         if (!existingTarget.IsSuccess)
         {
-            return ManifestOperationResult<ManagedFilePlanning>.Failure(existingTarget.Error!);
+            return ManifestOperationResult<ManagedFilePlanning>.FailureFrom(
+                existingTarget,
+                "Unable to plan managed file."
+            );
         }
 
         return ManifestOperationResult<ManagedFilePlanning>.Success(
@@ -1060,7 +1078,12 @@ internal sealed class PackInstallationPlanner(
             if ((!ownerMatchesPack || claimedByDifferentRoot) && !IsMergeStrategy(strategy))
             {
                 return ManifestOperationResult<bool>.Failure(
-                    $"Target '{target}' is already managed by '{existingManagedPacks[0].Name}'."
+                    $"Target '{target}' is already managed by '{existingManagedPacks[0].Name}'.",
+                    new PackPlanRejection(
+                        PackPlanRejectionKind.OwnedTarget,
+                        targetPathRelativeToProject,
+                        existingManagedPacks[0]
+                    )
                 );
             }
         }
@@ -1077,13 +1100,21 @@ internal sealed class PackInstallationPlanner(
         else if (!installationRequest.AdoptExisting && !IsMergeStrategy(strategy))
         {
             return ManifestOperationResult<bool>.Failure(
-                $"Target '{target}' already exists and is not managed by LunaPack."
+                $"Target '{target}' already exists and is not managed by LunaPack.",
+                new PackPlanRejection(
+                    PackPlanRejectionKind.UnmanagedTarget,
+                    targetPathRelativeToProject
+                )
             );
         }
         else if (!CanAdoptTarget(strategy, content, targetPath))
         {
             return ManifestOperationResult<bool>.Failure(
-                $"Target '{target}' differs from the pack content and cannot be adopted."
+                $"Target '{target}' differs from the pack content and cannot be adopted.",
+                new PackPlanRejection(
+                    PackPlanRejectionKind.UnmanagedTarget,
+                    targetPathRelativeToProject
+                )
             );
         }
 

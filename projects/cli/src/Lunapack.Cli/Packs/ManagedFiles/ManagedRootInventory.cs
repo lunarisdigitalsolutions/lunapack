@@ -100,7 +100,7 @@ internal static class ManagedRootInventory
         ];
     }
 
-    public static string? FindCrossRootCollision(
+    public static ManagedRootCollision? FindCrossRootCollision(
         IReadOnlyList<ManagedRoot> plannedRoots,
         ProjectLockFile lockFile,
         IFileSystem fileSystem
@@ -118,7 +118,7 @@ internal static class ManagedRootInventory
                     && owners.Find(owner => owner.Kind != plannedRoot.Owner.Kind) is { } conflicting
                 )
                 {
-                    return $"Target '{file.TargetPath}' is already managed by {conflicting.Describe()}.";
+                    return new ManagedRootCollision(file.TargetPath, conflicting);
                 }
             }
         }

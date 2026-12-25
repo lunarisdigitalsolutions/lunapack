@@ -13,10 +13,10 @@
 
 ## 3. Plan content
 
-- [ ] 3.1 Record local modifications and relocated targets in planned actions and
+- [x] 3.1 Record local modifications and relocated targets in planned actions and
       share the hook disposition between formats; verify with unit tests and
       unchanged text output.
-- [ ] 3.2 Classify rejections with typed results; verify each class with unit
+- [x] 3.2 Classify rejections with typed results; verify each class with unit
       tests and unchanged error messages.
 
 ## 4. JSON output

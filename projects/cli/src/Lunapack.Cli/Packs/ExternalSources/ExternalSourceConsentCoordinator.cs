@@ -1,5 +1,6 @@
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Packs.Manifest;
+using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
 
 namespace Lunapack.Cli.Packs.ExternalSources;
@@ -24,8 +25,9 @@ internal sealed class ExternalSourceConsentCoordinator(
         );
         if (resolvedPlan.Value is not { } requirements)
         {
-            return ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
-                resolvedPlan.Error ?? "Unable to resolve external source identifiers."
+            return ManifestOperationResult<ApprovedExternalSourcePlan>.FailureFrom(
+                resolvedPlan,
+                "Unable to resolve external source identifiers."
             );
         }
 
@@ -36,7 +38,11 @@ internal sealed class ExternalSourceConsentCoordinator(
         if (approvalDeclined)
         {
             return ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
-                "External source approval was declined."
+                "External source approval was declined.",
+                new PackPlanRejection(
+                    PackPlanRejectionKind.SourceApprovalRequired,
+                    requirements.Proposed[0].WorkspaceSourceName
+                )
             );
         }
 
@@ -52,7 +58,11 @@ internal sealed class ExternalSourceConsentCoordinator(
         return conflict is null
             ? CreateCandidate(plan, configuration)
             : ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
-                $"Source identifier '{conflict.WorkspaceSourceName}' is already in use. Configure '{conflict.Fingerprint.Identity}' explicitly with 'luna sources add git <name> <repository-url> --ref {conflict.Fingerprint.Ref}'."
+                $"Source identifier '{conflict.WorkspaceSourceName}' is already in use. Configure '{conflict.Fingerprint.Identity}' explicitly with 'luna sources add git <name> <repository-url> --ref {conflict.Fingerprint.Ref}'.",
+                new PackPlanRejection(
+                    PackPlanRejectionKind.SourceIdentifierConflict,
+                    conflict.WorkspaceSourceName
+                )
             );
     }
 
@@ -118,9 +128,9 @@ internal sealed class ExternalSourceConsentCoordinator(
             );
             if (resolvedIdentifier.Value is not { } identifier)
             {
-                return ManifestOperationResult<ExternalSourceRequirementPlan>.Failure(
-                    resolvedIdentifier.Error
-                        ?? "External source identifier selection was cancelled."
+                return ManifestOperationResult<ExternalSourceRequirementPlan>.FailureFrom(
+                    resolvedIdentifier,
+                    "External source identifier selection was cancelled."
                 );
             }
 
@@ -160,7 +170,11 @@ internal sealed class ExternalSourceConsentCoordinator(
         if (acceptSources)
         {
             return ManifestOperationResult<string>.Failure(
-                $"Source identifier '{group.WorkspaceSourceName}' is already in use. Configure '{group.Fingerprint.Identity}' explicitly with 'luna sources add git <name> <repository-url> --ref {group.Fingerprint.Ref}'."
+                $"Source identifier '{group.WorkspaceSourceName}' is already in use. Configure '{group.Fingerprint.Identity}' explicitly with 'luna sources add git <name> <repository-url> --ref {group.Fingerprint.Ref}'.",
+                new PackPlanRejection(
+                    PackPlanRejectionKind.SourceIdentifierConflict,
+                    group.WorkspaceSourceName
+                )
             );
         }
 
@@ -175,7 +189,11 @@ internal sealed class ExternalSourceConsentCoordinator(
             if (identifier is null)
             {
                 return ManifestOperationResult<string>.Failure(
-                    "External source identifier selection was cancelled."
+                    "External source identifier selection was cancelled.",
+                    new PackPlanRejection(
+                        PackPlanRejectionKind.SourceIdentifierConflict,
+                        group.WorkspaceSourceName
+                    )
                 );
             }
         } while (!ManifestModelValidator.IsSourceAlias(identifier) || !names.Add(identifier));

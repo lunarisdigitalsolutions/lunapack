@@ -39,16 +39,18 @@ internal sealed class ExternalSourceRequirementPlanner(
         );
         if (collected.Value is not { } groups)
         {
-            return ManifestOperationResult<ExternalSourceRequirementPlan>.Failure(
-                collected.Error ?? "Unable to collect external source requirements."
+            return ManifestOperationResult<ExternalSourceRequirementPlan>.FailureFrom(
+                collected,
+                "Unable to collect external source requirements."
             );
         }
 
         var workspaceSources = CreateWorkspaceSourceIndex(configuration);
         if (workspaceSources.Value is not { } sourceIndex)
         {
-            return ManifestOperationResult<ExternalSourceRequirementPlan>.Failure(
-                workspaceSources.Error ?? "Unable to index workspace sources."
+            return ManifestOperationResult<ExternalSourceRequirementPlan>.FailureFrom(
+                workspaceSources,
+                "Unable to index workspace sources."
             );
         }
 
@@ -317,7 +319,11 @@ internal sealed class ExternalSourceRequirementPlanner(
 
         return policyEvaluation.HasBlockingFindings
             ? ManifestOperationResult<bool>.Failure(
-                ProjectPolicyFormatter.FormatFailure(policyEvaluation)
+                ProjectPolicyFormatter.FormatFailure(policyEvaluation),
+                new PackPlanRejection(PackPlanRejectionKind.PolicyDenied)
+                {
+                    Policy = policyEvaluation,
+                }
             )
             : ManifestOperationResult<bool>.Success(true);
     }

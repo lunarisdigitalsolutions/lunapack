@@ -100,9 +100,10 @@ internal sealed class PackUpdateService(
             return UpdateResult.Failure("No sources are configured.");
         }
 
-        if (FindPolicyError(state, scriptMode) is { } policyError)
+        var policy = EnforcePolicy(state, scriptMode);
+        if (!policy.IsSuccess)
         {
-            return UpdateResult.Failure(policyError);
+            return UpdateResult.FailureFrom(policy, "Project policy blocked the update.");
         }
 
         var migration = await MigrateRenamesAsync(projectDirectory, state, packReference);
@@ -181,16 +182,17 @@ internal sealed class PackUpdateService(
                 : null
         );
 
-    private string? FindPolicyError(ProjectState state, ScriptExecutionMode scriptMode)
+    private ManifestOperationResult<bool> EnforcePolicy(
+        ProjectState state,
+        ScriptExecutionMode scriptMode
+    )
     {
         var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
-        if (policy.Value is not { } policyEvaluation)
-        {
-            return policy.Error ?? "Unable to evaluate project policy.";
-        }
-
-        var enforced = ProjectPolicyReporter.Enforce(console, policyEvaluation);
-        return enforced.IsSuccess ? null : enforced.Error ?? "Project policy blocked the update.";
+        return policy.Value is { } policyEvaluation
+            ? ProjectPolicyReporter.Enforce(console, policyEvaluation)
+            : ManifestOperationResult<bool>.Failure(
+                policy.Error ?? "Unable to evaluate project policy."
+            );
     }
 
     private Task<string?> GetNamedIntegrityErrorAsync(
@@ -334,8 +336,9 @@ internal sealed class PackUpdateService(
         var selectedUpdate = SelectNamedUpdate(state, catalog, packReference);
         if (selectedUpdate.Value is not { } update)
         {
-            return UpdateResult.Failure(
-                selectedUpdate.Error ?? $"Pack '{packReference.Id}' is unavailable."
+            return UpdateResult.FailureFrom(
+                selectedUpdate,
+                $"Pack '{packReference.Id}' is unavailable."
             );
         }
 
@@ -601,7 +604,8 @@ internal sealed class PackUpdateService(
         if (requestedRoot is null)
         {
             return ManifestOperationResult<NamedPackUpdate>.Failure(
-                $"Pack '{packReference.Id}' is not installed."
+                $"Pack '{packReference.Id}' is not installed.",
+                new PackPlanRejection(PackPlanRejectionKind.PackNotInstalled, packReference.Id)
             );
         }
 
@@ -625,7 +629,8 @@ internal sealed class PackUpdateService(
         if (selected.Value is not { } selection)
         {
             return ManifestOperationResult<NamedPackUpdate>.Failure(
-                selected.Error ?? $"Pack '{packReference.Id}' is unavailable."
+                selected.Error ?? $"Pack '{packReference.Id}' is unavailable.",
+                new PackPlanRejection(PackPlanRejectionKind.PackUnavailable, packReference.Id)
             );
         }
 
@@ -1002,9 +1007,7 @@ internal sealed class PackUpdateService(
             );
             if (parameters.Value is not { } promptedValues)
             {
-                return UpdateResult.Failure(
-                    parameters.Error ?? "Unable to resolve update parameters."
-                );
+                return UpdateResult.FailureFrom(parameters, "Unable to resolve update parameters.");
             }
 
             updateRequest = updateRequest with { ParameterValues = promptedValues };
@@ -1019,7 +1022,7 @@ internal sealed class PackUpdateService(
             );
             return plannedUpdate.Value is { } updatePlan
                 ? UpdateResult.Success(outcomes, updatePlan, proposedSourceSwitch)
-                : UpdateResult.Failure(plannedUpdate.Error ?? "Unable to plan pack update.");
+                : UpdateResult.FailureFrom(plannedUpdate, "Unable to plan pack update.");
         }
 
         PackUpdatePlan? appliedPlan = null;
@@ -1095,7 +1098,18 @@ internal sealed class PackUpdateService(
         LockedSourceUpdateSelector.SourceSwitch? ProposedSourceSwitch
     )
     {
-        public static UpdateResult Failure(string error) => new([], error, false, null, null);
+        /// <summary>
+        /// Gets why the plan was rejected, when the failure is a planning decision.
+        /// </summary>
+        public PackPlanRejection? Rejection { get; init; }
+
+        public static UpdateResult Failure(string error, PackPlanRejection? rejection = null) =>
+            new([], error, false, null, null) { Rejection = rejection };
+
+        public static UpdateResult FailureFrom<TCause>(
+            ManifestOperationResult<TCause> cause,
+            string fallbackError
+        ) => Failure(cause.Error ?? fallbackError, cause.Rejection);
 
         public static UpdateResult LifecycleFailure() => new([], null, true, null, null);
 
