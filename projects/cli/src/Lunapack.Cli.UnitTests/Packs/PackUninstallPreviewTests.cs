@@ -55,6 +55,25 @@ public sealed class PackUninstallPreviewTests
     }
 
     [Test]
+    public async Task UninstallDryRun_WhenPackIsStillRequired_SaysThatItStays()
+    {
+        using var preview = await PreviewWorkspace.CreateAsync();
+        preview.WritePack("shared", File("shared.txt"));
+        preview.WritePack("root-one", $"{File("one.txt")}{Reference("shared")}");
+        await preview.RunAsync("install", "shared");
+        await preview.RunAsync("install", "root-one");
+
+        var output = await preview.PreviewAsync("uninstall", "shared", "-D");
+
+        await Assert
+            .That(output)
+            .IsEquivalentTo([
+                "Uninstall plan",
+                "= Keep    shared@1.0.0 (required by another pack; only its entry in lunapack.yml is removed)",
+            ]);
+    }
+
+    [Test]
     public async Task UninstallDryRun_WhenFilesStay_ExplainsWhy()
     {
         using var preview = await PreviewWorkspace.CreateAsync();

@@ -31,17 +31,29 @@ internal static class PackPlanPackJsonMapper
     )
     {
         var rootId = PackRenameMigrator.Translate(requested, trace.State?.Renames ?? []).Id;
-        return Complete(
-            trace,
-            trace.RemovedPacks.Select(pack => new CliJsonPackPlanResult.PlannedPack(
-                pack.Id,
-                null,
-                "remove",
-                pack.Version,
-                null,
-                string.Equals(pack.Id, rootId, StringComparison.Ordinal)
-            ))
-        );
+        var packs = trace.RemovedPacks.Select(pack => new CliJsonPackPlanResult.PlannedPack(
+            pack.Id,
+            null,
+            "remove",
+            pack.Version,
+            null,
+            string.Equals(pack.Id, rootId, StringComparison.Ordinal)
+        ));
+        if (trace.KeptDependency is { } dependency)
+        {
+            packs = packs.Append(
+                new CliJsonPackPlanResult.PlannedPack(
+                    dependency.Id,
+                    null,
+                    "keep-as-dependency",
+                    dependency.Version,
+                    dependency.Version,
+                    true
+                )
+            );
+        }
+
+        return Complete(trace, packs);
     }
 
     private static CliJsonPackPlanResult.PlannedPack MapEntry(PackLifecyclePlan.Entry entry) =>

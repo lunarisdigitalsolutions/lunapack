@@ -111,6 +111,28 @@ public sealed class PackPlanJsonMapperTests
     }
 
     [Test]
+    public async Task MapUninstall_WhenAnotherPackRequiresThePack_KeepsItAsDependency()
+    {
+        var trace = CreateTrace();
+        trace.KeptDependency = trace.State.RequireNotNull().LockFile.Packs[0];
+
+        var document = PackPlanJsonMapper.MapUninstall(trace, _requested, null, null);
+
+        await Assert
+            .That(document.Result.Packs)
+            .IsEquivalentTo([
+                new CliJsonPackPlanResult.PlannedPack(
+                    "example",
+                    null,
+                    "keep-as-dependency",
+                    "1.0.0",
+                    "1.0.0",
+                    true
+                ),
+            ]);
+    }
+
+    [Test]
     public async Task MapUninstall_WhenPlanHasEveryRemoval_NamesActions()
     {
         PlannedManagedFileRemoval[] files =

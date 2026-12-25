@@ -26,7 +26,8 @@ Update this section before creating a release tag.
   changes. Text output does not change.
 
 - `luna uninstall --dry-run` (`-D`) now shows which packs and files an uninstall
-  would remove, which files stay, and how uninstall hooks are handled. It changes
+  would remove, which files stay, and how uninstall hooks are handled. It also says
+  when the pack stays because another pack requires it. It changes
   no project files or state and runs no hook. It fails for a link, and in the same
   cases as the uninstall, for example when a file to delete was modified.
 

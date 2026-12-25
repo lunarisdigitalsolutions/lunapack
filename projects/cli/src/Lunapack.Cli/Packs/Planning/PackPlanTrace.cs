@@ -22,6 +22,11 @@ internal sealed class PackPlanTrace
 
     public IReadOnlyList<ProjectLockFile.ResolvedPack> RemovedPacks { get; set; } = [];
 
+    /// <summary>
+    /// Gets or sets the pack to uninstall when another pack requires it, so that it stays.
+    /// </summary>
+    public ProjectLockFile.ResolvedPack? KeptDependency { get; set; }
+
     public IReadOnlyList<ProjectPolicyEvaluation> PolicyEvaluations => _policyEvaluations;
 
     /// <summary>

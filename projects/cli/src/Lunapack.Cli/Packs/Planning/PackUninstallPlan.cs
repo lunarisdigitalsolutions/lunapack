@@ -14,6 +14,15 @@ internal sealed record PackUninstallPlan(
     IReadOnlyList<string> UnusedExternalSources
 )
 {
+    /// <summary>
+    /// Gets the requested pack when another pack requires it. It then stays installed, and only
+    /// its entry in the project configuration is removed.
+    /// </summary>
+    public ProjectLockFile.ResolvedPack? KeptDependency =>
+        NextState.LockFile.Packs.Find(pack =>
+            string.Equals(pack.Id, RequestedRoot.Id, StringComparison.Ordinal)
+        );
+
     public LifecycleDryRunPlan? Lifecycle { get; init; }
 
     /// <summary>

@@ -62,19 +62,19 @@ internal sealed class PackUninstallPlanner(IFileSystem fileSystem)
             files.Add(file);
         }
 
-        return ManifestOperationResult<PackUninstallPlan>.Success(
-            new PackUninstallPlan(
-                requestedRoot,
-                state with
-                {
-                    Configuration = nextConfiguration,
-                    LockFile = lockFile,
-                },
-                removedPacks,
-                files,
-                GetUnusedExternalSources(state.Configuration, removedPacks, lockFile)
-            )
+        var plan = new PackUninstallPlan(
+            requestedRoot,
+            state with
+            {
+                Configuration = nextConfiguration,
+                LockFile = lockFile,
+            },
+            removedPacks,
+            files,
+            GetUnusedExternalSources(state.Configuration, removedPacks, lockFile)
         );
+        trace?.KeptDependency = plan.KeptDependency;
+        return ManifestOperationResult<PackUninstallPlan>.Success(plan);
     }
 
     private IEnumerable<PlannedManagedFileRemoval> PlanFiles(

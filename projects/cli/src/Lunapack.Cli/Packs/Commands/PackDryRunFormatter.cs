@@ -90,6 +90,13 @@ internal static class PackDryRunFormatter
         lines.AddRange(
             plan.RemovedPacks.Select(pack => FormatRemovedPack(pack, plan.RequestedRoot.Id))
         );
+        if (plan.KeptDependency is { } dependency)
+        {
+            lines.Add(
+                $"[grey]=[/] Keep    [bold]{Markup.Escape(dependency.Id)}@{Markup.Escape(dependency.Version)}[/] [grey](required by another pack; only its entry in lunapack.yml is removed)[/]"
+            );
+        }
+
         AddSection(lines, "Renamed packs", FormatRenames(plan.NextState.Renames));
         AddSection(
             lines,
