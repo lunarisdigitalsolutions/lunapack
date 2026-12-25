@@ -248,6 +248,40 @@ function existingFilesFor(targets) {
   return files
 }
 
+// Says whether a reference condition holds for the parameter values of the
+// release that declares it. It reads comparisons with "==" and "!=" that are
+// joined with "&&" and "||", which is what the tier conditions use. A
+// reference with another kind of condition counts as active.
+function referenceIsActive(dependency, release, variant) {
+  if (!dependency.condition) {
+    return true
+  }
+  const valueOf = (name) =>
+    variant.parameters?.[name] ?? release.parameters?.[name]?.default
+  const alternatives = dependency.condition.split('||').map((alternative) =>
+    alternative.split('&&').map((term) => {
+      const match = term.trim().match(/^(\w+)\s*(==|!=)\s*"([^"]*)"$/)
+      if (!match) {
+        return null
+      }
+      const equal = String(valueOf(match[1])) === match[3]
+      return match[2] === '==' ? equal : !equal
+    })
+  )
+  if (alternatives.flat().includes(null)) {
+    return true
+  }
+  return alternatives.some((terms) => terms.every(Boolean))
+}
+
+// The releases that take part in the install of a variant. Luna rejects a
+// parameter that only a left-out release declares.
+function activeGraph(composite, variant) {
+  return resolveGraph(releases, composite, (dependency, release) =>
+    referenceIsActive(dependency, release, variant)
+  )
+}
+
 function parameterArguments(graph, variant) {
   const values = new Map()
   for (const release of graph) {
@@ -326,7 +360,7 @@ function exercise(composite, existingFiles, variant = {}) {
     'install',
     composite.id,
     ...lifecycle,
-    ...parameterArguments(graph, variant)
+    ...parameterArguments(activeGraph(composite, variant), variant)
   )
   const installed = snapshot(workspace)
   // A variant names the files that its parameter values select or leave out.
@@ -382,7 +416,7 @@ function exercise(composite, existingFiles, variant = {}) {
     'install',
     composite.id,
     ...lifecycle,
-    ...parameterArguments(graph, variant)
+    ...parameterArguments(activeGraph(composite, variant), variant)
   )
   assert.deepEqual(
     [...snapshot(workspace)],
