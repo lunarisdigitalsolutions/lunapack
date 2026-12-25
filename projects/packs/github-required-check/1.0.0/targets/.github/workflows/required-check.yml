@@ -2,15 +2,21 @@ name: Required check
 
 on:
   pull_request:
+  # A merge queue asks for the checks of a merge group with this event. The
+  # gate then looks at the head commit of the merge group.
+  merge_group:
 
 permissions:
   contents: read
-  # The gate reads the check runs and the commit statuses of the head commit.
+  # The gate reads the workflow runs, the check runs, and the commit statuses
+  # of the head commit.
+  actions: read
   checks: read
   statuses: read
 
 concurrency:
-  group: required-check-${{ github.event.pull_request.number }}
+  # A merge group has no pull request number, and its ref is its own.
+  group: required-check-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,10 +43,11 @@ jobs:
       - name: Wait for the other checks
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
           GATE_CHECK_NAME: Required checks
           GATE_CHECK_RUN_ID: ${{ job.check_run_id }}
           GATE_SETTLE_SECONDS: '60'
           GATE_POLL_SECONDS: '20'
+          GATE_SLOW_POLL_SECONDS: '60'
           GATE_TIMEOUT_MINUTES: '60'
         run: node .github/scripts/required-check.mjs
