@@ -7,6 +7,8 @@ public sealed class UnknownOptionProcessTests
 {
     private const string LinkName = "raw-link";
     private const string ProfileDirectoryName = ".lunapack-test-profile";
+    private const string TypographicDashHint =
+        "Options start with '-' or '--', not with a typographic dash.";
 
     [Test]
     [Arguments("install first --format json", "--format")]
@@ -108,6 +110,45 @@ public sealed class UnknownOptionProcessTests
             command,
             $"Option '{option}' requires a value, but found option '{value}'."
         );
+    }
+
+    [Test]
+    [Arguments("install first \u2013dry-run", TypographicDashHint)]
+    [Arguments("install \u2014dry-run first", TypographicDashHint)]
+    [Arguments("install first \u2013D second", TypographicDashHint)]
+    [Arguments("install raw-link \u2013dry-run", TypographicDashHint)]
+    [Arguments("install first /D", "Invalid pack reference '/D'.")]
+    [Arguments("install Bad!Id first", "Invalid pack reference 'Bad!Id'.")]
+    [Arguments("install first Bad!Id second", "Invalid pack reference 'Bad!Id'.")]
+    [Arguments("install raw-link first Bad!Id", "Invalid pack reference 'Bad!Id'.")]
+    [Arguments("install first second@latest", "Version 'latest' is not a valid semantic version.")]
+    public async Task Install_WhenReferenceIsInvalid_ChangesNothing(string command, string error)
+    {
+        using var workspace = await CreateWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(workspace.Path, command, error);
+    }
+
+    [Test]
+    [Arguments("uninstall first \u2013dry-run", TypographicDashHint)]
+    [Arguments("uninstall first second \u2014dry-run", TypographicDashHint)]
+    [Arguments("uninstall \u2013D first", TypographicDashHint)]
+    [Arguments("uninstall raw-link \u2013dry-run", TypographicDashHint)]
+    [Arguments("uninstall first /D second", "Invalid pack reference '/D'.")]
+    [Arguments("uninstall first Bad!Id", "Invalid pack reference 'Bad!Id'.")]
+    [Arguments("uninstall first second@", "must use the form id@version.")]
+    [Arguments("update first \u2013dry-run", TypographicDashHint)]
+    [Arguments("update raw-link \u2014dry-run", TypographicDashHint)]
+    [Arguments("update first /D second", "Invalid pack reference '/D'.")]
+    [Arguments("update Bad!Id first", "Invalid pack reference 'Bad!Id'.")]
+    public async Task InstalledRoots_WhenReferenceIsInvalid_ChangesNothing(
+        string command,
+        string error
+    )
+    {
+        using var workspace = await CreateInstalledWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(workspace.Path, command, error);
     }
 
     [Test]

@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
+using Lunapack.Cli.Packs;
 
 namespace Lunapack.Cli.Application;
 
@@ -11,17 +12,14 @@ internal static class UnknownOptionValidation
     /// limit takes all of them. Use this only when no valid value starts with <c>-</c>.
     /// </summary>
     public static void RejectUnknownOptions(this Argument<string[]> argument) =>
-        argument.Validators.Add(result =>
-        {
-            foreach (var token in result.Tokens)
-            {
-                if (token.Value.StartsWith('-'))
-                {
-                    // Same text as System.CommandLine uses for commands without such an argument.
-                    result.AddError($"Unrecognized command or argument '{token.Value}'.");
-                }
-            }
-        });
+        argument.RejectInvalidValues(_ => null);
+
+    /// <summary>
+    /// Reports unknown options and values without pack-reference syntax as parse errors, so a
+    /// command never processes some references before it fails on an invalid one.
+    /// </summary>
+    public static void RejectInvalidPackReferences(this Argument<string[]> argument) =>
+        argument.RejectInvalidValues(PackReference.FindSyntaxError);
 
     /// <summary>
     /// Reports option values that are themselves options of the command as parse errors.
@@ -47,6 +45,25 @@ internal static class UnknownOptionValidation
                             $"Option '{option.Name}' requires a value, but found option '{token.Value}'."
                         );
                     }
+                }
+            }
+        });
+
+    private static void RejectInvalidValues(
+        this Argument<string[]> argument,
+        Func<string, string?> findError
+    ) =>
+        argument.Validators.Add(result =>
+        {
+            foreach (var token in result.Tokens)
+            {
+                // Same text as System.CommandLine uses for commands without such an argument.
+                var error = token.Value.StartsWith('-')
+                    ? $"Unrecognized command or argument '{token.Value}'."
+                    : findError(token.Value);
+                if (error is not null)
+                {
+                    result.AddError(error);
                 }
             }
         });
