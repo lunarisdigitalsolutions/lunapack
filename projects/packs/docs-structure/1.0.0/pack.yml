@@ -40,11 +40,6 @@ managedFiles:
     strategy:
       type: copy
       method: skip-if-exists
-  - source: fragments/README.md/docs-structure.md
-    target: README.md
-    strategy:
-      type: merge
-      method: section
 hooks:
   postInstall:
     - type: instruction

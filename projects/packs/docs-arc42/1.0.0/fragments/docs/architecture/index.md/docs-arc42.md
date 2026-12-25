@@ -15,7 +15,7 @@ knows the outline finds the same topic in the same place in every project.
 8. [Crosscutting Concepts](08-crosscutting-concepts.md): rules that hold in every part, such as security and error handling.
 9. [Architecture Decisions](09-architecture-decisions.md): the decision records.
 10. [Quality Requirements](10-quality-requirements.md): the quality goals as scenarios that can be checked.
-11. [Risks and Technical Debt](11-risks-and-technical-debt.md): what is known to be fragile or unfinished.
+11. [Risks and Technical Debts](11-risks-and-technical-debts.md): what is known to be fragile or unfinished.
 12. [Glossary](12-glossary.md): the terms of the business.
 
 Fill in a section when there is something to say in it. Delete a section that

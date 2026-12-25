@@ -16,6 +16,8 @@ parameters:
       - core
       - advanced
 packs:
+  - id: repository-readme
+    version: 1.0.0
   - id: docs-structure
     version: 1.0.0
   - id: docs-madr-template
@@ -32,6 +34,8 @@ packs:
     version: 1.0.0
   - id: docs-cspell
     version: 1.0.0
+  - id: lint-staged-markdown
+    version: 1.0.0
   - id: docs-arc42
     version: 1.0.0
     condition: tier == "core" || tier == "advanced"
@@ -42,6 +46,25 @@ packs:
     version: 1.0.0
     condition: tier == "core" || tier == "advanced"
 managedFiles:
+  # The README links the documentation here, below the title that the README
+  # pack writes.
+  - source: fragments/README.md/foundation-documentation.md
+    target: README.md
+    strategy:
+      type: merge
+      method: section
+  # The links between the documentation skeleton and the decision records are
+  # here, because neither of the two packs depends on the other.
+  - source: fragments/docs/index.md/foundation-documentation.md
+    target: docs/index.md
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/docs/architecture/index.md/foundation-documentation.md
+    target: docs/architecture/index.md
+    strategy:
+      type: merge
+      method: section
   # The checks run on Node.js packages. Git must not track the folder that the
   # package manager installs them into.
   - source: fragments/.gitignore/foundation-documentation.gitignore

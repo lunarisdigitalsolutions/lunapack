@@ -1,9 +1,8 @@
-{
-  "version": "0.2",
-  "language": "{{ if language contains "de" }}{{ if language contains "en" }}en,de{{ else }}de{{ end }}{{ else }}en{{ end }}",{{ if language contains "de" }}
-  "import": ["@cspell/dict-de-de/cspell-ext.json"],{{ end }}
-  "useGitignore": true,
-  "dictionaryDefinitions": [
+{{ if additionalLanguages contains "de" }}{
+  "language": "en,de",
+  "import": ["@cspell/dict-de-de/cspell-ext.json"],
+{{ else }}{
+{{ end }}  "dictionaryDefinitions": [
     {
       "name": "project-words",
       "path": "./cspell-dictionary.txt",

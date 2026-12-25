@@ -1,4 +1,4 @@
-# 11. Risks and Technical Debt
+# 11. Risks and Technical Debts
 
 This section lists what the team knows to be fragile, unfinished, or likely to
 cause trouble, in order of importance. Writing a risk down is not accepting

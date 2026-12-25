@@ -5,15 +5,13 @@ author: Lunaris Digital Solutions <info@lunaris.digital>
 description: Check the spelling of Markdown files with cspell, with a project dictionary and a lint step.
 tags: [documentation, spelling, cspell]
 parameters:
-  language:
+  additionalLanguages:
     type: enum
     multiple: true
     required: false
-    default: [en]
-    displayName: Languages
-    description: Languages that cspell checks. German adds the dictionary package @cspell/dict-de-de.
+    displayName: Additional languages
+    description: Languages that cspell checks in addition to English. German adds the dictionary package @cspell/dict-de-de, which has the license LGPL-3.0.
     values:
-      - en
       - de
 packs:
   - id: repository-tasks

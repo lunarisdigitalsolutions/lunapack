@@ -5,6 +5,8 @@ author: Lunaris Digital Solutions <info@lunaris.digital>
 description: Add an arc42 architecture documentation skeleton with context and container diagrams and a quality goals table.
 tags: [documentation, architecture, arc42]
 packs:
+  - id: docs-structure
+    version: 1.0.0
   - id: docs-adr-index
     version: 1.0.0
 managedFiles:
@@ -58,8 +60,8 @@ managedFiles:
     strategy:
       type: copy
       method: skip-if-exists
-  - source: targets/docs/architecture/11-risks-and-technical-debt.md
-    target: docs/architecture/11-risks-and-technical-debt.md
+  - source: targets/docs/architecture/11-risks-and-technical-debts.md
+    target: docs/architecture/11-risks-and-technical-debts.md
     strategy:
       type: copy
       method: skip-if-exists

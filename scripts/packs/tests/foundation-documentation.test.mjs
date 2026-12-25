@@ -1,12 +1,13 @@
 // Installs the foundation-documentation composite into a new Git repository,
 // installs the Node packages, and runs the root lint and format tasks. This
-// proves that the files the packs install pass their own checks, that each
-// check fails on a real mistake, that the staged scope looks only at staged
-// files, and that the format task corrects a file.
+// proves that the files the packs install into an empty repository pass their
+// own checks, that each check fails on a real mistake, that every step works
+// on the same files in every scope, and that the format task corrects a file.
 //
 // It also installs the composite together with foundation-repository, in both
 // orders, because the two share README.md, package.json, .gitignore, and the
-// task step folders.
+// task step folders. Each order runs the lint task and makes real commits
+// through the pre-commit hook.
 //
 // The test downloads packages from the npm registry, so it is slower than the
 // other pack tests and has its own file. Set LUNA_CLI to the Luna executable.
@@ -156,13 +157,22 @@ function installPackages(repository) {
 }
 
 function task(repository, name, ...args) {
-  return run(repository, 'pwsh', [
-    '-NoLogo',
-    '-NoProfile',
-    '-File',
-    join(repository, `${name}.ps1`),
-    ...args
-  ])
+  return taskWith(repository, {}, name, ...args)
+}
+
+function taskWith(repository, options, name, ...args) {
+  return run(
+    repository,
+    'pwsh',
+    [
+      '-NoLogo',
+      '-NoProfile',
+      '-File',
+      join(repository, `${name}.ps1`),
+      ...args
+    ],
+    options
+  )
 }
 
 function write(repository, path, content) {
@@ -211,6 +221,56 @@ function listFiles(repository, folder = '') {
   return files.sort()
 }
 
+const read = (repository, path) => readFileSync(join(repository, path), 'utf8')
+
+const stepFiles = [
+  'docs-markdown-tasks/1.0.0/targets/eng/tasks/lint.d/40-markdown.ps1',
+  'docs-markdown-tasks/1.0.0/targets/eng/tasks/format.d/40-markdown.ps1',
+  'docs-cspell/1.0.0/targets/eng/tasks/lint.d/50-cspell.ps1',
+  'docs-link-check/1.0.0/targets/eng/tasks/lint.d/60-link-check.ps1'
+]
+
+// One mistake for each lint step, so that a test can tell which step looked
+// at a file. The task stops at the first step that fails.
+const mistakes = [
+  {
+    step: 'markdownlint',
+    content: '# Style\n\n### Skipped level\n',
+    report: /MD001/
+  },
+  {
+    step: 'cspell',
+    content: '# Spelling\n\nThis sentense is wrong.\n',
+    report: /Unknown word \(sentense\)/
+  },
+  {
+    step: 'the link check',
+    content: '# Links\n\nSee the [page](missing-page.md).\n',
+    report: /Cannot find file `missing-page\.md`/
+  }
+]
+const everyMistake =
+  '# Mistakes\n\n### Skipped sentense\n\nSee the [page](missing-page.md).\n'
+const unformatted =
+  '# Format\n\n| a | b |\n|---|---|\n| long cell | x |\n\n*  item\n'
+const formatted =
+  '# Format\n\n| a         | b   |\n| --------- | --- |\n| long cell | x   |\n\n- item\n'
+
+describe('the Markdown step scripts', () => {
+  it('share one helper block, so that they select the same files', () => {
+    const blocks = stepFiles.map((path) => {
+      const text = readFileSync(join(catalogFolder, path), 'utf8')
+      const start = text.indexOf('# The helper functions are the same')
+      const end = text.search(/^\$/m)
+      assert.ok(start > 0 && end > start, `${path} has no helper block.`)
+      return text.slice(start, end)
+    })
+    for (const [index, block] of blocks.entries()) {
+      assert.equal(block, blocks[0], `${stepFiles[index]} differs.`)
+    }
+  })
+})
+
 describe(`checks after ${composite} is installed`, () => {
   it('requires the Luna CLI and PowerShell in CI', () => {
     assert.ok(luna || !process.env.CI, 'Set LUNA_CLI to the Luna executable.')
@@ -218,15 +278,19 @@ describe(`checks after ${composite} is installed`, () => {
   })
 
   it(
-    'passes its own checks and fails on real mistakes',
+    'passes its own checks in an empty repository and fails on real mistakes',
     { skip, timeout: 15 * minutes },
     () => {
       const { repository, runLuna } = createRepository()
-      // A repository has a README with a title before it gets documentation.
-      write(repository, 'README.md', '# Fixture repository\n\n')
-      install(runLuna, composite, 'tier=core')
+      // The repository has no file at all. The documented command names the
+      // project, and the README gets its title from that.
+      install(runLuna, composite, 'tier=core', 'projectName=Fixture')
       removeCatalog(repository)
       installPackages(repository)
+      assert.match(
+        read(repository, 'README.md'),
+        /^<!-- BEGIN Lunapack repository overview -->\n\n# Fixture\n/
+      )
 
       // Everything that the packs installed passes every check.
       const clean = assertLintPasses(repository)
@@ -257,48 +321,65 @@ describe(`checks after ${composite} is installed`, () => {
         'docs: Add the skeleton'
       )
 
-      // A misspelled word.
-      write(
-        repository,
-        'docs/spelling.md',
-        '# Spelling\n\nThis sentense is wrong.\n'
+      // Each step reports its mistake, and the staged scope does not see a
+      // file that is not staged.
+      for (const { content, report } of mistakes) {
+        write(repository, 'docs/mistake.md', content)
+        assertLintFails(repository, report)
+        assertLintPasses(repository, '-Scope', 'staged')
+        git(repository, 'add', 'docs/mistake.md')
+        assertLintFails(repository, report, '-Scope', 'staged')
+        git(repository, 'rm', '--quiet', '--cached', 'docs/mistake.md')
+        rmSync(join(repository, 'docs/mistake.md'))
+
+        // A folder whose name starts with a dot is checked in every scope.
+        write(repository, '.github/mistake.md', content)
+        assertLintFails(repository, report)
+        git(repository, 'add', '.github/mistake.md')
+        assertLintFails(repository, report, '-Scope', 'staged')
+        git(repository, 'rm', '--quiet', '--cached', '.github/mistake.md')
+        rmSync(join(repository, '.github'), { recursive: true })
+        assertLintPasses(repository)
+      }
+
+      // No step checks a file that Git ignores.
+      appendFileSync(join(repository, '.gitignore'), 'generated/\n')
+      write(repository, 'generated/mistake.md', everyMistake)
+      assertLintPasses(repository)
+      rmSync(join(repository, 'generated'), { recursive: true })
+
+      // No step checks an installed package, also when Git does not ignore
+      // node_modules. A part pack that is installed alone adds no ignore rule.
+      writeFileSync(join(repository, '.gitignore'), '')
+      assert.match(
+        git(repository, 'status', '--porcelain', '--untracked-files=all'),
+        /node_modules\/.+\.md/
       )
-      assertLintFails(repository, /Unknown word \(sentense\)/)
-      // The staged scope does not see a file that is not staged.
+      assertLintPasses(repository)
+
+      // No step checks a file whose extension is not lower case, in any
+      // scope.
+      write(repository, 'docs/MISTAKE.MD', everyMistake)
+      assertLintPasses(repository)
+      git(repository, 'add', 'docs/MISTAKE.MD')
       assertLintPasses(repository, '-Scope', 'staged')
-      git(repository, 'add', 'docs/spelling.md')
-      assertLintFails(
-        repository,
-        /Unknown word \(sentense\)/,
-        '-Scope',
-        'staged'
-      )
-      git(repository, 'rm', '--quiet', '--cached', 'docs/spelling.md')
-      rmSync(join(repository, 'docs/spelling.md'))
+      git(repository, 'rm', '--quiet', '--cached', 'docs/MISTAKE.MD')
+      rmSync(join(repository, 'docs/MISTAKE.MD'))
 
       // A word that the project dictionary allows.
       write(repository, 'docs/spelling.md', '# Spelling\n\nWe sell Zorbix.\n')
       assertLintFails(repository, /Unknown word \(Zorbix\)/)
       appendFileSync(join(repository, 'cspell-dictionary.txt'), 'Zorbix\n')
       assertLintPasses(repository)
-      rmSync(join(repository, 'docs/spelling.md'))
 
-      // A link to a file that does not exist.
+      // Only English is checked unless another language was selected.
       write(
         repository,
-        'docs/links.md',
-        '# Links\n\nSee the [page](missing-page.md).\n'
+        'docs/spelling.md',
+        '# Rechtschreibung\n\nDieser Satz ist richtig geschrieben.\n'
       )
-      assertLintFails(repository, /Cannot find file `missing-page\.md`/)
-      assertLintPasses(repository, '-Scope', 'staged')
-      git(repository, 'add', 'docs/links.md')
-      assertLintFails(
-        repository,
-        /Cannot find file `missing-page\.md`/,
-        '-Scope',
-        'staged'
-      )
-      git(repository, 'rm', '--quiet', '--cached', 'docs/links.md')
+      assertLintFails(repository, /Unknown word \(geschrieben\)/)
+      rmSync(join(repository, 'docs/spelling.md'))
 
       // A link to a heading that another file does not have.
       write(
@@ -320,62 +401,60 @@ describe(`checks after ${composite} is installed`, () => {
       assertLintPasses(repository)
       rmSync(join(repository, 'docs/links.md'))
 
-      // A markdownlint rule: a heading level is skipped.
-      write(repository, 'docs/style.md', '# Style\n\n### Skipped level\n')
-      assertLintFails(repository, /MD001/)
-      assertLintPasses(repository, '-Scope', 'staged')
-      git(repository, 'add', 'docs/style.md')
-      assertLintFails(repository, /MD001/, '-Scope', 'staged')
-      git(repository, 'rm', '--quiet', '--cached', 'docs/style.md')
-      rmSync(join(repository, 'docs/style.md'))
-
       // The format task corrects what the lint task reports. The file name
       // has a space, and the second file is not staged.
-      const unformatted =
-        '# Format\n\n| a | b |\n|---|---|\n| long cell | x |\n\n*  item\n'
       write(repository, 'docs/format me.md', unformatted)
       write(repository, 'docs/not staged.md', unformatted)
       assertLintFails(repository, /docs\/format me\.md/)
       git(repository, 'add', 'docs/format me.md')
       const scoped = task(repository, 'format', '-Scope', 'staged')
       assert.equal(scoped.exitCode, 0, scoped.output)
+      assert.equal(read(repository, 'docs/format me.md'), formatted)
       assert.equal(
-        readFileSync(join(repository, 'docs/format me.md'), 'utf8'),
-        '# Format\n\n| a         | b   |\n| --------- | --- |\n| long cell | x   |\n\n- item\n'
-      )
-      assert.equal(
-        readFileSync(join(repository, 'docs/not staged.md'), 'utf8'),
+        read(repository, 'docs/not staged.md'),
         unformatted,
         'The staged scope formatted a file that is not staged.'
       )
       const all = task(repository, 'format')
       assert.equal(all.exitCode, 0, all.output)
-      assert.notEqual(
-        readFileSync(join(repository, 'docs/not staged.md'), 'utf8'),
-        unformatted
-      )
+      assert.equal(read(repository, 'docs/not staged.md'), formatted)
       assertLintPasses(repository)
     }
   )
 
+  // Luna appends its section directly below the last line of a file that
+  // exists. This pins what follows from that, so that the pack page stays
+  // true: one run of the format task is needed, and it stops uninstall.
   it(
-    `passes its checks together with ${repositoryFoundation}`,
+    'needs the format task once when README.md existed before the install',
     { skip, timeout: 15 * minutes },
     () => {
       const { repository, runLuna } = createRepository()
-      // The README pack writes the title, so it is installed first.
-      install(runLuna, repositoryFoundation, 'tier=core', 'projectName=Fixture')
-      install(runLuna, composite, 'tier=core')
-      removeCatalog(repository)
+      write(repository, 'README.md', '# Fixture\n')
+      install(runLuna, composite)
       installPackages(repository)
+      assert.match(
+        read(repository, 'README.md'),
+        /^# Fixture\n<!-- BEGIN Lunapack repository overview -->\n\n## Purpose\n/
+      )
 
+      const first = task(repository, 'lint')
+      assert.notEqual(first.exitCode, 0, `lint passed:\n${first.output}`)
+      assert.match(first.output, /README\.md/)
+      assert.doesNotMatch(first.output, /docs\//)
+
+      const format = task(repository, 'format')
+      assert.equal(format.exitCode, 0, format.output)
+      assert.match(
+        read(repository, 'README.md'),
+        /^# Fixture\n\n<!-- BEGIN Lunapack repository overview -->\n\n## Purpose\n/
+      )
       const clean = assertLintPasses(repository)
-      assert.match(clean.output, /3 step\(s\) succeeded/)
+      assert.match(clean.output, /2 step\(s\) succeeded/)
 
-      // The hooks of the repository foundation still let a commit through.
-      git(repository, 'add', '--all')
-      git(repository, 'commit', '--quiet', '--message', 'docs: Add foundations')
-      assert.equal(git(repository, 'status', '--porcelain'), '')
+      const result = runLuna('uninstall', composite, ...lifecycle)
+      assert.notEqual(result.exitCode, 0, result.output)
+      assert.match(result.output, /Managed target 'README\.md' has changed/)
     }
   )
 
@@ -384,32 +463,113 @@ describe(`checks after ${composite} is installed`, () => {
     [composite, repositoryFoundation]
   ]) {
     it(
+      `passes its checks and commits with ${repositoryFoundation}: ${order.join(', then ')}`,
+      { skip, timeout: 15 * minutes },
+      () => {
+        const { repository, runLuna } = createRepository()
+        // The first install names the project. The README pack is then
+        // installed, and a second install must not name the project again.
+        install(runLuna, order[0], 'tier=core', 'projectName=Fixture')
+        const before = listFiles(repository)
+        const refused = runLuna(
+          'install',
+          order[1],
+          ...lifecycle,
+          '--parameter',
+          'tier=core',
+          '--parameter',
+          'projectName=Fixture'
+        )
+        assert.notEqual(refused.exitCode, 0, refused.output)
+        assert.match(
+          refused.output,
+          /Parameter 'projectName' is not declared by the resolved pack graph/
+        )
+        assert.deepEqual(listFiles(repository), before)
+        install(runLuna, order[1], 'tier=core')
+        removeCatalog(repository)
+        installPackages(repository)
+
+        const clean = assertLintPasses(repository)
+        assert.match(clean.output, /3 step\(s\) succeeded/)
+
+        // The hooks of the repository foundation let a commit through.
+        git(repository, 'add', '--all')
+        git(
+          repository,
+          'commit',
+          '--quiet',
+          '--message',
+          'docs: Add foundations'
+        )
+        assert.equal(git(repository, 'status', '--porcelain'), '')
+
+        // The pre-commit hook corrects a staged Markdown file.
+        write(repository, 'docs/hook.md', '# Hook\n\n*  item\n')
+        git(repository, 'add', 'docs/hook.md')
+        git(repository, 'commit', '--quiet', '--message', 'docs: Add a page')
+        assert.equal(read(repository, 'docs/hook.md'), '# Hook\n\n- item\n')
+        assert.equal(git(repository, 'status', '--porcelain'), '')
+
+        // The hook runs markdownlint before Prettier. It stops the commit on
+        // a table that only Prettier can align, until the format task ran.
+        write(repository, 'docs/table.md', unformatted)
+        git(repository, 'add', 'docs/table.md')
+        const commitTable = ['commit', '--message', 'docs: Add a table']
+        const stopped = run(repository, 'git', commitTable)
+        assert.notEqual(stopped.exitCode, 0, stopped.output)
+        assert.match(stopped.output, /MD060/)
+        const format = task(repository, 'format', '-Scope', 'staged')
+        assert.equal(format.exitCode, 0, format.output)
+        git(repository, 'add', 'docs/table.md')
+        git(repository, ...commitTable)
+        assert.equal(read(repository, 'docs/table.md'), formatted)
+        // It runs neither the spelling check nor the link check.
+        write(
+          repository,
+          'docs/unchecked.md',
+          '# Unchecked\n\nThis sentense has a [missing page](missing-page.md).\n'
+        )
+        git(repository, 'add', 'docs/unchecked.md')
+        git(repository, 'commit', '--quiet', '--message', 'docs: Add a page')
+        assertLintFails(repository, /Unknown word \(sentense\)/)
+      }
+    )
+
+    it(
       `installs and uninstalls with ${repositoryFoundation}: ${order.join(', then ')}`,
       { skip },
       () => {
         const { repository, runLuna } = createRepository()
         const before = listFiles(repository)
-        for (const pack of order) {
-          install(runLuna, pack, 'tier=core')
-        }
+        install(runLuna, order[0], 'tier=core', 'projectName=Fixture')
+        install(runLuna, order[1], 'tier=core')
         const installed = listFiles(repository)
 
         // Both wrote their part of every file that they share.
-        const read = (path) => readFileSync(join(repository, path), 'utf8')
+        const readFile = (path) => read(repository, path)
+        assert.match(
+          readFile('README.md'),
+          /^<!-- BEGIN Lunapack repository overview -->\n\n# Fixture\n/
+        )
         for (const marker of [
           'Lunapack documentation pointer',
           'Lunapack repository tasks',
           'Lunapack repository overview'
         ]) {
-          assert.match(read('README.md'), new RegExp(`BEGIN ${marker}`))
+          assert.match(readFile('README.md'), new RegExp(`BEGIN ${marker}`))
         }
         for (const marker of [
           'Lunapack documentation tool ignores',
           'Lunapack Node.js package ignores'
         ]) {
-          assert.match(read('.gitignore'), new RegExp(`BEGIN ${marker}`))
+          assert.match(readFile('.gitignore'), new RegExp(`BEGIN ${marker}`))
         }
-        const manifest = JSON.parse(read('package.json'))
+        assert.match(
+          readFile('docs/index.md'),
+          /BEGIN Lunapack decision records link/
+        )
+        const manifest = JSON.parse(readFile('package.json'))
         for (const name of [
           'cspell',
           'markdownlint-cli',
@@ -424,6 +584,10 @@ describe(`checks after ${composite} is installed`, () => {
             `package.json does not list ${name}.`
           )
         }
+        assert.deepEqual(manifest['lint-staged']['*.{md,mdx}'], [
+          'markdownlint --fix',
+          'prettier --write'
+        ])
         assert.ok(existsSync(join(repository, 'eng/tasks/Invoke-Task.ps1')))
 
         // The first uninstall keeps what the other foundation still needs.
@@ -436,7 +600,7 @@ describe(`checks after ${composite} is installed`, () => {
         )
 
         uninstall(runLuna, order[1])
-        assert.match(read('lunapack.yml'), /^packs: \[\]$/m)
+        assert.match(readFile('lunapack.yml'), /^packs: \[\]$/m)
 
         // Luna keeps files that received JSON, and files that only had
         // marked sections stay as empty files. Everything else is gone.
@@ -451,7 +615,7 @@ describe(`checks after ${composite} is installed`, () => {
           }
           assert.ok(installed.includes(path), `${path} appeared on uninstall.`)
           assert.equal(
-            read(path).trim(),
+            readFile(path).trim(),
             '',
             `${path} still has pack content after uninstall.`
           )
@@ -459,4 +623,65 @@ describe(`checks after ${composite} is installed`, () => {
       }
     )
   }
+})
+
+describe('docs-cspell installed alone', () => {
+  it('writes only its own keys for English', { skip }, () => {
+    const { repository, runLuna } = createRepository()
+    install(runLuna, 'docs-cspell')
+    assert.deepEqual(
+      Object.keys(JSON.parse(read(repository, 'cspell.json'))).sort(),
+      ['dictionaries', 'dictionaryDefinitions', 'ignorePaths', 'words']
+    )
+    assert.deepEqual(
+      Object.keys(JSON.parse(read(repository, 'package.json')).devDependencies),
+      ['cspell']
+    )
+  })
+
+  it(
+    'checks English and German with additionalLanguages=de',
+    { skip, timeout: 15 * minutes },
+    () => {
+      const { repository, runLuna } = createRepository()
+      install(runLuna, 'docs-cspell', 'additionalLanguages=de')
+      removeCatalog(repository)
+      const settings = JSON.parse(read(repository, 'cspell.json'))
+      assert.equal(settings.language, 'en,de')
+      assert.deepEqual(settings.import, ['@cspell/dict-de-de/cspell-ext.json'])
+      assert.ok(
+        JSON.parse(read(repository, 'package.json')).devDependencies[
+          '@cspell/dict-de-de'
+        ]
+      )
+      installPackages(repository)
+
+      // The files that the packs install are English and still pass.
+      const clean = assertLintPasses(repository)
+      assert.match(clean.output, /1 step\(s\) succeeded/)
+      write(
+        repository,
+        'docs/sprachen.md',
+        '# Sprachen\n\nDieser Satz ist richtig geschrieben.\n\nThis sentence is spelled correctly.\n'
+      )
+      assertLintPasses(repository)
+      write(
+        repository,
+        'docs/falsch.md',
+        '# Falsch\n\nDieser Satzz ist falsch.\n'
+      )
+      assertLintFails(repository, /Unknown word \(Satzz\)/)
+
+      // Without Git, the step still finds the files and skips the packages.
+      rmSync(join(repository, '.git'), { recursive: true, force: true })
+      const isolated = { env: { GIT_CEILING_DIRECTORIES: dirname(repository) } }
+      const withoutGit = taskWith(repository, isolated, 'lint')
+      assert.notEqual(withoutGit.exitCode, 0, withoutGit.output)
+      assert.match(withoutGit.output, /Unknown word \(Satzz\)/)
+      assert.doesNotMatch(withoutGit.output, /node_modules/)
+      rmSync(join(repository, 'docs/falsch.md'))
+      const passes = taskWith(repository, isolated, 'lint')
+      assert.equal(passes.exitCode, 0, passes.output)
+    }
+  )
 })
