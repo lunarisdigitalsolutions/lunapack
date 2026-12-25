@@ -54,7 +54,12 @@ internal sealed class UpdatePackCommandHandler(
             allowHiddenCharactersOption,
         };
         AddConfigurationOptions(command, configurationOptions);
-        command.RejectOptionsAsValues();
+        command.RejectOptionsAsValues(
+            directoryOption: null,
+            configurationOptions.Parameter,
+            configurationOptions.SkipVariable,
+            scriptsOption
+        );
         command.SetAction(
             (parseResult, cancellationToken) =>
                 ExecuteCommandAsync(

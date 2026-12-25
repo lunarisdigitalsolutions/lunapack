@@ -27,7 +27,19 @@ internal static class UnknownOptionValidation
     /// <c>--destination --dry-run</c> would otherwise drop the dry run. This covers every option
     /// in scope, including recursive options of parent commands and options added later.
     /// </summary>
-    public static void RejectOptionsAsValues(this Command command) =>
+    /// <param name="command">The command whose option values are checked.</param>
+    /// <param name="directoryOption">
+    /// An option for a directory. Any value that starts with a dash is rejected as an unknown or
+    /// mistyped option. The same directory stays available with <c>./</c>.
+    /// </param>
+    /// <param name="dashlessOptions">
+    /// Options without any valid value that starts with a dash. Such values are rejected too.
+    /// </param>
+    public static void RejectOptionsAsValues(
+        this Command command,
+        Option? directoryOption = null,
+        params Option[] dashlessOptions
+    ) =>
         command.Validators.Add(result =>
         {
             var options = GetOptionsInScope(result).ToList();
@@ -39,15 +51,36 @@ internal static class UnknownOptionValidation
             {
                 foreach (var token in result.GetResult(option)?.Tokens ?? [])
                 {
-                    if (IsOption(token.Value, names))
+                    if (option == directoryOption && StartsWithDash(token.Value))
+                    {
+                        result.AddError(
+                            $"Option '{option.Name}' requires a directory, but found '{token.Value}'. To use a directory with that name, write './{token.Value}'."
+                        );
+                    }
+                    else if (IsOption(token.Value, names))
                     {
                         result.AddError(
                             $"Option '{option.Name}' requires a value, but found option '{token.Value}'."
                         );
                     }
+                    else if (dashlessOptions.Contains(option) && StartsWithDash(token.Value))
+                    {
+                        result.AddError(
+                            $"Option '{option.Name}' requires a value, but found '{token.Value}'."
+                        );
+                    }
                 }
             }
         });
+
+    /// <summary>
+    /// Recognizes the dashes and the minus sign that text editors put in place of <c>-</c>.
+    /// </summary>
+    public static bool StartsWithUnicodeDash(string value) =>
+        value.Length > 0 && value[0] is (>= '\u2010' and <= '\u2015') or '\u2212';
+
+    private static bool StartsWithDash(string value) =>
+        value.StartsWith('-') || StartsWithUnicodeDash(value);
 
     private static void RejectInvalidValues(
         this Argument<string[]> argument,

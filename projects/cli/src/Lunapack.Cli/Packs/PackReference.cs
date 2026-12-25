@@ -1,3 +1,4 @@
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Packs.Manifest;
 using NuGet.Versioning;
@@ -44,7 +45,7 @@ internal sealed record PackReference(string Id, string? Version)
         // The pack-ID pattern tolerates one trailing line feed.
         if (!ManifestModelValidator.IsPackId(reference.Id) || reference.Id.EndsWith('\n'))
         {
-            var hint = StartsWithUnicodeDash(value)
+            var hint = UnknownOptionValidation.StartsWithUnicodeDash(value)
                 ? " Options start with '-' or '--', not with a typographic dash."
                 : string.Empty;
             return $"Invalid pack reference '{value}'.{hint}";
@@ -54,7 +55,4 @@ internal sealed record PackReference(string Id, string? Version)
             ? null
             : $"Invalid pack reference '{value}'. Version '{reference.Version}' is not a valid semantic version.";
     }
-
-    private static bool StartsWithUnicodeDash(string value) =>
-        value.Length > 0 && value[0] is (>= '\u2010' and <= '\u2015') or '\u2212';
 }

@@ -93,6 +93,50 @@ public sealed class UnknownOptionValidationTests
     }
 
     [Test]
+    [Arguments("--known")]
+    [Arguments("--other")]
+    [Arguments("-kt")]
+    [Arguments("-1")]
+    [Arguments("-")]
+    [Arguments("\u2013known")]
+    [Arguments("\u2212k")]
+    public async Task RejectOptionsAsValues_WhenDirectoryStartsWithDash_ExplainsTheEscape(
+        string value
+    )
+    {
+        var root = CreateRootCommandWithCheckedValues();
+
+        var rejected = root.Parse([$"--directory={value}"]);
+        var escaped = root.Parse(["--directory", $"./{value}"]);
+
+        await Assert
+            .That(rejected.Errors.Select(error => error.Message))
+            .IsEquivalentTo([
+                $"Option '--directory' requires a directory, but found '{value}'. To use a directory with that name, write './{value}'.",
+            ]);
+        await Assert.That(escaped.Errors).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("--other")]
+    [Arguments("--other=value")]
+    [Arguments("\u2014other")]
+    public async Task RejectOptionsAsValues_WhenDashlessValueStartsWithDash_ReportsParseError(
+        string value
+    )
+    {
+        var root = CreateRootCommandWithCheckedValues();
+
+        var rejected = root.Parse(["--name", value]);
+        var accepted = root.Parse(["--name", $"key={value}"]);
+
+        await Assert
+            .That(rejected.Errors.Select(error => error.Message))
+            .IsEquivalentTo([$"Option '--name' requires a value, but found '{value}'."]);
+        await Assert.That(accepted.Errors).IsEmpty();
+    }
+
+    [Test]
     public async Task Commands_WhenArgumentAcceptsSeveralValues_RejectUnknownOptions()
     {
         using var workspace = new TestWorkspace();
@@ -141,10 +185,14 @@ public sealed class UnknownOptionValidationTests
                 {
                     var parseResult = root.Parse([.. path, "value", option.Name, name]);
 
+                    // Directory options use another wording and explain the './' escape.
                     await Assert
                         .That(parseResult.Errors.Select(error => error.Message))
-                        .Contains(
-                            $"Option '{option.Name}' requires a value, but found option '{name}'."
+                        .Contains(message =>
+                            message.StartsWith(
+                                $"Option '{option.Name}' requires a ",
+                                StringComparison.Ordinal
+                            ) && message.Contains($"'{name}'", StringComparison.Ordinal)
                         )
                         .Because(string.Join(' ', path));
                 }
@@ -163,6 +211,15 @@ public sealed class UnknownOptionValidationTests
         var argument = new Argument<string[]>("reference") { Arity = ArgumentArity.OneOrMore };
         argument.RejectUnknownOptions();
         return new RootCommand { argument, new Option<bool>("--known") };
+    }
+
+    private static RootCommand CreateRootCommandWithCheckedValues()
+    {
+        var directory = new Option<string>("--directory", "-t");
+        var name = new Option<string>("--name");
+        var root = new RootCommand { directory, name, new Option<bool>("--known", "-k") };
+        root.RejectOptionsAsValues(directoryOption: directory, name);
+        return root;
     }
 
     private static RootCommand CreateNestedCommand()

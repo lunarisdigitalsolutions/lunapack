@@ -62,15 +62,8 @@ public sealed class UnknownOptionProcessTests
     [Test]
     [Arguments("install raw-link -sv --dry-run", "--skip-variable", "--dry-run")]
     [Arguments("install raw-link -sv -D", "--skip-variable", "-D")]
-    [Arguments("install raw-link --destination --dry-run", "--destination", "--dry-run")]
-    [Arguments("install raw-link -d -D", "--destination", "-D")]
     [Arguments("install raw-link -p --dry-run", "--parameter", "--dry-run")]
     [Arguments("install raw-link --parameter -D", "--parameter", "-D")]
-    [Arguments("install first -d --dry-run", "--destination", "--dry-run")]
-    [Arguments("install first -d -D", "--destination", "-D")]
-    [Arguments("install first -d -Da", "--destination", "-Da")]
-    [Arguments("install first --destination=--dry-run", "--destination", "--dry-run")]
-    [Arguments("install -d -D first second", "--destination", "-D")]
     public async Task Install_WhenOptionValueIsAnOption_ChangesNothing(
         string command,
         string option,
@@ -152,9 +145,74 @@ public sealed class UnknownOptionProcessTests
     }
 
     [Test]
-    [Arguments("install raw-link -sv --bogus", "Invalid skipped variable '--bogus'.")]
-    [Arguments("install raw-link -p --bogus", "Invalid parameter '--bogus'.")]
-    public async Task Install_WhenLinkIsGivenInvalidPackInput_ChangesNothing(
+    [Arguments("install first -d --dry-run", "--dry-run")]
+    [Arguments("install first -d -D", "-D")]
+    [Arguments("install first -d -Da", "-Da")]
+    [Arguments("install first -d -dD", "-dD")]
+    [Arguments("install first -d=-D", "-D")]
+    [Arguments("install first -d:-D", "-D")]
+    [Arguments("install first --destination=--dry-run", "--dry-run")]
+    [Arguments("install first --destination:--dry-run", "--dry-run")]
+    [Arguments("install -d -D first second", "-D")]
+    [Arguments("install first -d --bogus", "--bogus")]
+    [Arguments("install first -d --dryrun", "--dryrun")]
+    [Arguments("install first -d --DRY-RUN", "--DRY-RUN")]
+    [Arguments("install first -d \u2013dry-run", "\u2013dry-run")]
+    [Arguments("install first -d -1", "-1")]
+    [Arguments("install raw-link --destination --dry-run", "--dry-run")]
+    [Arguments("install raw-link -d -D", "-D")]
+    [Arguments("install raw-link -d --bogus", "--bogus")]
+    public async Task Install_WhenDestinationStartsWithDash_ChangesNothing(
+        string command,
+        string value
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(
+            workspace.Path,
+            command,
+            // The console code page may not contain a typographic dash.
+            value.StartsWith('-')
+                ? $"Option '--destination' requires a directory, but found '{value}'. To use a directory with that name, write './{value}'."
+                : "Option '--destination' requires a directory, but found '"
+        );
+    }
+
+    [Test]
+    [Arguments("./-D", "-D")]
+    [Arguments("./--bogus", "--bogus")]
+    [Arguments("sub/-x", "sub/-x")]
+    public async Task Install_WhenDestinationWithDashIsEscaped_InstallsIntoIt(
+        string destination,
+        string expectedDirectory
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+
+        await RunAsync(workspace.Path, $"install first -d {destination}");
+
+        await Assert
+            .That(File.Exists(Path.Combine(workspace.Path, expectedDirectory, "first.txt")))
+            .IsTrue();
+    }
+
+    [Test]
+    [Arguments("install raw-link -sv 1x", "Invalid skipped variable '1x'.")]
+    [Arguments("install raw-link -p bogus", "Invalid parameter 'bogus'.")]
+    [Arguments(
+        "install raw-link -sv --bogus",
+        "Option '--skip-variable' requires a value, but found '--bogus'."
+    )]
+    [Arguments(
+        "install raw-link -p --bogus=x",
+        "Option '--parameter' requires a value, but found '--bogus=x'."
+    )]
+    [Arguments(
+        "install first --scripts --bogus",
+        "Option '--scripts' requires a value, but found '--bogus'."
+    )]
+    public async Task Install_WhenOptionValueIsMalformed_ChangesNothing(
         string command,
         string error
     )
@@ -165,16 +223,27 @@ public sealed class UnknownOptionProcessTests
     }
 
     [Test]
-    [Arguments("update raw-link -sv --bogus", "Invalid skipped variable '--bogus'.")]
-    [Arguments("update raw-link --parameter --bogus", "Invalid parameter '--bogus'.")]
-    [Arguments("uninstall raw-link -sv --dry-run", "Invalid skipped variable '--dry-run'.")]
+    [Arguments("update raw-link -sv 1x", "Invalid skipped variable '1x'.")]
+    [Arguments("update raw-link --parameter bogus", "Invalid parameter 'bogus'.")]
+    [Arguments(
+        "update raw-link --parameter --bogus",
+        "Option '--parameter' requires a value, but found '--bogus'."
+    )]
+    [Arguments(
+        "update -sv --bogus",
+        "Option '--skip-variable' requires a value, but found '--bogus'."
+    )]
+    [Arguments(
+        "uninstall raw-link -sv --dry-run",
+        "Option '--skip-variable' requires a value, but found '--dry-run'."
+    )]
     [Arguments("update raw-link --dry-run", "--dry-run is not available for named link updates.")]
     [Arguments("update first raw-link -D", "--dry-run is not available for named link updates.")]
     [Arguments(
         "update first raw-link --remove-modified",
         "--remove-modified is not available for named link updates."
     )]
-    public async Task InstalledRoots_WhenLinkCannotUseOption_ChangesNothing(
+    public async Task InstalledRoots_WhenOptionCannotBeUsed_ChangesNothing(
         string command,
         string error
     )
