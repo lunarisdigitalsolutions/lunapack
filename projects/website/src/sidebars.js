@@ -174,6 +174,19 @@ const sidebars = {
             'packs/reference/catalog-layout',
             'packs/reference/project-documents'
           ]
+        },
+        {
+          type: 'category',
+          label: 'Maintained packs',
+          items: [
+            'packs/reference/packs/index',
+            'packs/reference/packs/foundation-repository',
+            'packs/reference/packs/repository-gitattributes',
+            'packs/reference/packs/repository-readme',
+            'packs/reference/packs/repository-tasks',
+            'packs/reference/packs/husky-commitlint',
+            'packs/reference/packs/repository-blame-ignore'
+          ]
         }
       ]
     },

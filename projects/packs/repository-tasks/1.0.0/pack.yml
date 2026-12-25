@@ -1,0 +1,32 @@
+id: repository-tasks
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add root PowerShell scripts for init, format, lint, test, start, and clean that run step scripts other packs plug in.
+tags: [tasks, scripts, powershell]
+managedFiles:
+  - source: targets/init.ps1
+    target: init.ps1
+  - source: targets/format.ps1
+    target: format.ps1
+  - source: targets/lint.ps1
+    target: lint.ps1
+  - source: targets/test.ps1
+    target: test.ps1
+  - source: targets/start.ps1
+    target: start.ps1
+  - source: targets/clean.ps1
+    target: clean.ps1
+  - source: targets/eng/tasks/Invoke-Task.ps1
+    target: eng/tasks/Invoke-Task.ps1
+  - source: targets/eng/tasks/README.md
+    target: eng/tasks/README.md
+  - source: fragments/README.md/repository-tasks.md
+    target: README.md
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

@@ -6,6 +6,9 @@
 // Each scenario checks that existing content survives, that a second install
 // changes nothing, and that uninstall removes only what the packs added.
 //
+// A composite whose parameters select what it installs lists the parameter
+// values to test as "variants" in composites.config.json.
+//
 // Set LUNA_CLI to the Luna executable. Without it the tests are skipped
 // locally and fail in CI.
 
@@ -245,11 +248,12 @@ function existingFilesFor(targets) {
   return files
 }
 
-function parameterArguments(graph) {
+function parameterArguments(graph, variant) {
   const values = new Map()
   for (const release of graph) {
     for (const [name, declaration] of Object.entries(release.parameters)) {
-      const configured = settings.parameters?.[release.id]?.[name]
+      const configured =
+        variant.parameters?.[name] ?? settings.parameters?.[release.id]?.[name]
       if (configured !== undefined) {
         values.set(name, configured)
       } else if (
@@ -309,7 +313,7 @@ function keepsEveryFile(graph, targets, existing) {
   return count > 0 && keptCount === count
 }
 
-function exercise(composite, existingFiles) {
+function exercise(composite, existingFiles, variant = {}) {
   const graph = resolveGraph(releases, composite)
   const targets = targetsOf(graph)
   const { workspace, profile } = createWorkspace(existingFiles)
@@ -322,9 +326,22 @@ function exercise(composite, existingFiles) {
     'install',
     composite.id,
     ...lifecycle,
-    ...parameterArguments(graph)
+    ...parameterArguments(graph, variant)
   )
   const installed = snapshot(workspace)
+  // A variant names the files that its parameter values select or leave out.
+  // Only the empty repository proves "installs" and "omits". The existing
+  // repository has every shared file before the install, so "installs" holds
+  // whatever the variant selects, and "omits" is not checked for a file that
+  // was there before.
+  for (const path of variant.installs ?? []) {
+    assert.ok(installed.has(path), `${path} is missing after install.`)
+  }
+  for (const path of variant.omits ?? []) {
+    if (!before.has(path)) {
+      assert.ok(!installed.has(path), `${path} was installed.`)
+    }
+  }
   // An install that does nothing would pass every later check. The exception
   // is a graph whose files all exist already and are all kept by Luna.
   if (keepsEveryFile(graph, targets, before)) {
@@ -365,7 +382,7 @@ function exercise(composite, existingFiles) {
     'install',
     composite.id,
     ...lifecycle,
-    ...parameterArguments(graph)
+    ...parameterArguments(graph, variant)
   )
   assert.deepEqual(
     [...snapshot(workspace)],
@@ -459,7 +476,7 @@ for (const composite of composites) {
   })
   // A known failure must still fail for the registered reason. When the pack
   // is fixed, this check fails until the entry is removed from the config.
-  const stillFails = (scenario, existingFiles) => {
+  const stillFails = (scenario, existingFiles, variant) => {
     if (!known[scenario]) {
       return
     }
@@ -468,7 +485,7 @@ for (const composite of composites) {
       { skip: options(scenario).skip },
       () => {
         assert.throws(
-          () => exercise(composite, existingFiles()),
+          () => exercise(composite, existingFiles(), variant),
           (error) => String(error.message).includes(known[scenario].match),
           `Expected a failure that mentions "${known[scenario].match}". Remove the knownFailures entry when the pack is fixed.`
         )
@@ -486,17 +503,22 @@ for (const composite of composites) {
     return existingFiles
   }
 
-  describe(`composite ${composite.id}@${composite.version}`, () => {
-    it('installs into an empty repository', options('empty'), () => {
-      exercise(composite, new Map())
-    })
-    stillFails('empty', () => new Map())
+  // A composite is installed once with its default parameter values, or once
+  // for each variant that the settings list for it.
+  for (const variant of settings.variants?.[composite.id] ?? [{}]) {
+    const suffix = variant.name ? ` (${variant.name})` : ''
+    describe(`composite ${composite.id}@${composite.version}${suffix}`, () => {
+      it('installs into an empty repository', options('empty'), () => {
+        exercise(composite, new Map(), variant)
+      })
+      stillFails('empty', () => new Map(), variant)
 
-    it(
-      'installs into a repository that already has its shared files',
-      options('existing'),
-      () => exercise(composite, existingRepository())
-    )
-    stillFails('existing', existingRepository)
-  })
+      it(
+        'installs into a repository that already has its shared files',
+        options('existing'),
+        () => exercise(composite, existingRepository(), variant)
+      )
+      stillFails('existing', existingRepository, variant)
+    })
+  }
 }

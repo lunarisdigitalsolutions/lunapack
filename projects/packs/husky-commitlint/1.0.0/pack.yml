@@ -1,0 +1,28 @@
+id: husky-commitlint
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check every commit message with Commitlint from a Husky commit-msg hook.
+tags: [husky, commitlint, composite]
+packs:
+  - id: husky
+    version: 1.0.0
+  - id: repository-commitlint
+    version: 1.0.0
+managedFiles:
+  - source: fragments/.husky/commit-msg/husky-commitlint.sh
+    target: .husky/commit-msg
+    strategy:
+      type: merge
+      method: section
+  - source: targets/.husky/commit-msg.d/50-commitlint.sh
+    target: .husky/commit-msg.d/50-commitlint.sh
+  - source: fragments/package.json/husky-commitlint.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
