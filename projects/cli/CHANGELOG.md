@@ -17,6 +17,22 @@ Update this section before creating a release tag.
   this combination always failed with exit code `1` and `result: null`. Strict
   text output and `luna audit --format json` do not change.
 
+### Security
+
+- `luna update` now asks for approval before it adds an external Git source that
+  a pack or one of its dependencies newly requires, as `luna install` does.
+  Before, it added the source and installed its files without asking. Without an
+  interactive terminal, the update now fails with exit code `1` and changes
+  nothing for that pack. Review the source with `luna update --dry-run`, then
+  pass `--accept-sources`. Sources that `lunapack.yml` already configures need no
+  new approval. A changed repository URL, ref, or path counts as a new source.
+- `luna update --dry-run` now lists such a source as "approval required", as
+  `luna install --dry-run` does, and never asks for approval. Before, it asked,
+  or failed without an interactive terminal.
+- `luna outdated` no longer asks for approval of a new external source and no
+  longer fails without an interactive terminal. It lists the pack with the reason
+  `external source approval required` and does not fetch the source content.
+
 ### Fixed
 
 - `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and

@@ -352,6 +352,106 @@ public sealed class ExternalPackLifecycleTests
     }
 
     [Test]
+    [Arguments(ConsoleKey.Y, "update example", 0)]
+    [Arguments(ConsoleKey.Y, "update", 0)]
+    [Arguments(ConsoleKey.Y, "update --prompt", 0)]
+    [Arguments(ConsoleKey.N, "update example", 1)]
+    [Arguments(ConsoleKey.N, "update", 1)]
+    [Arguments(ConsoleKey.N, "update --prompt", 1)]
+    public async Task Update_WhenInstalledVersionAddsSource_AsksOnceBeforeFetching(
+        ConsoleKey answer,
+        string command,
+        int expectedExitCode
+    )
+    {
+        const string prompt = "Add required external sources?";
+        var runner = new ExternalCheckoutGitProcessRunner();
+        var console = new Spectre.Console.Testing.TestConsole();
+        console.Profile.Width = 200;
+        using var workspace = await CreateWorkspaceAsync(
+            runner,
+            console,
+            new ConfirmingUpdatePrompter()
+        );
+        var installExitCode = await workspace.Application.RunAsync(
+            ["install", "example", "--accept-sources"],
+            workspace.Path
+        );
+        await Assert.That(installExitCode).IsEqualTo(0);
+        var manifestPath = Path.Combine(
+            workspace.Path,
+            "packs",
+            "example",
+            PackManifestStore.FileName
+        );
+        File.WriteAllText(
+            manifestPath,
+            File.ReadAllText(manifestPath)
+                .Replace("upstream", "other", StringComparison.Ordinal)
+                .Replace("example/standards.git", "example/other.git", StringComparison.Ordinal)
+        );
+        var configurationPath = Path.Combine(
+            workspace.Path,
+            ProjectStateStore.ConfigurationFileName
+        );
+        var originalConfiguration = File.ReadAllText(configurationPath);
+        var checkoutsBefore = runner.CheckoutCount;
+        console.Profile.Capabilities.Interactive = true;
+        console.Input.PushKey(answer);
+
+        var exitCode = await workspace.Application.RunAsync(command.Split(' '), workspace.Path);
+
+        await Assert.That(exitCode).IsEqualTo(expectedExitCode).Because(console.Output);
+        await Assert.That(console.Output.Split(prompt).Length - 1).IsEqualTo(1);
+        await Assert
+            .That(runner.CheckoutCount - checkoutsBefore)
+            .IsEqualTo(expectedExitCode == 0 ? 1 : 0);
+        await Assert
+            .That(
+                string.Equals(
+                    File.ReadAllText(configurationPath),
+                    originalConfiguration,
+                    StringComparison.Ordinal
+                )
+            )
+            .IsEqualTo(expectedExitCode != 0);
+    }
+
+    [Test]
+    public async Task Outdated_WhenInstalledVersionAddsSource_ReportsApprovalWithoutPrompt()
+    {
+        var runner = new ExternalCheckoutGitProcessRunner();
+        var console = new Spectre.Console.Testing.TestConsole();
+        console.Profile.Width = 200;
+        using var workspace = await CreateWorkspaceAsync(runner, console);
+        var installExitCode = await workspace.Application.RunAsync(
+            ["install", "example", "--accept-sources"],
+            workspace.Path
+        );
+        await Assert.That(installExitCode).IsEqualTo(0);
+        var manifestPath = Path.Combine(
+            workspace.Path,
+            "packs",
+            "example",
+            PackManifestStore.FileName
+        );
+        File.WriteAllText(
+            manifestPath,
+            File.ReadAllText(manifestPath)
+                .Replace("example/standards.git", "example/other.git", StringComparison.Ordinal)
+        );
+        var checkoutsBefore = runner.CheckoutCount;
+        console.Profile.Capabilities.Interactive = true;
+
+        var exitCode = await workspace.Application.RunAsync(["outdated"], workspace.Path);
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(console.Output).Contains("external source approval required");
+        await Assert.That(console.Output).DoesNotContain("Add required external sources?");
+        await Assert.That(runner.CheckoutCount).IsEqualTo(checkoutsBefore);
+    }
+
+    [Test]
     public async Task Update_WhenExternalRequirementRemoved_RemovesConsumerAndRetainsSource()
     {
         var runner = new ExternalCheckoutGitProcessRunner();
@@ -493,10 +593,15 @@ public sealed class ExternalPackLifecycleTests
 
     private static async Task<TestWorkspace> CreateWorkspaceAsync(
         IGitProcessRunner runner,
-        Spectre.Console.Testing.TestConsole? console = null
+        Spectre.Console.Testing.TestConsole? console = null,
+        IPackUpdatePrompter? updatePrompter = null
     )
     {
-        var workspace = new TestWorkspace(ansiConsole: console, gitProcessRunner: runner);
+        var workspace = new TestWorkspace(
+            updatePrompter,
+            ansiConsole: console,
+            gitProcessRunner: runner
+        );
         var initExit = await workspace.Application.RunAsync(["init"], workspace.Path);
         if (initExit != 0)
         {
@@ -596,6 +701,11 @@ public sealed class ExternalPackLifecycleTests
         );
     }
 
+    private sealed class ConfirmingUpdatePrompter : IPackUpdatePrompter
+    {
+        public bool Confirm(AvailablePackUpdate update) => true;
+    }
+
     private sealed class StubExternalSourceApprover(bool result) : IExternalSourceApprover
     {
         public Task<bool> ApproveAsync(
@@ -623,6 +733,8 @@ public sealed class ExternalPackLifecycleTests
 
         public int RemoteCallCount { get; private set; }
 
+        public int CheckoutCount { get; private set; }
+
         public Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
             IReadOnlyList<string> arguments,
             TimeSpan timeout,
@@ -649,6 +761,7 @@ public sealed class ExternalPackLifecycleTests
                     );
                 }
 
+                CheckoutCount++;
                 File.WriteAllText(Path.Combine(arguments[1], "README.md"), Content);
             }
 

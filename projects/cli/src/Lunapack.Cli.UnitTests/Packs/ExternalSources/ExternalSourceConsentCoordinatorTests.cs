@@ -1,3 +1,4 @@
+using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
@@ -82,7 +83,38 @@ public sealed class ExternalSourceConsentCoordinatorTests
         await Assert.That(approver.CallCount).IsEqualTo(0);
     }
 
-    private static ExternalSourceRequirementPlan CreatePlan(string? identifierConflict = null)
+    [Test]
+    [Arguments(null)]
+    [Arguments("local:packs")]
+    public async Task Detect_WhenSourceIsNotConfigured_RequiresApproval(string? identifierConflict)
+    {
+        var result = ExternalSourceConsentCoordinator.Detect(
+            CreatePlan(identifierConflict),
+            CreateConfiguration()
+        );
+
+        await Assert.That(result.Value).IsNull();
+        await Assert
+            .That(result.ErrorKind)
+            .IsEqualTo(ManifestOperationErrorKind.ExternalSourceApprovalRequired);
+    }
+
+    [Test]
+    public async Task Detect_WhenSourceIsConfigured_ReturnsUnchangedConfiguration()
+    {
+        var result = ExternalSourceConsentCoordinator.Detect(
+            CreatePlan(isExisting: true),
+            CreateConfiguration()
+        );
+
+        await Assert.That(result.IsSuccess).IsTrue();
+        await Assert.That(result.Value?.CandidateConfiguration.Sources).IsEmpty();
+    }
+
+    private static ExternalSourceRequirementPlan CreatePlan(
+        string? identifierConflict = null,
+        bool isExisting = false
+    )
     {
         var fingerprint = SourceIdentityNormalizer
             .CreateGit("https://github.com/example/standards.git", "refs/heads/main", null)
@@ -97,7 +129,7 @@ public sealed class ExternalSourceConsentCoordinatorTests
             },
             [new ExternalSourceRequirementUse("pack", "1.0.0", "upstream", null, 1)],
             "upstream",
-            false,
+            isExisting,
             identifierConflict
         );
         return new ExternalSourceRequirementPlan(
