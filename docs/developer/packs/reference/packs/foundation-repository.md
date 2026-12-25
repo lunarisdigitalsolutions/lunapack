@@ -85,6 +85,12 @@ has no title. This keeps a second title out of a `README.md` that already has
 one. In a new repository, pass `projectName` as shown above, or add a
 first-level heading at the top of `README.md` yourself.
 
+Leave `projectName` out when
+[`foundation-documentation`](foundation-documentation.md) is already
+installed. It installs the same README pack, and Luna stops an install that
+names the project a second time. See
+[Install with foundation-repository](foundation-documentation.md#install-with-foundation-repository).
+
 ## How it shares files
 
 Every file that several packs write is merged, not replaced. `.gitattributes`,

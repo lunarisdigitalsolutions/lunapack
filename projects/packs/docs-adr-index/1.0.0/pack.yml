@@ -1,0 +1,15 @@
+id: docs-adr-index
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add an index for architecture decision records with the rules for adding a record.
+tags: [documentation, adr, architecture]
+packs:
+  - id: docs-madr-template
+    version: 1.0.0
+managedFiles:
+  - source: fragments/docs/adr/index.md/docs-adr-index.md
+    target: docs/adr/index.md
+    strategy:
+      type: merge
+      method: section

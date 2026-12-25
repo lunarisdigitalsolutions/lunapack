@@ -24,6 +24,26 @@ also installs on its own.
 - [`repository-blame-ignore`](repository-blame-ignore.md): a list of commits
   that `git blame` skips.
 
+## Documentation foundation
+
+Install [`foundation-documentation`](foundation-documentation.md) to set up
+the documentation of a repository: a structure, decision records, and checks
+for Markdown. Each of the packs below also installs on its own.
+
+- [`docs-structure`](docs-structure.md): a `docs/` skeleton with an index for
+  each section, a glossary, and a getting-started page.
+- [`docs-adr-index`](docs-adr-index.md): an index for architecture decision
+  records.
+- [`docs-arc42`](docs-arc42.md): an arc42 architecture skeleton with context
+  and container diagrams.
+- [`docs-adr-exception`](docs-adr-exception.md): a template and a register for
+  exceptions to a rule or a decision.
+- [`docs-markdown-tasks`](docs-markdown-tasks.md): markdownlint and Prettier
+  for Markdown in the lint and format tasks.
+- [`docs-cspell`](docs-cspell.md): a spelling check with a project dictionary.
+- [`docs-link-check`](docs-link-check.md): a check of links between Markdown
+  files.
+
 ## What every page says about uninstall
 
 Luna removes a file or a marked section only while the file still has the

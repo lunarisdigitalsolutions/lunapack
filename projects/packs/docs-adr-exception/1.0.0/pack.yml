@@ -1,0 +1,22 @@
+id: docs-adr-exception
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Record exceptions to a rule or a decision with a template and a register that shows when each one is due for review.
+tags: [documentation, adr, exceptions]
+packs:
+  - id: docs-adr-index
+    version: 1.0.0
+managedFiles:
+  - source: targets/docs/adr/exception-template.md
+    target: docs/adr/exception-template.md
+  - source: targets/docs/adr/exceptions.md
+    target: docs/adr/exceptions.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: fragments/docs/adr/index.md/docs-adr-exception.md
+    target: docs/adr/index.md
+    strategy:
+      type: merge
+      method: section

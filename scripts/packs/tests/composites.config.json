@@ -10,10 +10,54 @@
     "Directory.Build.props",
     "Directory.Packages.props",
     "AGENTS.md",
-    "README.md"
+    "README.md",
+    "cspell.json",
+    "cspell-dictionary.txt",
+    ".remarkrc.json"
   ],
   "parameters": {},
   "variants": {
+    "foundation-documentation": [
+      {
+        "name": "default tier",
+        "installs": [
+          "docs/index.md",
+          "docs/adr/template.md",
+          "docs/adr/index.md",
+          "eng/tasks/lint.d/40-markdown.ps1",
+          "eng/tasks/format.d/40-markdown.ps1",
+          "eng/tasks/lint.d/50-cspell.ps1"
+        ],
+        "omits": [
+          "docs/architecture/01-introduction-and-goals.md",
+          "docs/adr/exception-template.md",
+          "docs/adr/exceptions.md",
+          "eng/tasks/lint.d/60-link-check.ps1"
+        ]
+      },
+      {
+        "name": "tier=core",
+        "parameters": { "tier": "core" },
+        "installs": [
+          "docs/architecture/01-introduction-and-goals.md",
+          "docs/architecture/12-glossary.md",
+          "docs/adr/exception-template.md",
+          "docs/adr/exceptions.md",
+          "eng/tasks/lint.d/60-link-check.ps1"
+        ]
+      },
+      {
+        "name": "tier=advanced",
+        "parameters": { "tier": "advanced" },
+        "installs": [
+          "docs/architecture/01-introduction-and-goals.md",
+          "docs/architecture/12-glossary.md",
+          "docs/adr/exception-template.md",
+          "docs/adr/exceptions.md",
+          "eng/tasks/lint.d/60-link-check.ps1"
+        ]
+      }
+    ],
     "foundation-repository": [
       {
         "name": "default tier",

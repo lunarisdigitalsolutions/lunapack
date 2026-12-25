@@ -1,0 +1,46 @@
+id: docs-structure
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add a documentation skeleton under docs with an index for each section, a glossary, and a getting-started page.
+tags: [documentation, structure, onboarding]
+managedFiles:
+  - source: fragments/docs/index.md/docs-structure.md
+    target: docs/index.md
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/docs/architecture/index.md/docs-structure.md
+    target: docs/architecture/index.md
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/docs/domain/index.md/docs-structure.md
+    target: docs/domain/index.md
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/docs/development/index.md/docs-structure.md
+    target: docs/development/index.md
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/docs/operations/index.md/docs-structure.md
+    target: docs/operations/index.md
+    strategy:
+      type: merge
+      method: section
+  - source: targets/docs/domain/glossary.md
+    target: docs/domain/glossary.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/docs/development/getting-started.md
+    target: docs/development/getting-started.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

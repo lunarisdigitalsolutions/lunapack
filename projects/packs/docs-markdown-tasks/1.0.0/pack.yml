@@ -1,0 +1,27 @@
+id: docs-markdown-tasks
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Lint and format Markdown files with markdownlint and Prettier from the root lint and format tasks.
+tags: [documentation, markdown, tasks]
+packs:
+  - id: repository-tasks
+    version: 1.0.0
+  - id: docs-markdownlint-config
+    version: 1.0.0
+  - id: repository-prettier-config
+    version: 1.0.0
+managedFiles:
+  - source: fragments/package.json/docs-markdown-tasks.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+  - source: targets/eng/tasks/lint.d/40-markdown.ps1
+    target: eng/tasks/lint.d/40-markdown.ps1
+  - source: targets/eng/tasks/format.d/40-markdown.ps1
+    target: eng/tasks/format.d/40-markdown.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

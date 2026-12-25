@@ -1,0 +1,3 @@
+# Words that are spelled correctly in this repository and that cspell does not
+# know: product names, abbreviations, and terms of the business. One word on
+# each line. A line that starts with "#" is a comment.

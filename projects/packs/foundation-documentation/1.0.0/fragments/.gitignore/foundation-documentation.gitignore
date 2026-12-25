@@ -1,0 +1,4 @@
+# BEGIN Lunapack documentation tool ignores
+# Packages that the Node package manager installs for the documentation checks
+node_modules/
+# END Lunapack documentation tool ignores

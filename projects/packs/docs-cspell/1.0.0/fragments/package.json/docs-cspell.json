@@ -1,0 +1,6 @@
+{
+  "devDependencies": {
+    "cspell": "10.7.0"{{ if additionalLanguages contains "de" }},
+    "@cspell/dict-de-de": "4.1.5"{{ end }}
+  }
+}
