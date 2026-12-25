@@ -6,9 +6,9 @@ The packs that LunaPack maintains in `projects/packs`. See [Pack scope, taxonomy
 
 This file is generated from the pack manifests. Run `node scripts/packs/generate-catalog.mjs` after you change a manifest.
 
-- Packs: 52 (54 releases)
-- Composites: 24
-- Parts: 28
+- Packs: 57 (59 releases)
+- Composites: 25
+- Parts: 32
 - Not directly installable: 10
 
 A pack that is not directly installable does not appear in `luna discover` or `luna search`. It is installed only as a dependency of another pack. A draft appears only with `--allow-draft`.
@@ -23,7 +23,9 @@ No pack uses the `starter-` prefix yet.
 
 ### Foundation composites
 
-No pack uses the `foundation-` prefix yet.
+| Pack                    | Latest version | Description                                                                         | Role      | Directly installable | Dependencies                                                                                                                                                                                                                                    |
+| ----------------------- | -------------- | ----------------------------------------------------------------------------------- | --------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `foundation-repository` | 1.0.0          | Set up what any repository needs before the first feature, with more added by tier. | Composite | Yes                  | `repository-gitattributes@1.0.0`, `repository-gitignore@1.0.0`, `repository-editorconfig@1.0.0`, `repository-readme@1.0.0`, `repository-tasks@1.0.0`, `repository-commitlint@1.0.0`, `husky-lint-staged@1.0.0`, `repository-blame-ignore@1.0.0` |
 
 ### Adopt composites
 
@@ -64,14 +66,18 @@ A part has no dependencies. Parts are grouped by family.
 
 ### Family `repository`
 
-| Pack                            | Latest version | Description                                                               | Role | Directly installable | Dependencies |
-| ------------------------------- | -------------- | ------------------------------------------------------------------------- | ---- | -------------------- | ------------ |
-| `repository-commitlint`         | 1.0.0          | Validate conventional titles with configurable repository scopes.         | Part | Yes                  | -            |
-| `repository-contribution-guide` | 1.0.0          | Add a parameterized repository contribution guide.                        | Part | Yes                  | -            |
-| `repository-editorconfig`       | 1.0.0          | Apply portable EditorConfig conventions for common repository file types. | Part | Yes                  | -            |
-| `repository-gitignore`          | 1.0.0          | Merge common operating-system and editor ignores into a marked section.   | Part | Yes                  | -            |
-| `repository-license-mit`        | 1.0.0          | Manage a parameterized MIT license with explicit overwrite behavior.      | Part | Yes                  | -            |
-| `repository-prettier-config`    | 1.0.0          | Configure Prettier with prettier-config-standard and YAML conventions.    | Part | Yes                  | -            |
+| Pack                            | Latest version | Description                                                                                                           | Role | Directly installable | Dependencies |
+| ------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------- | ---- | -------------------- | ------------ |
+| `repository-blame-ignore`       | 1.0.0          | Add a .git-blame-ignore-revs file so that bulk formatting commits stay out of git blame.                              | Part | Yes                  | -            |
+| `repository-commitlint`         | 1.0.0          | Validate conventional titles with configurable repository scopes.                                                     | Part | Yes                  | -            |
+| `repository-contribution-guide` | 1.0.0          | Add a parameterized repository contribution guide.                                                                    | Part | Yes                  | -            |
+| `repository-editorconfig`       | 1.0.0          | Apply portable EditorConfig conventions for common repository file types.                                             | Part | Yes                  | -            |
+| `repository-gitattributes`      | 1.0.0          | Normalize line endings and mark binary and generated files in a marked .gitattributes section.                        | Part | Yes                  | -            |
+| `repository-gitignore`          | 1.0.0          | Merge common operating-system and editor ignores into a marked section.                                               | Part | Yes                  | -            |
+| `repository-license-mit`        | 1.0.0          | Manage a parameterized MIT license with explicit overwrite behavior.                                                  | Part | Yes                  | -            |
+| `repository-prettier-config`    | 1.0.0          | Configure Prettier with prettier-config-standard and YAML conventions.                                                | Part | Yes                  | -            |
+| `repository-readme`             | 1.0.0          | Add a README skeleton that explains purpose, build, run, and test in a marked section.                                | Part | Yes                  | -            |
+| `repository-tasks`              | 1.0.0          | Add root PowerShell scripts for init, format, lint, test, start, and clean that run step scripts other packs plug in. | Part | Yes                  | -            |
 
 ### Family `docs`
 

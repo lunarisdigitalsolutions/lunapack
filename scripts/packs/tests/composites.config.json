@@ -3,6 +3,8 @@
     ".husky/pre-commit",
     "package.json",
     ".gitignore",
+    ".gitattributes",
+    ".git-blame-ignore-revs",
     ".editorconfig",
     "Directory.Build.props",
     "Directory.Packages.props",
@@ -10,5 +12,23 @@
     "README.md"
   ],
   "parameters": {},
+  "variants": {
+    "foundation-repository": [
+      {
+        "name": "default tier",
+        "omits": [".git-blame-ignore-revs"]
+      },
+      {
+        "name": "tier=core",
+        "parameters": { "tier": "core" },
+        "installs": [".git-blame-ignore-revs"]
+      },
+      {
+        "name": "tier=advanced",
+        "parameters": { "tier": "advanced" },
+        "installs": [".git-blame-ignore-revs"]
+      }
+    ]
+  },
   "knownFailures": {}
 }

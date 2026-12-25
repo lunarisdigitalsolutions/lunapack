@@ -1,0 +1,35 @@
+id: foundation-repository
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Set up what any repository needs before the first feature, with more added by tier.
+tags: [repository, foundation, composite]
+parameters:
+  tier:
+    type: enum
+    required: false
+    default: foundational
+    displayName: Tier
+    description: How much to install. Each tier includes the tiers before it.
+    values:
+      - foundational
+      - core
+      - advanced
+packs:
+  - id: repository-gitattributes
+    version: 1.0.0
+  - id: repository-gitignore
+    version: 1.0.0
+  - id: repository-editorconfig
+    version: 1.0.0
+  - id: repository-readme
+    version: 1.0.0
+  - id: repository-tasks
+    version: 1.0.0
+  - id: repository-commitlint
+    version: 1.0.0
+  - id: husky-lint-staged
+    version: 1.0.0
+  - id: repository-blame-ignore
+    version: 1.0.0
+    condition: tier == "core" || tier == "advanced"
