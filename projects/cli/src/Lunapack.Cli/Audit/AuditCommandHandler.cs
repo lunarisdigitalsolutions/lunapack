@@ -79,13 +79,6 @@ internal sealed class AuditCommandHandler(
             return exitCode;
         }
 
-        if (strict && format == CliOutputFormat.Json)
-        {
-            var exitCode = console.Fail("Option '--strict' cannot be used with '--format json'.");
-            WriteJsonFailure(format, output);
-            return exitCode;
-        }
-
         var prerequisiteFailure = await prerequisiteGuard.RequireWorkspaceAsync(projectDirectory);
         if (prerequisiteFailure is not null)
         {
@@ -95,7 +88,7 @@ internal sealed class AuditCommandHandler(
 
         if (strict)
         {
-            return await AuditStrictAsync(projectDirectory, failFast);
+            return await AuditStrictAsync(projectDirectory, failFast, format, output);
         }
 
         var inspected = await auditService.InspectAsync(projectDirectory);
@@ -195,20 +188,40 @@ internal sealed class AuditCommandHandler(
         }
     }
 
-    private async Task<int> AuditStrictAsync(string projectDirectory, bool failFast)
+    private async Task<int> AuditStrictAsync(
+        string projectDirectory,
+        bool failFast,
+        CliOutputFormat format,
+        TextWriter output
+    )
     {
         var audited = await _strictAuditEvaluator.EvaluateAsync(projectDirectory, failFast);
-        if (audited.Policy is { } policy)
-        {
-            ProjectPolicyReporter.Report(console, policy);
-        }
-
         if (audited.Evaluation is not { } evaluation)
         {
-            return console.Fail(audited.Error);
+            if (audited.Policy is { } policy)
+            {
+                ProjectPolicyReporter.Report(console, policy);
+            }
+
+            return Fail(audited.Error, format, output);
         }
 
-        RenderIntegrity(evaluation.Integrity.Targets);
+        if (format == CliOutputFormat.Json)
+        {
+            var findings = StrictAuditJsonMapper.MapFindings(evaluation);
+            CliJsonWriter.WriteStrictAudit(
+                output,
+                StrictAuditJsonMapper.MapResult(evaluation, findings),
+                findings,
+                CliJsonSummary.FromFindings(findings)
+            );
+        }
+        else
+        {
+            ProjectPolicyReporter.Report(console, evaluation.Policy);
+            RenderIntegrity(evaluation.Integrity.Targets);
+        }
+
         var violationCount = evaluation.ViolationCount;
         if (violationCount == 0)
         {
