@@ -108,7 +108,10 @@ managedFiles:
 ```
 
 Sections appear in the order in which the packs are installed. A pack whose
-section needs the title above it depends on `docs-structure`. Pages that people
+section needs the title above it depends on `docs-structure`. A section that
+links the pages of two packs belongs to a pack that depends on both, so that a
+link never points to a page that is not installed. `foundation-documentation`
+adds the link from `docs/index.md` to the decision records for that reason. Pages that people
 fill in, such as a glossary, are not shared: the pack that owns one copies it
 with `skip-if-exists`.
 
@@ -117,7 +120,10 @@ with `skip-if-exists`.
 Both files use the JSON merge described below. A pack that installs text with
 special terms merges them into `words` in `cspell.json`, and a pack that adds
 generated files merges their paths into `ignorePaths`. Luna adds a value to a
-list only when the list does not have it yet. The project dictionary
+list only when the list does not have it yet. A single value is different: the
+merge replaces the value that is there. A pack therefore merges a single value,
+such as `language` in `cspell.json`, only when the consumer selected it with a
+parameter, and its page says so. The project dictionary
 `cspell-dictionary.txt` belongs to the consumer, and no pack writes to it.
 
 ### `package.json`: JSON merge

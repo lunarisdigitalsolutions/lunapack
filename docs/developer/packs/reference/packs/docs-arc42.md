@@ -13,28 +13,29 @@ luna install docs-arc42@1.0.0
 Twelve pages in `docs/architecture/`, and a section in
 `docs/architecture/index.md` that lists them:
 
-| File                             | Content                                                         |
-| -------------------------------- | --------------------------------------------------------------- |
-| `01-introduction-and-goals.md`   | Purpose, the quality goals table, and stakeholders.             |
-| `02-architecture-constraints.md` | What the team cannot decide freely.                             |
-| `03-context-and-scope.md`        | The system context diagram and the neighboring systems.         |
-| `04-solution-strategy.md`        | The basic choices, one for each top goal.                       |
-| `05-building-block-view.md`      | The container diagram and the responsibility of each container. |
-| `06-runtime-view.md`             | One flow as a sequence diagram.                                 |
-| `07-deployment-view.md`          | Environments and the production setup.                          |
-| `08-crosscutting-concepts.md`    | Rules that hold in every part of the system.                    |
-| `09-architecture-decisions.md`   | A link to the decision records in `docs/adr/`.                  |
-| `10-quality-requirements.md`     | Quality scenarios that make the goals checkable.                |
-| `11-risks-and-technical-debt.md` | Known risks and what is done about them.                        |
-| `12-glossary.md`                 | A link to `docs/domain/glossary.md`, and technical terms.       |
+| File                              | Content                                                         |
+| --------------------------------- | --------------------------------------------------------------- |
+| `01-introduction-and-goals.md`    | Purpose, the quality goals table, and stakeholders.             |
+| `02-architecture-constraints.md`  | What the team cannot decide freely.                             |
+| `03-context-and-scope.md`         | The system context diagram and the neighboring systems.         |
+| `04-solution-strategy.md`         | The basic choices, one for each top goal.                       |
+| `05-building-block-view.md`       | The container diagram and the responsibility of each container. |
+| `06-runtime-view.md`              | One flow as a sequence diagram.                                 |
+| `07-deployment-view.md`           | Environments and the production setup.                          |
+| `08-crosscutting-concepts.md`     | Rules that hold in every part of the system.                    |
+| `09-architecture-decisions.md`    | A link to the decision records in `docs/adr/`.                  |
+| `10-quality-requirements.md`      | Quality scenarios that make the goals checkable.                |
+| `11-risks-and-technical-debts.md` | Known risks and what is done about them.                        |
+| `12-glossary.md`                  | A link to `docs/domain/glossary.md`, and technical terms.       |
 
 Each page has one short note on what to write, and example rows to replace.
 Delete a page that does not apply to your system, together with its line in
 the index.
 
-The pack depends on [`docs-adr-index`](docs-adr-index.md). It brings the
-decision record template and index that page 9 links, and
-[`docs-structure`](docs-structure.md) with the glossary that page 12 links.
+The pack depends on two packs. [`docs-structure`](docs-structure.md) brings
+the title of `docs/architecture/index.md` and the glossary that page 12 links.
+[`docs-adr-index`](docs-adr-index.md) brings the decision record template and
+the index that page 9 links.
 
 ### Diagrams
 

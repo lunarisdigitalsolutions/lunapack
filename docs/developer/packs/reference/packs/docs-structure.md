@@ -10,19 +10,21 @@ luna install docs-structure@1.0.0
 
 ## What it installs
 
-| File                                  | Content                                                             |
-| ------------------------------------- | ------------------------------------------------------------------- |
-| `docs/index.md`                       | The entry page, with a table of the four sections.                  |
-| `docs/architecture/index.md`          | How the system is built, and why.                                   |
-| `docs/domain/index.md`                | What the system does for the business.                              |
-| `docs/domain/glossary.md`             | A table of business terms, their names in code, and a definition.   |
-| `docs/development/index.md`           | How to work on the system.                                          |
-| `docs/development/getting-started.md` | Headings for the way from a fresh clone to passing tests.           |
-| `docs/operations/index.md`            | How to run the system.                                              |
-| A section in `README.md`              | A Documentation heading that links the entry page and the tutorial. |
+| File                                  | Content                                                           |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| `docs/index.md`                       | The entry page, with a table of the four sections.                |
+| `docs/architecture/index.md`          | How the system is built, and why.                                 |
+| `docs/domain/index.md`                | What the system does for the business.                            |
+| `docs/domain/glossary.md`             | A table of business terms, their names in code, and a definition. |
+| `docs/development/index.md`           | How to work on the system.                                        |
+| `docs/development/getting-started.md` | Headings for the way from a fresh clone to passing tests.         |
+| `docs/operations/index.md`            | How to run the system.                                            |
 
-The pack adds no tool. The pages are plain Markdown and pass the default
-markdownlint rules.
+The pack adds no tool and writes only below `docs/`. The pages are plain
+Markdown and pass the default markdownlint rules.
+[`foundation-documentation`](foundation-documentation.md) adds a link to the
+entry page to `README.md`. When you install this pack on its own, add such a
+link yourself.
 
 ## Parameters
 
@@ -30,15 +32,15 @@ None.
 
 ## How it shares files
 
-Each `index.md` and `README.md` receives a marked section with the `section`
+Each `index.md` receives a marked section with the `section`
 merge method. An `index.md` is a shared file: a pack that adds pages to a
 folder adds its own section with links to the index of that folder.
-[`docs-adr-index`](docs-adr-index.md) and [`docs-arc42`](docs-arc42.md) do
-that for `docs/architecture/index.md`. See [Share files between packs](../../explanation/shared-files.md).
+[`docs-arc42`](docs-arc42.md) does that for `docs/architecture/index.md`, and
+[`foundation-documentation`](foundation-documentation.md) adds a link to the
+decision records to `docs/index.md` and to `docs/architecture/index.md`. See [Share files between packs](../../explanation/shared-files.md).
 
 | File                         | Section marker                                       |
 | ---------------------------- | ---------------------------------------------------- |
-| `README.md`                  | `<!-- BEGIN Lunapack documentation pointer -->`      |
 | `docs/index.md`              | `<!-- BEGIN Lunapack documentation sections -->`     |
 | `docs/architecture/index.md` | `<!-- BEGIN Lunapack architecture documentation -->` |
 | `docs/domain/index.md`       | `<!-- BEGIN Lunapack domain documentation -->`       |

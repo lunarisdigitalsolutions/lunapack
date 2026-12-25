@@ -16,8 +16,9 @@ luna install docs-adr-exception@1.0.0
 | `docs/adr/exceptions.md`         | The register: one row for each exception that is in effect.     |
 | A section in `docs/adr/index.md` | An Exceptions heading that links the template and the register. |
 
-The pack depends on [`docs-adr-index`](docs-adr-index.md). An exception is a
-decision record: it is a file in `docs/adr/` named `NNNN-short-title.md`,
+The pack depends on [`docs-adr-index`](docs-adr-index.md), which brings the
+index and the template for decision records. It installs nothing outside
+`docs/adr/`. An exception is a decision record: it is a file in `docs/adr/` named `NNNN-short-title.md`,
 numbered in the same sequence as the other records.
 
 The template has these parts:
