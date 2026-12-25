@@ -1,4 +1,3 @@
-#!/usr/bin/env pwsh
 #requires -Version 7.0
 
 <#
@@ -12,7 +11,7 @@
 .EXAMPLE
   ./init.ps1
 #>
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(ValueFromRemainingArguments)]
     [string[]] $Arguments = @()

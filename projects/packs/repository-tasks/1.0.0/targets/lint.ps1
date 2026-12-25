@@ -1,4 +1,3 @@
-#!/usr/bin/env pwsh
 #requires -Version 7.0
 
 <#
@@ -26,7 +25,7 @@
 .EXAMPLE
   ./lint.ps1 -Scope changed -Base origin/release
 #>
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [ValidateSet('all', 'staged', 'changed')]
     [string] $Scope = 'all',

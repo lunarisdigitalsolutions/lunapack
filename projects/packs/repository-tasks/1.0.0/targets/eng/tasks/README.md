@@ -21,8 +21,10 @@ eng/tasks/
     50-markdown.ps1
 ```
 
-- Steps run in file name order. Start the name with a two-digit number, and
-  leave gaps so that another step fits in between.
+- Steps run in file name order, compared by character code: digits come before
+  uppercase letters, and uppercase letters before lowercase letters. Start the
+  name with a two-digit number, and leave gaps so that another step fits in
+  between.
 - Steps run with the repository root as the current directory and with
   `$ErrorActionPreference = 'Stop'`.
 - A step fails when it throws an error, calls `exit` with a non-zero code, or
@@ -39,11 +41,19 @@ Each step receives one argument with these properties:
 | `Task`           | The task name, such as `lint`.                                           |
 | `Scope`          | `all`, `staged`, or `changed`. Always `all` except for format and lint.  |
 | `Files`          | `$null` for `all`. Otherwise the files to work on, relative to the root. |
-| `RepositoryRoot` | The full path of the repository root.                                    |
+| `RepositoryRoot` | The full path of the folder that has the root scripts.                   |
 | `Arguments`      | The arguments that the root script did not use itself.                   |
 
-`Files` uses forward slashes and lists only files that exist. With `staged`
-and `changed`, steps do not run at all when no file is in scope.
+`Files` uses forward slashes, is sorted by character code, and lists only
+files that exist. With `staged` and `changed`, steps do not run at all when no
+file is in scope.
+
+The root scripts can be in a subfolder of the Git repository. `Files` then
+lists only files in that subfolder, relative to it.
+
+`Arguments` has every argument that is not `-Scope` or `-Base` with its value.
+`./lint.ps1 docs -Scope staged --fix` gives the steps `docs` and `--fix`. An
+argument without a name never becomes the scope.
 
 This step checks Markdown files and honors the scope:
 
@@ -75,4 +85,6 @@ pwsh ./test.ps1
 ```
 
 `-Scope changed` needs the base ref in the clone. Fetch it first when the
-pipeline makes a shallow clone.
+pipeline makes a shallow clone. A task ends with exit code `2` and one line
+that names the reason when the scope cannot be read: the base ref is missing,
+or the folder is not in a Git repository.

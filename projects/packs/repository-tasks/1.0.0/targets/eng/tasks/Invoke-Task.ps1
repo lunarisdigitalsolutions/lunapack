@@ -1,4 +1,3 @@
-#!/usr/bin/env pwsh
 #requires -Version 7.0
 
 <#
@@ -54,9 +53,26 @@ function Get-GitPaths {
     return @(($output -join "`n") -split "`0" | Where-Object { $_ -ne '' })
 }
 
+# Stops with one line when the scopes cannot ask Git for files.
+function Assert-GitWorkTree {
+    if (-not (Get-Command -Name git -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw "the $Scope scope needs Git, and the 'git' command was not found."
+    }
+    $inside = & git -C $RepositoryRoot rev-parse --is-inside-work-tree 2> $null
+    if ($LASTEXITCODE -ne 0 -or $inside -ne 'true') {
+        throw "the $Scope scope needs a Git repository, and '$RepositoryRoot' is not inside one."
+    }
+}
+
+# Returns the files of the scope, relative to the folder of the root scripts.
+# "--relative" makes Git print them that way, and leave out files outside that
+# folder, when the root scripts are not in the top folder of the Git
+# repository. "ls-files" does both without an option.
 function Get-ScopedFiles {
+    Assert-GitWorkTree
+
     if ($Scope -eq 'staged') {
-        return Get-GitPaths @('diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z')
+        return Get-GitPaths @('diff', '--cached', '--name-only', '--relative', '--diff-filter=ACMR', '-z')
     }
 
     & git -C $RepositoryRoot rev-parse --verify --quiet "$Base^{commit}" *> $null
@@ -68,19 +84,32 @@ function Get-ScopedFiles {
         throw "HEAD and the base ref '$Base' have no common commit."
     }
     # Committed, staged and unstaged changes since the merge base, and new files.
-    $changed = Get-GitPaths @('diff', '--name-only', '--diff-filter=ACMR', '-z', "$mergeBase")
+    $changed = Get-GitPaths @('diff', '--name-only', '--relative', '--diff-filter=ACMR', '-z', "$mergeBase")
     $untracked = Get-GitPaths @('ls-files', '--others', '--exclude-standard', '-z')
-    return @(@($changed) + @($untracked) | Sort-Object -Unique)
+    return @($changed) + @($untracked)
+}
+
+# Removes duplicates and sorts by character code. Names that differ only in
+# case are different files, so nothing here may compare by culture.
+function Select-OrdinalUnique {
+    param([string[]] $Values)
+
+    $set = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($value in $Values) {
+        $null = $set.Add($value)
+    }
+    return @($set)
 }
 
 $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $stepFolder = Join-Path $PSScriptRoot "$Task.d"
 $steps = @()
 if (Test-Path -LiteralPath $stepFolder -PathType Container) {
-    $steps = @(
+    $stepNames = Select-OrdinalUnique @(
         Get-ChildItem -LiteralPath $stepFolder -Filter '*.ps1' -File |
-            Sort-Object -Property Name
+            ForEach-Object { $_.Name }
     )
+    $steps = @($stepNames | ForEach-Object { Get-Item -LiteralPath (Join-Path $stepFolder $_) })
 }
 
 if ($steps.Count -eq 0) {
@@ -92,7 +121,7 @@ $files = $null
 if ($Scope -ne 'all') {
     try {
         $files = @(
-            Get-ScopedFiles |
+            Select-OrdinalUnique @(Get-ScopedFiles) |
                 Where-Object { Test-Path -LiteralPath (Join-Path $RepositoryRoot $_) -PathType Leaf }
         )
     }
