@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Six checks protect the maintained packs under `projects/packs`, in addition
+Seven checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -242,11 +242,65 @@ takes about four and a half minutes on Windows.
 Without `LUNA_CLI` or `pwsh` it is skipped locally, and without `dotnet` the
 NuGet cases are skipped locally. In CI, each of them missing fails the run.
 
+## GitHub governance test
+
+`scripts/packs/tests/github-governance.test.mjs` installs the nine packs for
+GitHub governance and CI and runs what they install:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/github-governance.test.mjs
+```
+
+- **Each pack alone.** Each pack installs into an empty folder, installs a
+  second time without a change to any file, and uninstalls. A second case
+  starts with the files that the pack keeps or merges into, and checks that
+  their content stays. A file that only the pack may write must stop the
+  install when it is already there.
+- **Generated files.** The Dependabot file is installed for every choice of
+  ecosystems and checked against the schema of SchemaStore, and the Renovate
+  file against the schema of the `renovate` npm package. Both must have the
+  wait of five days. The ruleset is installed for each parameter value and
+  compared with the documented fields. The labels file must have every label
+  that another pack sets.
+- **Workflows.** The workflows of the three new workflow packs must use
+  `pull_request`, read permissions only, and pinned actions. Every workflow
+  and action file of the catalog must pass actionlint and the pin check of
+  `github-workflow-hygiene`. The pin check, actionlint, and zizmor must each
+  report a planted problem, and a download whose checksum differs must stop
+  the script.
+- **Scripts that change GitHub.** `apply-ruleset.ps1` and `sync-labels.ps1`
+  run against `scripts/packs/tests/fixtures/github/gh`, a stand-in for the
+  GitHub CLI that keeps rulesets and labels in a file and writes down every
+  call. Without `-Apply`, a script must make no call that changes something.
+  With `-Apply`, it must make exactly the expected calls, and none in a
+  second run. A missing sign-in, missing rights, and a file with an error
+  must each give exit code 2. The test never calls GitHub with a token.
+- **Gate.** The decision of `github-required-check` runs on simulated sets of
+  checks, with a clock that the test moves: all passed, one failed, one
+  cancelled, skipped checks, no other check, a check that never ends, a
+  workflow that starts late, a job that ran again, and commit statuses.
+- **All together.** The nine packs install together with the three
+  foundations at the `core` tier. The workflow check and `lint.ps1` must
+  pass. The format check must pass on a formatted repository, fail on a
+  committed file that is not formatted, and commit nothing.
+
+The schemas are downloaded at a pinned address and compared with a SHA-256
+checksum in the test. `scripts/packs/lib/json-schema-subset.mjs` checks a
+value against them. It knows the keywords that the two schemas use, and
+stops on a keyword that it does not know.
+
+The test needs the Luna CLI, PowerShell 7, Git, the releases of actionlint and
+zizmor on GitHub, the two schema addresses, and the npm registry. It installs
+Node.js packages once and takes about two minutes on Windows. Without
+`LUNA_CLI` or `pwsh` the cases that need them are skipped locally and fail in
+CI.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all six checks. The
+The `PR: Packs` and `Packs: Validate` workflows run all seven checks. The
 catalog check is a separate job. The fixture tests, the task script tests, the
-foundation commit test, the documentation foundation test, and the security
-foundation test run in the `Validate packs` job, after pack validation. The
-fixture tests and the three foundation tests use the CLI built from the same
-commit.
+foundation commit test, the documentation foundation test, the security
+foundation test, and the GitHub governance test run in the `Validate packs`
+job, after pack validation. The fixture tests, the three foundation tests,
+and the governance test use the CLI built from the same commit.
