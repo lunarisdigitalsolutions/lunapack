@@ -185,6 +185,80 @@ public sealed class UnknownOptionProcessTests
     }
 
     [Test]
+    [Arguments("-p a=b", "managed/raw.txt")]
+    [Arguments("-sv foo", "managed/raw.txt")]
+    [Arguments("-nv -sv foo", "managed/raw.txt")]
+    [Arguments("-d sub", "managed/raw.txt")]
+    [Arguments("-d ../outside", "managed/raw.txt")]
+    [Arguments("-d sub --remap-file managed/raw.txt=other.txt", "other.txt")]
+    [Arguments("-d sub --remap-directory managed=other", "other/raw.txt")]
+    public async Task Install_WhenLinkIsGivenPackOnlyValues_IgnoresThem(
+        string options,
+        string expectedFile
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+
+        await RunAsync(workspace.Path, $"install {LinkName} {options}");
+
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, expectedFile)))
+            .IsEqualTo("version one");
+    }
+
+    [Test]
+    [Arguments("--parameter a=b")]
+    [Arguments("-sv foo")]
+    [Arguments("-nv -sv foo")]
+    public async Task Update_WhenLinkIsGivenPackOnlyValues_IgnoresThem(string options)
+    {
+        using var workspace = await CreateInstalledWorkspaceAsync();
+
+        await RunAsync(workspace.Path, $"update {LinkName} {options}");
+
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "managed", "raw.txt")))
+            .IsEqualTo("version two");
+    }
+
+    [Test]
+    [Arguments(
+        "install raw-link first -d sub --remap-file managed/raw.txt=other.txt",
+        "--destination cannot be combined with --remap-directory or --remap-file."
+    )]
+    [Arguments(
+        "install raw-link first -nv -sv foo",
+        "--no-variables cannot be combined with --skip-variable."
+    )]
+    [Arguments(
+        "install raw-link first -d ../outside",
+        "Destination must resolve within the project directory."
+    )]
+    public async Task Install_WhenPackAfterLinkCannotUseOptions_ChangesNothing(
+        string command,
+        string error
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(workspace.Path, command, error);
+    }
+
+    [Test]
+    [Arguments("update raw-link first -nv -sv foo")]
+    [Arguments("update first raw-link -nv -sv foo")]
+    public async Task Update_WhenPackWithLinkCannotUseOptions_ChangesNothing(string command)
+    {
+        using var workspace = await CreateInstalledWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(
+            workspace.Path,
+            command,
+            "--no-variables cannot be combined with --skip-variable."
+        );
+    }
+
+    [Test]
     [Arguments("install raw-link -D")]
     [Arguments("install raw-link --dry-run")]
     [Arguments("install -D raw-link first")]

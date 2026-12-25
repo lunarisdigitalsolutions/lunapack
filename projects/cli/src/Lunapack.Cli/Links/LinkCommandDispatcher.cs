@@ -1,4 +1,4 @@
-﻿using Lunapack.Cli.Application;
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Project;
@@ -14,12 +14,22 @@ internal sealed class LinkCommandDispatcher(
 )
 {
     /// <summary>
-    /// Finds a configured link among the references that cannot honor a pack-only option. Commands
-    /// check this for all references first, so none is processed when one of them is rejected.
+    /// Selects the references that name a configured link. Commands use this to check the options
+    /// for all references first, so none is processed when one of them is rejected.
     /// </summary>
-    public async Task<string?> FindPackOnlyOptionErrorAsync(
+    public async Task<IReadOnlyList<string>> FindConfiguredLinksAsync(
         string projectDirectory,
-        IEnumerable<string> names,
+        IEnumerable<string> names
+    )
+    {
+        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        return loadedState.Value is { } state
+            ? [.. names.Where(name => IsConfiguredLink(state, name))]
+            : [];
+    }
+
+    public static string? FindPackOnlyOptionError(
+        IReadOnlyList<string> links,
         string operation,
         bool dryRun,
         bool removeModified = false
@@ -29,20 +39,9 @@ internal sealed class LinkCommandDispatcher(
             dryRun ? "--dry-run"
             : removeModified ? "--remove-modified"
             : null;
-        if (option is null)
-        {
-            return null;
-        }
-
-        foreach (var name in names)
-        {
-            if (await IsConfiguredLinkAsync(projectDirectory, name))
-            {
-                return $"{option} is not available for named link {operation}.";
-            }
-        }
-
-        return null;
+        return option is not null && links.Count > 0
+            ? $"{option} is not available for named link {operation}."
+            : null;
     }
 
     public async Task<int?> TryInstallAsync(
@@ -125,10 +124,12 @@ internal sealed class LinkCommandDispatcher(
     private async Task<bool> IsConfiguredLinkAsync(string projectDirectory, string name)
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
-        return loadedState.Value is { } state
-            && state.Configuration.Links.ContainsKey(name)
-            && !state.LockFile.Packs.Exists(pack =>
-                string.Equals(pack.Id, name, StringComparison.Ordinal)
-            );
+        return loadedState.Value is { } state && IsConfiguredLink(state, name);
     }
+
+    private static bool IsConfiguredLink(ProjectState state, string name) =>
+        state.Configuration.Links.ContainsKey(name)
+        && !state.LockFile.Packs.Exists(pack =>
+            string.Equals(pack.Id, name, StringComparison.Ordinal)
+        );
 }

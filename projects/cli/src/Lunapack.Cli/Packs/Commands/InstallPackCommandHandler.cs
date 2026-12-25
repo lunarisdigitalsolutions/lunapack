@@ -147,15 +147,20 @@ internal sealed class InstallPackCommandHandler(
             projectDirectory,
             parseResult.GetValue(workspaceOption)
         );
-        var linkOptionError = await linkCommandDispatcher.FindPackOnlyOptionErrorAsync(
+        var validationFailure = await ValidateRequestAsync(
             workspaceDirectory,
             packReferences,
-            "installs",
-            dryRun
+            dryRun,
+            parseResult.GetValue(destinationOption),
+            parseResult.GetValue(remapDirectoryOption) ?? [],
+            parseResult.GetValue(remapFileOption) ?? [],
+            parseResult.GetValue(parameterOption) ?? [],
+            parseResult.GetValue(noVariablesOption),
+            parseResult.GetValue(skipVariableOption) ?? []
         );
-        if (linkOptionError is not null)
+        if (validationFailure is not null)
         {
-            return console.Fail(linkOptionError);
+            return validationFailure.Value;
         }
 
         foreach (var packReference in packReferences)
@@ -300,6 +305,65 @@ internal sealed class InstallPackCommandHandler(
             Description = "Continue after reviewing high-confidence hidden Unicode findings.",
         };
 
+    /// <summary>
+    /// Reports missing sources and invalid options before any reference is processed. Links ignore
+    /// most pack-only options, so rules about their combination or meaning apply only when a pack
+    /// is requested.
+    /// </summary>
+    private async Task<int?> ValidateRequestAsync(
+        string workspaceDirectory,
+        string[] packReferences,
+        bool dryRun,
+        string? destination,
+        string[] directoryRemappings,
+        string[] fileRemappings,
+        string[] parameters,
+        bool noVariables,
+        string[] skippedVariables
+    )
+    {
+        var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(workspaceDirectory);
+        if (prerequisiteFailure is not null)
+        {
+            return prerequisiteFailure.Value;
+        }
+
+        var links = await linkCommandDispatcher.FindConfiguredLinksAsync(
+            workspaceDirectory,
+            packReferences
+        );
+        if (
+            LinkCommandDispatcher.FindPackOnlyOptionError(links, "installs", dryRun) is
+            { } linkOptionError
+        )
+        {
+            return console.Fail(linkOptionError);
+        }
+
+        var requestedPack = packReferences.Except(links, StringComparer.Ordinal).FirstOrDefault();
+        var inputError = requestedPack is null
+            ? PackInstallationRequest.FindInputError(
+                parameters,
+                noVariables: false,
+                skippedVariables
+            )
+            : PackInstallationRequest
+                .Create(
+                    fileSystem,
+                    workspaceDirectory,
+                    requestedPack,
+                    destination,
+                    adoptExisting: false,
+                    parameters,
+                    noVariables,
+                    skippedVariables,
+                    directoryRemappings,
+                    fileRemappings
+                )
+                .Error;
+        return inputError is null ? null : console.Fail(inputError);
+    }
+
     private async Task<int> InstallAsync(
         string workspaceDirectory,
         string packReference,
@@ -322,12 +386,6 @@ internal sealed class InstallPackCommandHandler(
         CancellationToken cancellationToken
     )
     {
-        var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(workspaceDirectory);
-        if (prerequisiteFailure is not null)
-        {
-            return prerequisiteFailure.Value;
-        }
-
         var remapping = CreateTargetRemapping(
             workspaceDirectory,
             directoryRemappings,
@@ -337,26 +395,6 @@ internal sealed class InstallPackCommandHandler(
         if (remapping.Value is not { } targetRemapping)
         {
             return console.Fail(remapping.Error);
-        }
-
-        // Links ignore pack-only values, but an invalid value must still fail before a link changes.
-        var installationRequest = CreateInstallationRequest(
-            workspaceDirectory,
-            packReference,
-            destination,
-            directoryRemappings,
-            fileRemappings,
-            adoptExisting,
-            parameters,
-            noVariables,
-            skippedVariables,
-            scriptMode,
-            skipInstructions,
-            saveRemapping
-        );
-        if (installationRequest.Value is not { } request)
-        {
-            return console.Fail(installationRequest.Error);
         }
 
         var linkExitCode = await linkCommandDispatcher.TryInstallAsync(
@@ -371,17 +409,25 @@ internal sealed class InstallPackCommandHandler(
             return linkExitCode.Value;
         }
 
-        return await RunPreparedInstallAsync(
+        return await PrepareAndInstallPackAsync(
             workspaceDirectory,
-            request with
-            {
-                AcceptSources = acceptSources,
-                AllowHiddenCharacters = allowHiddenCharacters,
-            },
+            packReference,
+            destination,
+            directoryRemappings,
+            fileRemappings,
+            saveRemapping,
+            adoptExisting,
+            parameters,
+            promptParameters,
+            noVariables,
+            skippedVariables,
+            scriptMode,
+            skipInstructions,
             dryRun,
             noFileChangeOutput,
+            acceptSources,
+            allowHiddenCharacters,
             skipInstalledRoots,
-            promptParameters,
             cancellationToken
         );
     }
@@ -412,6 +458,63 @@ internal sealed class InstallPackCommandHandler(
         }
 
         return remapping;
+    }
+
+    private async Task<int> PrepareAndInstallPackAsync(
+        string workspaceDirectory,
+        string packReference,
+        string? destination,
+        string[] directoryRemappings,
+        string[] fileRemappings,
+        bool saveRemapping,
+        bool adoptExisting,
+        string[] parameters,
+        bool promptParameters,
+        bool noVariables,
+        string[] skippedVariables,
+        ScriptExecutionMode scriptMode,
+        bool skipInstructions,
+        bool dryRun,
+        bool noFileChangeOutput,
+        bool acceptSources,
+        bool allowHiddenCharacters,
+        bool skipInstalledRoots,
+        CancellationToken cancellationToken
+    )
+    {
+        var installationRequest = CreateInstallationRequest(
+            workspaceDirectory,
+            packReference,
+            destination,
+            directoryRemappings,
+            fileRemappings,
+            adoptExisting,
+            parameters,
+            noVariables,
+            skippedVariables,
+            scriptMode,
+            skipInstructions,
+            saveRemapping
+        );
+        if (installationRequest.Value is not { } request)
+        {
+            return console.Fail(installationRequest.Error);
+        }
+
+        request = request with
+        {
+            AcceptSources = acceptSources,
+            AllowHiddenCharacters = allowHiddenCharacters,
+        };
+        return await RunPreparedInstallAsync(
+            workspaceDirectory,
+            request,
+            dryRun,
+            noFileChangeOutput,
+            skipInstalledRoots,
+            promptParameters,
+            cancellationToken
+        );
     }
 
     private static string? GetParameterPromptOptionError(

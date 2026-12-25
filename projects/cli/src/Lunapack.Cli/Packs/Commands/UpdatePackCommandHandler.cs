@@ -327,15 +327,20 @@ internal sealed class UpdatePackCommandHandler(
         CancellationToken cancellationToken
     )
     {
-        // Links ignore pack-only values, but an invalid value must still fail before a link changes.
+        var links = await linkCommandDispatcher.FindConfiguredLinksAsync(
+            workspaceDirectory,
+            referenceValues
+        );
+        // Links ignore pack-only options, so --no-variables conflicts with --skip-variable only
+        // when a pack is requested.
+        var requestsPack = links.Count < referenceValues.Length;
         var optionError = PackInstallationRequest.FindInputError(
             updateOptions.Parameters,
-            updateOptions.NoVariables,
+            updateOptions.NoVariables && requestsPack,
             updateOptions.SkippedVariables
         )
-            ?? await linkCommandDispatcher.FindPackOnlyOptionErrorAsync(
-                workspaceDirectory,
-                referenceValues,
+            ?? LinkCommandDispatcher.FindPackOnlyOptionError(
+                links,
                 "updates",
                 dryRun,
                 updateOptions.RemoveModified
