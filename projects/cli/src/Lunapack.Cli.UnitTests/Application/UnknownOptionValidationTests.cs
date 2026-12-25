@@ -59,33 +59,103 @@ public sealed class UnknownOptionValidationTests
     }
 
     [Test]
+    [Arguments("--target", "--known")]
+    [Arguments("--target", "-k")]
+    [Arguments("-t", "-kt")]
+    [Arguments("-t", "--target")]
+    [Arguments("-t", "--shared")]
+    [Arguments("--shared", "--known")]
+    public async Task RejectOptionsAsValues_WhenValueIsAnOption_ReportsParseError(
+        string option,
+        string value
+    )
+    {
+        var parseResult = CreateNestedCommand().Parse(["child", "pack", $"{option}={value}"]);
+
+        var name = string.Equals(option, "-t", StringComparison.Ordinal) ? "--target" : option;
+        await Assert
+            .That(parseResult.Errors.Select(error => error.Message))
+            .IsEquivalentTo([$"Option '{name}' requires a value, but found option '{value}'."]);
+    }
+
+    [Test]
+    [Arguments("-directory")]
+    [Arguments("./--known")]
+    [Arguments("--other")]
+    [Arguments("--root-only")]
+    [Arguments("name=--known")]
+    public async Task RejectOptionsAsValues_WhenValueIsNoOption_AcceptsIt(string value)
+    {
+        var parseResult = CreateNestedCommand().Parse(["child", "pack", "--target", value]);
+
+        await Assert.That(parseResult.Errors).IsEmpty();
+        await Assert.That(parseResult.GetValue<string>("--target")).IsEqualTo(value);
+    }
+
+    [Test]
     public async Task Commands_WhenArgumentAcceptsSeveralValues_RejectUnknownOptions()
     {
         using var workspace = new TestWorkspace();
-        var commands = await FindCommandsWithRepeatedArgumentAsync(workspace, []);
+        var root = workspace.Application.CreateCommandTree(workspace.Path);
+        var commands = FindCommandsWithRepeatedArgument(root, []).ToList();
+        var paths = commands.ConvertAll(command => string.Join(' ', command.Path));
 
-        await Assert.That(commands).Contains("install");
-        await Assert.That(commands).Contains("update");
-        await Assert.That(commands).Contains("uninstall");
-        await Assert.That(_exemptCommands.Except(commands, StringComparer.Ordinal)).IsEmpty();
-        foreach (var command in commands.Except(_exemptCommands, StringComparer.Ordinal))
+        await Assert.That(paths).Contains("install");
+        await Assert.That(paths).Contains("update");
+        await Assert.That(paths).Contains("uninstall");
+        await Assert.That(_exemptCommands.Except(paths, StringComparer.Ordinal)).IsEmpty();
+        foreach (var (path, _) in commands.Where(command => !IsExempt(command.Path)))
         {
-            await using var output = new StringWriter();
-            await using var error = new StringWriter();
+            var parseResult = root.Parse([.. path, "value", "--bogus"]);
 
-            var exitCode = await workspace.Application.RunAsync(
-                [.. command.Split(' '), "value", "--bogus"],
-                workspace.Path,
-                output,
-                error
-            );
-
-            await Assert.That(exitCode).IsEqualTo(1).Because(command);
             await Assert
-                .That(error.ToString())
+                .That(parseResult.Errors.Select(error => error.Message))
                 .Contains("Unrecognized command or argument '--bogus'.")
-                .Because(command);
+                .Because(string.Join(' ', path));
         }
+    }
+
+    [Test]
+    public async Task Commands_WhenArgumentAcceptsSeveralValues_RejectOptionsAsOptionValues()
+    {
+        using var workspace = new TestWorkspace();
+        var root = workspace.Application.CreateCommandTree(workspace.Path);
+        var checkedOptions = new List<string>();
+        var commands = FindCommandsWithRepeatedArgument(root, [])
+            .Where(command => !IsExempt(command.Path));
+        foreach (var (path, command) in commands)
+        {
+            Option[] options =
+            [
+                .. command.Options,
+                .. root.Options.Where(option => option.Recursive),
+            ];
+            var names = options
+                .SelectMany(option => option.Aliases.Append(option.Name))
+                .Where(name => name.StartsWith('-'))
+                .ToList();
+            foreach (var option in options.Where(option => option.Arity.MinimumNumberOfValues > 0))
+            {
+                checkedOptions.Add($"{string.Join(' ', path)} {option.Name}");
+                foreach (var name in names)
+                {
+                    var parseResult = root.Parse([.. path, "value", option.Name, name]);
+
+                    await Assert
+                        .That(parseResult.Errors.Select(error => error.Message))
+                        .Contains(
+                            $"Option '{option.Name}' requires a value, but found option '{name}'."
+                        )
+                        .Because(string.Join(' ', path));
+                }
+            }
+        }
+
+        await Assert.That(checkedOptions).Contains("install --destination");
+        await Assert.That(checkedOptions).Contains("update --parameter");
+        await Assert.That(checkedOptions).Contains("uninstall --skip-variable");
+        await Assert.That(checkedOptions).Contains("uninstall --workspace");
+        await Assert.That(checkedOptions).Contains("trust pack --source");
     }
 
     private static RootCommand CreateRootCommand()
@@ -95,35 +165,48 @@ public sealed class UnknownOptionValidationTests
         return new RootCommand { argument, new Option<bool>("--known") };
     }
 
-    private static async Task<List<string>> FindCommandsWithRepeatedArgumentAsync(
-        TestWorkspace workspace,
-        string[] commandPath
-    )
+    private static RootCommand CreateNestedCommand()
     {
-        await using var output = new StringWriter();
-        await workspace.Application.RunAsync([.. commandPath, "--help"], workspace.Path, output);
-        var lines = output.ToString().ReplaceLineEndings("\n").Split('\n');
-
-        var commands = new List<string>();
-        if (GetSection(lines, "Usage:").Any(line => line.Contains("...", StringComparison.Ordinal)))
+        var child = new Command("child")
         {
-            commands.Add(string.Join(' ', commandPath));
-        }
-
-        foreach (var line in GetSection(lines, "Commands:"))
+            new Argument<string[]>("reference") { Arity = ArgumentArity.OneOrMore },
+        };
+        child.RejectOptionsAsValues();
+        // Options added after the call are covered too.
+        child.Options.Add(new Option<string>("--target", "-t"));
+        child.Options.Add(new Option<bool>("--known", "-k"));
+        return new RootCommand
         {
-            var name = line.Trim().Split(' ', ',')[0];
-            commands.AddRange(
-                await FindCommandsWithRepeatedArgumentAsync(workspace, [.. commandPath, name])
-            );
-        }
-
-        return commands;
+            child,
+            new Option<string>("--shared") { Recursive = true },
+            new Option<bool>("--root-only"),
+        };
     }
 
-    private static IEnumerable<string> GetSection(IEnumerable<string> lines, string heading) =>
-        lines
-            .SkipWhile(line => !string.Equals(line, heading, StringComparison.Ordinal))
-            .Skip(1)
-            .TakeWhile(line => !string.IsNullOrWhiteSpace(line));
+    private static bool IsExempt(string[] path) =>
+        _exemptCommands.Contains(string.Join(' ', path), StringComparer.Ordinal);
+
+    private static IEnumerable<(string[] Path, Command Command)> FindCommandsWithRepeatedArgument(
+        Command command,
+        string[] path
+    )
+    {
+        if (command.Arguments.Any(argument => argument.Arity.MaximumNumberOfValues > 1))
+        {
+            yield return (path, command);
+        }
+
+        foreach (var subcommand in command.Subcommands)
+        {
+            foreach (
+                var match in FindCommandsWithRepeatedArgument(
+                    subcommand,
+                    [.. path, subcommand.Name]
+                )
+            )
+            {
+                yield return match;
+            }
+        }
+    }
 }

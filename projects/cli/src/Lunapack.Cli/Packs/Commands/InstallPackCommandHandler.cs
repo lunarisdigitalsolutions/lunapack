@@ -63,6 +63,7 @@ internal sealed class InstallPackCommandHandler(
             skipInstructionsOption,
             allowHiddenCharactersOption,
         };
+        command.RejectOptionsAsValues();
         command.SetAction(
             (parseResult, cancellationToken) =>
                 ExecuteCommandAsync(

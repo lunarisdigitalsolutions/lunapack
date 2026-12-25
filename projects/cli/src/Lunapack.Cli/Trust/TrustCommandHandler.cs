@@ -234,6 +234,7 @@ internal sealed class TrustCommandHandler(
             projectOption,
             globalOption,
         };
+        command.RejectOptionsAsValues();
         command.SetAction(async parseResult =>
         {
             var sourceName = parseResult.GetValue(sourceOption);
@@ -336,6 +337,7 @@ internal sealed class TrustCommandHandler(
             projectOption,
             globalOption,
         };
+        command.RejectOptionsAsValues();
         command.SetAction(async parseResult =>
         {
             var sourceName = parseResult.GetValue(sourceOption);

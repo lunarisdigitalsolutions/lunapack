@@ -48,15 +48,65 @@ public sealed class UnknownOptionProcessTests
         string option
     )
     {
-        using var workspace = await CreateWorkspaceAsync();
-        await RunAsync(workspace.Path, "install first second");
-        await RunAsync(workspace.Path, $"install {LinkName}");
-        PublishUpdates(workspace.Path);
+        using var workspace = await CreateInstalledWorkspaceAsync();
 
         await AssertRejectedWithoutChangesAsync(
             workspace.Path,
             command,
             $"Unrecognized command or argument '{option}'."
+        );
+    }
+
+    [Test]
+    [Arguments("install raw-link -sv --dry-run", "--skip-variable", "--dry-run")]
+    [Arguments("install raw-link -sv -D", "--skip-variable", "-D")]
+    [Arguments("install raw-link --destination --dry-run", "--destination", "--dry-run")]
+    [Arguments("install raw-link -d -D", "--destination", "-D")]
+    [Arguments("install raw-link -p --dry-run", "--parameter", "--dry-run")]
+    [Arguments("install raw-link --parameter -D", "--parameter", "-D")]
+    [Arguments("install first -d --dry-run", "--destination", "--dry-run")]
+    [Arguments("install first -d -D", "--destination", "-D")]
+    [Arguments("install first -d -Da", "--destination", "-Da")]
+    [Arguments("install first --destination=--dry-run", "--destination", "--dry-run")]
+    [Arguments("install -d -D first second", "--destination", "-D")]
+    public async Task Install_WhenOptionValueIsAnOption_ChangesNothing(
+        string command,
+        string option,
+        string value
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(
+            workspace.Path,
+            command,
+            $"Option '{option}' requires a value, but found option '{value}'."
+        );
+    }
+
+    [Test]
+    [Arguments("update raw-link -sv --dry-run", "--skip-variable", "--dry-run")]
+    [Arguments("update raw-link -sv -D", "--skip-variable", "-D")]
+    [Arguments("update raw-link --parameter --dry-run", "--parameter", "--dry-run")]
+    [Arguments("update raw-link --parameter -D", "--parameter", "-D")]
+    [Arguments("update first --parameter -D", "--parameter", "-D")]
+    [Arguments("update first second -sv --dry-run", "--skip-variable", "--dry-run")]
+    [Arguments("uninstall raw-link -sv --no-variables", "--skip-variable", "--no-variables")]
+    [Arguments("uninstall raw-link -p -nv", "--parameter", "-nv")]
+    [Arguments("uninstall first -sv --workspace", "--skip-variable", "--workspace")]
+    [Arguments("uninstall first -p --help", "--parameter", "--help")]
+    public async Task InstalledRoots_WhenOptionValueIsAnOption_ChangesNothing(
+        string command,
+        string option,
+        string value
+    )
+    {
+        using var workspace = await CreateInstalledWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(
+            workspace.Path,
+            command,
+            $"Option '{option}' requires a value, but found option '{value}'."
         );
     }
 
@@ -128,6 +178,15 @@ public sealed class UnknownOptionProcessTests
             workspace.Path,
             $"links add {LinkName} --source local --include raw.txt --target managed"
         );
+        return workspace;
+    }
+
+    private static async Task<TestWorkspace> CreateInstalledWorkspaceAsync()
+    {
+        var workspace = await CreateWorkspaceAsync();
+        await RunAsync(workspace.Path, "install first second");
+        await RunAsync(workspace.Path, $"install {LinkName}");
+        PublishUpdates(workspace.Path);
         return workspace;
     }
 

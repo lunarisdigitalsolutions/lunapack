@@ -62,6 +62,7 @@ internal sealed class UninstallPackCommandHandler(
             scriptsOption,
             skipInstructionsOption,
         };
+        command.RejectOptionsAsValues();
         var options = (
             PackReferences: packReferenceArgument,
             Parameters: parameterOption,
