@@ -1,0 +1,34 @@
+name: Workflow hygiene
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-hygiene-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workflow-hygiene:
+    name: Check workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The script downloads the pinned actionlint and zizmor releases and
+      # checks their SHA-256 checksums. A finding ends the job with exit
+      # code 1, and a check that could not run with exit code 2.
+      - name: Check the workflows
+        shell: pwsh
+        run: ./eng/github/workflow-hygiene.ps1

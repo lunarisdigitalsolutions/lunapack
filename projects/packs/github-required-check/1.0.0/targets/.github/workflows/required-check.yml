@@ -1,0 +1,46 @@
+name: Required check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  # The gate reads the check runs and the commit statuses of the head commit.
+  checks: read
+  statuses: read
+
+concurrency:
+  group: required-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  required-checks:
+    # A ruleset requires this job by its name. Change the name here, in
+    # GATE_CHECK_NAME below, and in the ruleset together.
+    name: Required checks
+    runs-on: ubuntu-latest
+    # Longer than GATE_TIMEOUT_MINUTES, so that the script reports which
+    # checks did not finish.
+    timeout-minutes: 70
+
+    steps:
+      - name: Check out the gate script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      # The job passes when every other check of the head commit succeeded or
+      # was skipped. It fails when one of them failed, was cancelled, or timed
+      # out, and when a check still runs after GATE_TIMEOUT_MINUTES.
+      - name: Wait for the other checks
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GATE_CHECK_NAME: Required checks
+          GATE_CHECK_RUN_ID: ${{ job.check_run_id }}
+          GATE_SETTLE_SECONDS: '60'
+          GATE_POLL_SECONDS: '20'
+          GATE_TIMEOUT_MINUTES: '60'
+        run: node .github/scripts/required-check.mjs

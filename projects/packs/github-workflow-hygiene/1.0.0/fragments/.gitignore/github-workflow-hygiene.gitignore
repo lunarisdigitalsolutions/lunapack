@@ -1,0 +1,4 @@
+# BEGIN Lunapack workflow check tool ignores
+# Programs that eng/github/workflow-hygiene.ps1 downloads
+.tools/
+# END Lunapack workflow check tool ignores
