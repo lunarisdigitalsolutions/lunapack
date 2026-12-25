@@ -1,0 +1,27 @@
+id: github-dependabot
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add a Dependabot configuration with weekly grouped version updates, conventional commit prefixes, and a five-day cooldown for new releases.
+tags: [github, dependabot, dependencies]
+parameters:
+  ecosystems:
+    type: enum
+    multiple: true
+    default: [github-actions]
+    values: [github-actions, npm, nuget, docker]
+    displayName: Package ecosystems
+    description: The package ecosystems that Dependabot updates. Each one is looked for in the repository root.
+managedFiles:
+  # Dependabot reads one file, and the project owns it after the install. An
+  # existing file stays as it is.
+  - source: targets/.github/dependabot.yml
+    target: .github/dependabot.yml
+    template: true
+    strategy:
+      type: copy
+      method: skip-if-exists
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommits",
+    "schedule:weekly"
+  ],
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "5 days",
+  "separateMinorPatch": true,
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "vulnerabilityAlerts": {
+    "description": "Security updates do not wait for the minimum release age or the weekly schedule.",
+    "minimumReleaseAge": null,
+    "schedule": ["at any time"],
+    "labels": ["dependencies", "security"]
+  },
+  "packageRules": [
+    {
+      "description": "One pull request for the minor updates of each package manager.",
+      "matchUpdateTypes": ["minor"],
+      "groupName": "{{manager}} minor"
+    },
+    {
+      "description": "One pull request for the patch updates of each package manager.",
+      "matchUpdateTypes": ["patch"],
+      "groupName": "{{manager}} patch"
+    },
+    {
+      "description": "Digest updates of pinned actions and images arrive together.",
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "groupName": "{{manager}} digests"
+    }
+  ]
+}
