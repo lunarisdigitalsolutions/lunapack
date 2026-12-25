@@ -118,13 +118,16 @@ with `skip-if-exists`.
 
 ### `SECURITY.md`: one section for each pack
 
-`security-disclosure` and `github-community-health` each add a security policy
-to `SECURITY.md` as a marked section, so they install in either order and an
-existing file keeps its content. Each section is a complete policy. A consumer
-who wants one policy leaves the section of one pack out with
-`--remap-file SECURITY.md=@ignore`. Files that a project maintains after the
-install, such as `.gitleaks.toml` or a licence policy, are not shared: the
-pack that owns one copies it with `skip-if-exists`.
+`security-disclosure` adds its security policy to `SECURITY.md` as a marked
+section, so an existing file keeps its content. The section brings a title
+that a parameter turns off, as the README section of `repository-readme`
+does, because a file that already has a title must not get a second one.
+`github-community-health@1.0.0` does not follow this pattern yet: it copies
+the whole file. The page of
+[`security-disclosure`](../reference/packs/security-disclosure.md#with-github-community-health)
+says how the two packs install together. Files that a project maintains after
+the install, such as `.gitleaks.toml` or a licence policy, are not shared:
+the pack that owns one copies it with `skip-if-exists`.
 
 ### `cspell.json` and `.remarkrc.json`: lists that grow
 

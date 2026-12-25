@@ -6,7 +6,7 @@ The packs that LunaPack maintains in `projects/packs`. See [Pack scope, taxonomy
 
 This file is generated from the pack manifests. Run `node scripts/packs/generate-catalog.mjs` after you change a manifest.
 
-- Packs: 75 (79 releases)
+- Packs: 75 (77 releases)
 - Composites: 38
 - Parts: 37
 - Not directly installable: 10
@@ -55,7 +55,7 @@ No pack uses the `adopt-` prefix yet.
 | `github-gitleaks-workflow`           | 1.0.0          | Scan every pull request and every push to the default branch for secrets with Gitleaks in GitHub Actions.            | Composite | Yes                  | `security-secret-scanning-gitleaks@2.0.0`                                                                                                                                                     |
 | `github-license-check-workflow`      | 1.0.0          | Check dependency licences against the licence policy on every pull request in GitHub Actions.                        | Composite | Yes                  | `security-license-check@1.0.0`                                                                                                                                                                |
 | `github-oci-publish-workflow`        | 1.0.0          | Publish changed LunaPack directories to generic OCI registries with GitHub Actions.                                  | Composite | Yes                  | `github-publish-changed-packs@1.0.0`                                                                                                                                                          |
-| `github-open-source-baseline`        | 1.1.0          | Install community policies, issue forms, and contribution guidance.                                                  | Composite | Yes                  | `github-community-health@1.1.0`, `github-issue-forms@1.0.0`, `repository-contribution-guide@1.0.0`                                                                                            |
+| `github-open-source-baseline`        | 1.0.0          | Install community policies, issue forms, and contribution guidance.                                                  | Composite | Yes                  | `github-community-health@1.0.0`, `github-issue-forms@1.0.0`, `repository-contribution-guide@1.0.0`                                                                                            |
 | `github-pull-request-quality`        | 1.0.0          | Validate pull request titles and gate external GitHub checks.                                                        | Composite | Yes                  | `github-commitlint-workflow@1.0.0`, `github-pull-request-gate-workflow@1.0.0`                                                                                                                 |
 | `husky-commitlint`                   | 1.0.0          | Check every commit message with Commitlint from a Husky commit-msg hook.                                             | Composite | Yes                  | `husky@1.0.0`, `repository-commitlint@1.0.0`                                                                                                                                                  |
 | `husky-gitleaks`                     | 1.0.0          | Scan staged changes for secrets with Gitleaks from the Husky pre-commit hook.                                        | Composite | Yes                  | `husky@1.0.0`, `security-secret-scanning-gitleaks@2.0.0`                                                                                                                                      |
@@ -118,7 +118,7 @@ A part has no dependencies. Parts are grouped by family.
 
 | Pack                                        | Latest version | Description                                                                       | Role | Directly installable | Dependencies |
 | ------------------------------------------- | -------------- | --------------------------------------------------------------------------------- | ---- | -------------------- | ------------ |
-| `github-community-health`                   | 1.1.0          | Add parameterized conduct, security, and support policies.                        | Part | Yes                  | -            |
+| `github-community-health`                   | 1.0.0          | Add parameterized conduct, security, and support policies.                        | Part | Yes                  | -            |
 | `github-copilot-documentation-instructions` | 1.0.0          | Add scoped GitHub Copilot instructions for Markdown and documentation.            | Part | Yes                  | -            |
 | `github-copilot-setup-workflow`             | 1.0.0          | Configure optional ripgrep and RTK installation for GitHub Copilot coding agents. | Part | Yes                  | -            |
 | `github-issue-forms`                        | 1.0.0          | Add parameterized GitHub bug and feature issue forms.                             | Part | Yes                  | -            |
