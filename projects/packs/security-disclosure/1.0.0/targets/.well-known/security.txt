@@ -1,0 +1,8 @@
+# Where to report a security problem of this site, in the format of RFC 9116.
+# Renew "Expires" before that date. A file that has expired counts as missing.
+Contact: {{ securityContact }}
+Expires: {{ securityTxtExpires }}
+Preferred-Languages: {{ securityTxtLanguages }}
+{{~ if securityTxtCanonical != "" ~}}
+Canonical: {{ securityTxtCanonical }}
+{{~ end ~}}

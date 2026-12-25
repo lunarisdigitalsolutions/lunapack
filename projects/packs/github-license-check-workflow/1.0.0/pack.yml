@@ -1,0 +1,12 @@
+id: github-license-check-workflow
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check dependency licences against the licence policy on every pull request in GitHub Actions.
+tags: [github-actions, security, licenses, composite]
+packs:
+  - id: security-license-check
+    version: 1.0.0
+managedFiles:
+  - source: targets/.github/workflows/license-check.yml
+    target: .github/workflows/license-check.yml

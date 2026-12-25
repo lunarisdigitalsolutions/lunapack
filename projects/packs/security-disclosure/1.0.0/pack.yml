@@ -1,0 +1,49 @@
+id: security-disclosure
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Publish how to report a vulnerability, with a SECURITY.md and an optional security.txt that follows RFC 9116.
+tags: [security, disclosure, vulnerabilities]
+parameters:
+  securityContact:
+    type: string
+    required: true
+    displayName: Security contact
+    description: 'Where to report a vulnerability, as an address that starts with "mailto:" or "https://".'
+  securityTxt:
+    type: bool
+    default: false
+    displayName: Add security.txt
+    description: Also add .well-known/security.txt for a site that is reachable from the internet.
+  securityTxtExpires:
+    type: string
+    requiredWhen: securityTxt
+    displayName: security.txt expiry
+    description: 'When security.txt stops being valid, such as "2027-06-30T00:00:00Z". Choose a date less than a year ahead.'
+  securityTxtCanonical:
+    type: string
+    default: ''
+    displayName: security.txt address
+    description: 'The "https://" address at which the site serves security.txt. Leave it empty to write no Canonical field.'
+  securityTxtLanguages:
+    type: string
+    default: en
+    displayName: security.txt languages
+    description: The languages in which reports are read, as language tags separated by a comma and a space.
+managedFiles:
+  # Other packs may add their own section to the policy.
+  - source: fragments/SECURITY.md/security-disclosure.md
+    target: SECURITY.md
+    template: true
+    strategy:
+      type: merge
+      method: section
+  # Web roots differ. Remap this target to the folder that the site serves.
+  - source: targets/.well-known/security.txt
+    target: .well-known/security.txt
+    template: true
+    condition: securityTxt
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
