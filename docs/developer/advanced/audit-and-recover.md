@@ -138,8 +138,17 @@ luna audit --strict --format json
 ```
 
 The command returns the same exit code as text output. Standard output contains
-one JSON document for every exit code. Standard error contains the readable
-diagnostics.
+one JSON document for every exit code. Standard error does not repeat the
+findings of a result:
+
+| Exit code | Standard error                                                       |
+| --------- | -------------------------------------------------------------------- |
+| `0`       | Empty, also when the result has report-only or waived findings.      |
+| `2`       | One line with the number of violations.                              |
+| `1`       | The reason. The document has `result: null` and an empty `findings`. |
+
+If a target cannot be read, policy is already evaluated but there is no result.
+Standard error then also lists the policy findings.
 
 This is the result of `luna audit --strict --fail-fast --format json` for a
 project with a waived policy finding, a blocking policy finding, and a missing
@@ -256,9 +265,6 @@ For example, a missing link target has this subject:
 LunaPack reports one policy finding for each rule and subject. `origin` is
 descriptive text, not an identifier. For a policy finding it names one affected
 source, pack, or link, even when several use the same subject.
-
-Exit code `1` comes with `result: null` and no findings. Standard error contains
-the reason.
 
 Strict output has these limits:
 

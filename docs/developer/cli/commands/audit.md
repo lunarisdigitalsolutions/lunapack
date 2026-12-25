@@ -26,7 +26,9 @@ luna audit [--strict] [--fail-fast] [--format text|json]
 
 Machine-readable JSON is emitted on standard output; human-readable
 diagnostics are emitted on standard error. `--strict --format json` writes its
-own result with every inspected target and every strict finding. See
+own result with every inspected target and every strict finding. Standard error
+does not repeat these findings. Only when a target cannot be read, and there is
+no result, does it list the policy findings. See
 [Read strict findings as JSON](../../advanced/audit-and-recover.md#read-strict-findings-as-json).
 
 ## Project policy

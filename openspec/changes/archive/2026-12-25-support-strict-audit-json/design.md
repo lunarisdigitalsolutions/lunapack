@@ -61,6 +61,13 @@ The scan returns the number of recorded targets with its results. The scan is
 complete when every recorded target was inspected. With `--fail-fast` this is
 still true when the only drifted target is the last one.
 
+### Render after the evaluation
+
+Strict audit used to print policy findings before the file scan started. It now
+prints them after the scan, because both formats render one finished evaluation.
+The printed text and its order do not change. Printing earlier would need a
+callback from the evaluation that only text output uses.
+
 ### Keep policy findings when the scan fails
 
 An unreadable target is an operation error, so JSON output has `result: null`.

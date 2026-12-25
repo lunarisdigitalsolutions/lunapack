@@ -82,6 +82,9 @@ This decision supersedes ADR-0099. It replaces only the clause that rejects
 - Good, because CI gets enforcement and findings from one run.
 - Good, because both formats share one evaluation and cannot drift apart.
 - Good, because the change only adds fields and codes within schema version 1.
+- Neutral, because strict text output prints policy findings after the file scan
+  instead of before it. The scan result decides which output applies, so both
+  formats render a finished evaluation. The text itself does not change.
 - Bad, because `result` has two shapes for `command: "audit"`. Consumers of
   strict output check `mode`.
 - Bad, because a caller that relied on the former rejection now gets a result.
