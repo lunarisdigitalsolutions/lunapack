@@ -27,15 +27,6 @@ public sealed class PackPlanJsonMapperTests
     {
         var previous = new ManagedRootFile("x.txt", "x.txt", "x.txt", string.Empty);
         var plan = new PackUpdatePlan([
-            new WriteManagedRootFileUpdateAction(
-                _owner,
-                previous with
-                {
-                    TargetPath = "j.txt",
-                },
-                "/project/j.txt",
-                _contents
-            ),
             new PreserveManagedFileUpdateAction(
                 _owner,
                 previous with
@@ -91,7 +82,6 @@ public sealed class PackPlanJsonMapperTests
                     "g.txt skip",
                     "h.txt delete",
                     "i.txt preserve",
-                    "j.txt write",
                     "k.txt keep",
                 ],
                 CollectionOrdering.Matching
@@ -100,7 +90,24 @@ public sealed class PackPlanJsonMapperTests
         await Assert.That(files[0].LocalModification).IsEqualTo("preserved");
         await Assert.That(files[2].PreviousTargetPath).IsEqualTo("old/b.txt");
         await Assert.That(files[4].BackupPath).IsEqualTo("docs/c.txt.bak");
-        await Assert.That(files[11].LocalModification).IsEqualTo("preserved");
+        await Assert.That(files[10].LocalModification).IsEqualTo("preserved");
+    }
+
+    [Test]
+    public async Task MapInstall_WhenActionBelongsToLinks_DoesNotInventAName()
+    {
+        var plan = new PackUpdatePlan([
+            new WriteManagedRootFileUpdateAction(
+                _owner,
+                new ManagedRootFile("x.txt", "x.txt", "x.txt", string.Empty),
+                "/project/x.txt",
+                _contents
+            ),
+        ]);
+
+        await Assert
+            .That(() => PackPlanJsonMapper.MapInstall(CreateTrace(), _requested, plan, null))
+            .Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]

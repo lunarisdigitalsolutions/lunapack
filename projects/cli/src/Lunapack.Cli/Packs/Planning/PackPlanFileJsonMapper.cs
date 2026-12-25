@@ -105,7 +105,6 @@ internal static class PackPlanFileJsonMapper
             SkipManagedFileUpdateAction skip => ("skip", GetOwner(skip.ManagedFile)),
             DeleteManagedFileUpdateAction delete => ("delete", delete.PreviousOwner),
             PreserveManagedFileUpdateAction preserve => ("preserve", preserve.PreviousOwner),
-            WriteManagedRootFileUpdateAction write => ("write", write.Owner),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(action),
                 action.GetType().Name,
