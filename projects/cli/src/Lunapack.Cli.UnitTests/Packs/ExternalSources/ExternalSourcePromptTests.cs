@@ -36,7 +36,7 @@ public sealed class ExternalSourcePromptTests
     {
         var ansiConsole = new SpectreTestConsole();
         ansiConsole.Profile.Capabilities.Interactive = true;
-        ansiConsole.Input.PushKey(ConsoleKey.Enter);
+        ansiConsole.Input.PushKey(ConsoleKey.Y);
         var approver = new ConsoleExternalSourceApprover(
             new CliConsole(ansiConsole, CliLogLevel.Error)
         );

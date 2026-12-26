@@ -73,7 +73,8 @@ Run `luna sources list` to inspect configured sources. LunaPack records source
 configuration in `lunapack.yml` and the resolved Git commit in `lunapack-lock.yml`.
 Names are unique project identifiers used by trust commands. Ordinary updates
 remain on each lock record's configured source; an explicit version that exists
-only in another configured source requires confirmation before switching.
+only in another configured source requires confirmation before switching. That
+prompt defaults to no.
 
 When the same pack ID and version are available from multiple configured
 sources, Luna selects the earliest source listed in `lunapack.yml`. Install and

@@ -34,6 +34,9 @@ Project trust uses both `lunapack.yml` and the current user's project
 acknowledgement. Committing project trust alone does not authorize scripts for
 another user or checkout.
 
+Granting trust requires interactive confirmation. The prompt defaults to no, so
+pressing Enter changes nothing.
+
 ## Script denial
 
 ```powershell
@@ -43,7 +46,8 @@ luna trust scripts deny --global
 ```
 
 Reset denial with `luna trust scripts reset` and its matching scope. Interactive
-reset is required; noninteractive reset does not change state.
+reset is required and its prompt defaults to no; noninteractive reset does not
+change state.
 
 ## Exit behavior
 

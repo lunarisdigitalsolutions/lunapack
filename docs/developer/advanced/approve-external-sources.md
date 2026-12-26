@@ -15,14 +15,20 @@ The plan shows each pack alias, normalized source identity, reused workspace
 mapping, proposed source addition, and resulting file action. Check the
 repository, canonical ref, base path, and selected targets before approval.
 
+A dry run fetches the proposed content before you approve it. Luna puts it into a
+temporary folder and removes that folder afterwards. To prevent any contact with
+a repository, also during a dry run, deny it with a blocking
+[project policy](../cli/configuration-reference.md#project-policy).
+
 External-source approval is separate from lifecycle-script trust. Approving a
 source permits Luna to add source configuration and read selected content; it
 does not authorize scripts.
 
 ## Choose an approval path
 
-Interactive installation asks once for all conflict-free missing sources. You
-can accept or decline the complete proposal.
+Interactive installs and updates ask once for all conflict-free missing sources.
+You can accept or decline the complete proposal. The prompt defaults to no:
+pressing Enter declines it.
 
 Luna groups requirements by normalized source fingerprint: repository URL,
 canonical ref, and optional base path. Different pack aliases with the same
@@ -36,12 +42,42 @@ Preconfigure an equivalent source when its project-facing name matters.
 
 For reviewed automation, pass `--accept-sources`:
 
-Add it to the reviewed install command from the authoring workflow. Do not use
-it before inspecting the dry-run source proposal.
+Add it to the reviewed install or update command. Do not use it before inspecting
+the dry-run source proposal. Without an interactive terminal and without this
+option, a command that needs a new source exits with code `1`.
+
+Before approval, a real install or update resolves the declared ref with
+`git ls-remote`, so it contacts the repository, but it does not fetch the content.
+If the source is not approved, that install or update changes nothing. Luna
+processes several named packs and links in order and stops there. Items that it
+already completed in the same command stay changed.
 
 This option accepts only conflict-free additions. It does not bypass Git
 authentication, path validation, script trust, transaction handling, or a
 source-name conflict.
+
+## Review sources during updates
+
+A new pack version, or a new version of one of its dependencies, can require
+another source. `luna update` then asks for approval in the same way as
+`luna install`:
+
+```powershell
+luna update example-documentation-standard --dry-run
+luna update example-documentation-standard --accept-sources
+```
+
+Sources that `lunapack.yml` already configures need no new approval, and new
+commits on an approved ref do not either. A different repository URL, ref, or
+base path is a different source and needs approval. `luna outdated` never asks. It
+reports the reason `external source approval required` when an installed pack
+needs a new source without a newer version. It resolves the ref of that source but
+does not fetch the content.
+
+A source that no pack needs anymore stays in `lunapack.yml` and stays approved.
+Remove it with `luna sources rm`.
+
+## Resolve a source-name conflict
 
 When a proposed source name already identifies a different source, configure
 the required repository explicitly under another valid name, then retry:

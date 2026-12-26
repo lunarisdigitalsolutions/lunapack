@@ -98,6 +98,9 @@ luna trust pack dotnet-project --source engineering
 luna trust list
 ```
 
+Granting trust asks for confirmation. The prompt defaults to no: pressing Enter
+changes nothing.
+
 Omitting a scope stores trust in local-user settings for the current project.
 Use `--project` to persist portable trust in `lunapack.yml`, or `--global` to
 apply current-user trust across projects. These options are mutually exclusive.
@@ -143,8 +146,8 @@ luna trust scripts reset --global
 ```
 
 Reset warns and requires interactive confirmation because denial preserves
-positive grants and the last reset can reactivate them. Noninteractive reset
-fails without changing settings. During lifecycle work, Luna warns once per
+positive grants and the last reset can reactivate them. This prompt also defaults
+to no. Noninteractive reset fails without changing settings. During lifecycle work, Luna warns once per
 denied hook with pack, version, event, and all policy origins before processing
 instructions or managed files. The operation then continues without scripts.
 

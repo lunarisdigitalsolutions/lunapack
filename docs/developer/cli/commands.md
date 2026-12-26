@@ -598,8 +598,9 @@ modified obsolete targets. It never overrides a strategy for a target still
 declared by the new graph, and named link updates reject the option. Dry runs
 label both preservation and forced deletion. Luna aborts the transaction if a
 target changes after planning.
-Both install and update accept `--accept-sources` for conflict-free proposed
-source additions. `install`, `update`, and `uninstall` accept
+Both install and update require approval for proposed source additions and accept
+`--accept-sources` for conflict-free ones. A dry run lists them as
+`approval required` and never asks. `install`, `update`, and `uninstall` accept
 `--scripts <prompt|run|skip>`; `prompt` is the default and requires effective
 trust or interactive consent for each script hook. Interactive consent defaults
 to no. Authorized scripts report inherited environment variable names outside

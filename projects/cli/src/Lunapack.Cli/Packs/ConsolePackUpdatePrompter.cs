@@ -7,6 +7,7 @@ internal sealed class ConsolePackUpdatePrompter(CliConsole console) : IPackUpdat
 {
     public bool Confirm(AvailablePackUpdate update) =>
         console.Confirm(
-            $"Update {update.RequestedRoot.Id} {update.Current.Version} -> {update.Latest.Manifest.Version}?"
+            $"Update {update.RequestedRoot.Id} {update.Current.Version} -> {update.Latest.Manifest.Version}?",
+            defaultValue: true
         );
 }
