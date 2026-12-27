@@ -43,7 +43,7 @@ internal sealed class PackResultingStatePlanner(IFileSystem fileSystem)
 
         foreach (var (targetPath, contents) in resultingContents)
         {
-            UpdateManagedFileHash(nextLockFile, targetPath, contents);
+            UpdateManagedFileHash(fileSystem, nextLockFile, targetPath, contents);
         }
 
         return ManifestOperationResult<ProjectState>.Success(
@@ -292,7 +292,12 @@ internal sealed class PackResultingStatePlanner(IFileSystem fileSystem)
         ManagedFileStrategies.Default.TryGet(strategy.Type, strategy.Method, out var registered)
         && registered.StoresSectionEvidence;
 
-    public void UpdateManagedFileHash(ProjectLockFile lockFile, string targetPath, byte[] contents)
+    public static void UpdateManagedFileHash(
+        IFileSystem fileSystem,
+        ProjectLockFile lockFile,
+        string targetPath,
+        byte[] contents
+    )
     {
         var normalizedTargetPath = ProjectPath.Normalize(targetPath);
         var pathComparer = ProjectPath.ProjectRelativePathComparer(fileSystem);

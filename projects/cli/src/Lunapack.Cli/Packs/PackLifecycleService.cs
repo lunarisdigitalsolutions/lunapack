@@ -7,10 +7,8 @@ using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.ContentScreening;
 using Lunapack.Cli.Packs.ExternalSources;
-using Lunapack.Cli.Packs.Instructions;
 using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.ManagedFiles;
-using Lunapack.Cli.Packs.ManagedFiles.Strategies;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Policy;
@@ -51,7 +49,6 @@ internal sealed class PackLifecycleService(
         ?? new ProjectPolicyEvaluator();
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
         configuredSourceIgnoreService;
-    private readonly LifecycleHookPolicyStore _hookPolicyStore = configuredHookPolicyStore;
     private readonly LifecycleHookPlanner _hookPlanner = configuredHookPlanner ?? new(fileSystem);
     private readonly LifecycleHookAuthorizer _hookAuthorizer = configuredHookAuthorizer
         ?? new(
@@ -60,8 +57,22 @@ internal sealed class PackLifecycleService(
             new LifecycleCommandResolver(fileSystem),
             new ConsoleLifecycleHookConfirmer(console)
         );
-    private readonly LifecycleHookExecutor _hookExecutor = configuredHookExecutor
-        ?? new(fileSystem, console);
+    private readonly LifecycleHookDispatch _hookDispatch = new(
+        fileSystem,
+        configuredHookPolicyStore,
+        configuredHookExecutor ?? new(fileSystem, console),
+        console
+    );
+    private readonly PackManagedFileExecution _managedFileExecution = new(
+        fileSystem,
+        updateTransaction,
+        console
+    );
+    private readonly PackLifecycleCompensation _compensation = new(
+        fileSystem,
+        projectStateStore,
+        console
+    );
     private readonly ExternalSourceRequirementPlanner _externalSourceRequirementPlanner =
         configuredExternalSourceRequirementPlanner
         ?? new(
@@ -2441,7 +2452,10 @@ internal sealed class PackLifecycleService(
         }
 
         await using var materialization = prepared.Materialization;
-        if (FindUnsafeRemovalPath(projectDirectory, prepared.Plan) is { } unsafePathError)
+        if (
+            _managedFileExecution.FindUnsafeRemovalPath(projectDirectory, prepared.Plan) is
+            { } unsafePathError
+        )
         {
             return ManifestOperationResult<PackUninstallPlan>.Failure(unsafePathError);
         }
@@ -2483,31 +2497,6 @@ internal sealed class PackLifecycleService(
                 lifecycle,
                 "Unable to plan lifecycle hooks."
             );
-    }
-
-    /// <summary>
-    /// Repeats the path check that the removal makes for each file, so that a preview does not
-    /// promise a removal that the command refuses.
-    /// </summary>
-    private string? FindUnsafeRemovalPath(string projectDirectory, PackUninstallPlan plan)
-    {
-        try
-        {
-            foreach (var file in plan.Files.Where(file => file.Kind is not null))
-            {
-                ProjectMutationPathSecurity.EnsureNoAliases(
-                    fileSystem,
-                    projectDirectory,
-                    fileSystem.Path.GetFullPath(file.ManagedFile.TargetPath, projectDirectory)
-                );
-            }
-
-            return null;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return $"Unable to uninstall pack: {exception.Message}";
-        }
     }
 
     private async Task<ManifestOperationResult<PreparedPackUninstall>> PrepareUninstallAsync(
@@ -2794,27 +2783,6 @@ internal sealed class PackLifecycleService(
             );
     }
 
-    private ManifestOperationResult<PackUpdateTransaction.Rollback> ApplyManagedUpdate(
-        string projectDirectory,
-        PackUpdatePlan updatePlan,
-        Action<TimeSpan>? onManagedFileChangesApplied,
-        Action<PackUpdatePlan>? onUpdateApplied
-    )
-    {
-        var mutationStartedAt = Stopwatch.GetTimestamp();
-        var appliedUpdate = updateTransaction.Apply(projectDirectory, updatePlan);
-        if (appliedUpdate.Value is not { } rollback)
-        {
-            return ManifestOperationResult<PackUpdateTransaction.Rollback>.Failure(
-                appliedUpdate.Error ?? "Unable to apply pack update."
-            );
-        }
-
-        onManagedFileChangesApplied?.Invoke(Stopwatch.GetElapsedTime(mutationStartedAt));
-        onUpdateApplied?.Invoke(updatePlan);
-        return ManifestOperationResult<PackUpdateTransaction.Rollback>.Success(rollback);
-    }
-
     private async Task<int> ApplyUpdateAndSaveAsync(
         ProjectState state,
         ProjectConfiguration nextConfiguration,
@@ -2854,7 +2822,7 @@ internal sealed class PackLifecycleService(
             return _console.Fail(preMutation.Error);
         }
 
-        var appliedUpdate = ApplyManagedUpdate(
+        var appliedUpdate = _managedFileExecution.ApplyManagedUpdate(
             projectDirectory,
             updatePlan,
             onManagedFileChangesApplied,
@@ -2889,7 +2857,7 @@ internal sealed class PackLifecycleService(
         }
         finally
         {
-            rollbackResult = await RestoreFailedUpdateAsync(
+            rollbackResult = await _compensation.RestoreFailedUpdateAsync(
                 projectDirectory,
                 state,
                 isCheckpointPersisted,
@@ -2907,48 +2875,17 @@ internal sealed class PackLifecycleService(
         return _reporter.ReportUpdateCompletion(operationError, rollbackResult, updatePlan);
     }
 
-    private async Task<PackUpdateRollbackResult> RestoreFailedUpdateAsync(
-        string projectDirectory,
-        ProjectState state,
-        bool isCheckpointPersisted,
-        bool isPersisted,
-        ManifestSnapshot manifestSnapshot,
-        PackUpdateTransaction.Rollback rollback
-    )
-    {
-        if (isPersisted)
-        {
-            return new PackUpdateRollbackResult([]);
-        }
-
-        if (isCheckpointPersisted)
-        {
-            var restoredState = await projectStateStore.SaveAsync(
-                projectDirectory,
-                state.BeforeRenames ?? state
-            );
-            if (!restoredState.IsSuccess)
-            {
-                _console.Error(
-                    restoredState.Error
-                        ?? "Unable to restore project state after lifecycle failure."
-                );
-            }
-        }
-
-        RestoreManifestSnapshot(projectDirectory, manifestSnapshot);
-        return rollback.TryRestore();
-    }
-
-    private async Task<ManifestOperationResult<ManifestSnapshot>> PreparePreMutationAsync(
+    private async Task<
+        ManifestOperationResult<PackLifecycleCompensation.ManifestSnapshot>
+    > PreparePreMutationAsync(
         string projectDirectory,
         ProjectConfiguration nextConfiguration,
         AuthorizedLifecycleHooks? authorizedHooks,
         CancellationToken cancellationToken
     )
     {
-        var manifestSnapshot = CreateManifestSnapshot(projectDirectory);
-        var execution = await ExecuteHooksAsync(
+        var manifestSnapshot = _compensation.CreateManifestSnapshot(projectDirectory);
+        var execution = await _hookDispatch.ExecuteAsync(
             projectDirectory,
             nextConfiguration,
             authorizedHooks?.PreMutation ?? [],
@@ -2958,11 +2895,13 @@ internal sealed class PackLifecycleService(
         );
         if (execution.IsSuccess)
         {
-            return ManifestOperationResult<ManifestSnapshot>.Success(manifestSnapshot);
+            return ManifestOperationResult<PackLifecycleCompensation.ManifestSnapshot>.Success(
+                manifestSnapshot
+            );
         }
 
-        RestoreManifestSnapshot(projectDirectory, manifestSnapshot);
-        return ManifestOperationResult<ManifestSnapshot>.Failure(
+        _compensation.RestoreManifestSnapshot(projectDirectory, manifestSnapshot);
+        return ManifestOperationResult<PackLifecycleCompensation.ManifestSnapshot>.Failure(
             execution.Error ?? "Unable to execute pre-mutation lifecycle hooks."
         );
     }
@@ -3083,11 +3022,11 @@ internal sealed class PackLifecycleService(
             return (checkpoint.Error ?? "Unable to checkpoint project state.", false, false);
         }
 
-        var postExecution = await ExecuteHooksAsync(
+        var postExecution = await _hookDispatch.ExecuteAsync(
             projectDirectory,
             nextConfiguration,
             authorizedHooks?.PostMutation ?? [],
-            CreateManifestSnapshot(projectDirectory),
+            _compensation.CreateManifestSnapshot(projectDirectory),
             authorizedHooks?.ScriptsSkipped is true,
             cancellationToken
         );
@@ -3267,248 +3206,6 @@ internal sealed class PackLifecycleService(
         );
     }
 
-    private async Task<LifecycleHookExecutionResult> ExecuteHooksAsync(
-        string projectDirectory,
-        ProjectConfiguration configuration,
-        IReadOnlyList<AuthorizedLifecycleHook> hooks,
-        ManifestSnapshot manifestSnapshot,
-        bool scriptsSkipped,
-        CancellationToken cancellationToken
-    )
-    {
-        var previousStates =
-            new Dictionary<(string PackId, LifecycleHook Hook), LifecycleScriptState>();
-        EffectiveLifecycleHookPolicy? effectivePolicy = null;
-        foreach (var hook in hooks)
-        {
-            var key = (hook.Invocation.Pack.Manifest.Id, hook.Invocation.Hook);
-            if (!ShouldExecuteHook(hook, key, previousStates, scriptsSkipped))
-            {
-                continue;
-            }
-
-            if (hook.Script is not null && effectivePolicy is null)
-            {
-                var policy = await ResolveLifecycleHookPolicyAsync(projectDirectory, configuration);
-                if (policy.Value is not { } resolvedPolicy)
-                {
-                    return LifecycleHookExecutionResult.Failure(
-                        policy.Error ?? "Unable to resolve lifecycle hook policy."
-                    );
-                }
-
-                effectivePolicy = resolvedPolicy;
-            }
-
-            var execution = await DispatchHookAsync(
-                projectDirectory,
-                hook,
-                effectivePolicy,
-                cancellationToken
-            );
-            var integrity = VerifyManifestSnapshot(manifestSnapshot);
-            if (!integrity.IsSuccess)
-            {
-                if (!execution.IsSuccess)
-                {
-                    return execution.WithAdditionalError(
-                        integrity.Error ?? "Lifecycle hook changed project configuration."
-                    );
-                }
-
-                return LifecycleHookExecutionResult.Failure(
-                    integrity.Error ?? "Lifecycle hook changed project configuration."
-                );
-            }
-
-            if (!execution.IsSuccess)
-            {
-                if (hook.Invocation.IsScript)
-                {
-                    previousStates[key] =
-                        execution.Outcome == LifecycleHookOutcome.Cancelled
-                            ? LifecycleScriptState.Cancelled
-                            : LifecycleScriptState.Failed;
-                }
-
-                return execution;
-            }
-
-            if (hook.Invocation.IsScript)
-            {
-                previousStates[key] = LifecycleScriptState.Succeeded;
-            }
-        }
-
-        return LifecycleHookExecutionResult.Success();
-    }
-
-    private static bool ShouldExecuteHook(
-        AuthorizedLifecycleHook hook,
-        (string PackId, LifecycleHook Hook) key,
-        Dictionary<(string PackId, LifecycleHook Hook), LifecycleScriptState> previousStates,
-        bool scriptsSkipped
-    )
-    {
-        if (hook.Invocation.PlannedPreviousScriptState is { } plannedState)
-        {
-            previousStates[key] = plannedState;
-        }
-
-        var previousState = previousStates.GetValueOrDefault(key, LifecycleScriptState.None);
-        if (
-            hook.Invocation.RuntimeCondition is { } condition
-            && !condition.Evaluate(
-                hook.Invocation.ParameterValues
-                    ?? new Dictionary<string, ResolvedPackParameterValue>(StringComparer.Ordinal),
-                new(scriptsSkipped, previousState)
-            )
-        )
-        {
-            if (hook.Invocation.IsScript)
-            {
-                previousStates[key] = LifecycleScriptState.Ignored;
-            }
-
-            return false;
-        }
-
-        if (hook.Invocation.IsScript && hook.Script is null)
-        {
-            previousStates[key] = LifecycleScriptState.Skipped;
-            return false;
-        }
-
-        return true;
-    }
-
-    private async Task<
-        ManifestOperationResult<EffectiveLifecycleHookPolicy>
-    > ResolveLifecycleHookPolicyAsync(string projectDirectory, ProjectConfiguration configuration)
-    {
-        var loadedSettings = await _hookPolicyStore.LoadAsync();
-        if (loadedSettings.Value is not { } settings)
-        {
-            return ManifestOperationResult<EffectiveLifecycleHookPolicy>.Failure(
-                loadedSettings.Error ?? "Unable to load lifecycle hook policy."
-            );
-        }
-
-        var projectKey = CanonicalProjectPath.Resolve(fileSystem, projectDirectory);
-        if (projectKey.Value is not { } canonicalProjectKey)
-        {
-            return ManifestOperationResult<EffectiveLifecycleHookPolicy>.Failure(
-                projectKey.Error ?? "Unable to resolve the project path for lifecycle hook policy."
-            );
-        }
-
-        settings.Projects.TryGetValue(canonicalProjectKey, out var localProjectPolicy);
-        return ManifestOperationResult<EffectiveLifecycleHookPolicy>.Success(
-            LifecycleHookPolicyResolver.Resolve(
-                configuration.Trust.Scripts,
-                localProjectPolicy,
-                settings.Global
-            )
-        );
-    }
-
-    private async Task<LifecycleHookExecutionResult> DispatchHookAsync(
-        string projectDirectory,
-        AuthorizedLifecycleHook hook,
-        EffectiveLifecycleHookPolicy? effectivePolicy,
-        CancellationToken cancellationToken
-    )
-    {
-        if (hook.Script is { } script)
-        {
-            if (effectivePolicy is null)
-            {
-                return LifecycleHookExecutionResult.Failure(
-                    "Lifecycle hook execution policy was not prepared."
-                );
-            }
-
-            return await _hookExecutor.ExecuteAsync(
-                projectDirectory,
-                script,
-                effectivePolicy,
-                cancellationToken
-            );
-        }
-
-        if (hook.Invocation.Instruction is not { } instruction)
-        {
-            return LifecycleHookExecutionResult.Failure("Lifecycle instruction was not prepared.");
-        }
-
-        var verified = instruction.PackedFile.Verify(fileSystem);
-        if (!verified.IsSuccess)
-        {
-            return LifecycleHookExecutionResult.Failure(
-                verified.Error ?? "Packed lifecycle instruction integrity verification failed."
-            );
-        }
-
-        var result = new InstructionPresenter(_console).Present(
-            hook.Invocation.Pack.Manifest.Id,
-            instruction
-        );
-        return result.IsSuccess
-            ? LifecycleHookExecutionResult.Success()
-            : LifecycleHookExecutionResult.Failure(
-                result.Error ?? "Unable to present lifecycle instruction."
-            );
-    }
-
-    private ManifestSnapshot CreateManifestSnapshot(string projectDirectory)
-    {
-        var path = fileSystem.Path.Combine(
-            projectDirectory,
-            ProjectStateStore.ConfigurationFileName
-        );
-        return new ManifestSnapshot(path, fileSystem.File.ReadAllBytes(path));
-    }
-
-    private ManifestOperationResult<bool> VerifyManifestSnapshot(ManifestSnapshot snapshot)
-    {
-        var manifestIsUnchanged =
-            fileSystem.File.Exists(snapshot.Path)
-            && fileSystem.File.ReadAllBytes(snapshot.Path).SequenceEqual(snapshot.Contents);
-        if (manifestIsUnchanged)
-        {
-            return ManifestOperationResult<bool>.Success(true);
-        }
-
-        var projectDirectory = fileSystem.Path.GetDirectoryName(snapshot.Path)
-            ?? throw new IOException("Project manifest has no parent directory.");
-        ProjectMutationPathSecurity.ReplaceFile(
-            fileSystem,
-            projectDirectory,
-            snapshot.Path,
-            snapshot.Contents
-        );
-        return ManifestOperationResult<bool>.Failure(
-            $"Lifecycle hook changed '{ProjectStateStore.ConfigurationFileName}'; original contents were restored."
-        );
-    }
-
-    private void RestoreManifestSnapshot(string projectDirectory, ManifestSnapshot snapshot)
-    {
-        try
-        {
-            ProjectMutationPathSecurity.ReplaceFile(
-                fileSystem,
-                projectDirectory,
-                snapshot.Path,
-                snapshot.Contents
-            );
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _console.Error($"Unable to restore lunapack.yml: {exception.Message}");
-        }
-    }
-
     private async Task<int> DeleteAndSaveAsync(
         ProjectState previousState,
         ProjectState nextState,
@@ -3519,8 +3216,8 @@ internal sealed class PackLifecycleService(
         CancellationToken cancellationToken
     )
     {
-        var manifestSnapshot = CreateManifestSnapshot(projectDirectory);
-        var preExecution = await ExecuteHooksAsync(
+        var manifestSnapshot = _compensation.CreateManifestSnapshot(projectDirectory);
+        var preExecution = await _hookDispatch.ExecuteAsync(
             projectDirectory,
             previousState.Configuration,
             authorizedHooks?.PreMutation ?? [],
@@ -3530,12 +3227,12 @@ internal sealed class PackLifecycleService(
         );
         if (!preExecution.IsSuccess)
         {
-            RestoreManifestSnapshot(projectDirectory, manifestSnapshot);
+            _compensation.RestoreManifestSnapshot(projectDirectory, manifestSnapshot);
             return _console.Fail(preExecution.Error);
         }
 
-        var transaction = new UninstallTransactionState();
-        var snapshots = new List<ManagedFileSnapshot>();
+        var transaction = new PackLifecycleCompensation.UninstallTransactionState();
+        var snapshots = new List<PackLifecycleCompensation.ManagedFileSnapshot>();
         try
         {
             return await ExecuteUninstallTransactionAsync(
@@ -3555,7 +3252,7 @@ internal sealed class PackLifecycleService(
         }
         finally
         {
-            await RestoreFailedUninstallAsync(
+            await _compensation.RestoreFailedUninstallAsync(
                 projectDirectory,
                 previousState,
                 snapshots,
@@ -3570,14 +3267,14 @@ internal sealed class PackLifecycleService(
         ProjectState nextState,
         IReadOnlyList<PlannedManagedFileRemoval> managedFilesToRemove,
         AuthorizedLifecycleHooks? authorizedHooks,
-        ICollection<ManagedFileSnapshot> snapshots,
-        UninstallTransactionState transaction,
+        ICollection<PackLifecycleCompensation.ManagedFileSnapshot> snapshots,
+        PackLifecycleCompensation.UninstallTransactionState transaction,
         Action<TimeSpan>? onManagedFileChangesApplied,
         CancellationToken cancellationToken
     )
     {
         var mutationStartedAt = Stopwatch.GetTimestamp();
-        var removal = ApplyRemovals(
+        var removal = _managedFileExecution.ApplyRemovals(
             managedFilesToRemove,
             projectDirectory,
             nextState.LockFile,
@@ -3599,11 +3296,11 @@ internal sealed class PackLifecycleService(
         }
 
         transaction.IsCheckpointPersisted = true;
-        var postExecution = await ExecuteHooksAsync(
+        var postExecution = await _hookDispatch.ExecuteAsync(
             projectDirectory,
             nextState.Configuration,
             authorizedHooks?.PostMutation ?? [],
-            CreateManifestSnapshot(projectDirectory),
+            _compensation.CreateManifestSnapshot(projectDirectory),
             authorizedHooks?.ScriptsSkipped is true,
             cancellationToken
         );
@@ -3623,134 +3320,6 @@ internal sealed class PackLifecycleService(
 
         transaction.IsPersisted = true;
         return 0;
-    }
-
-    private ManifestOperationResult<bool> ApplyRemovals(
-        IReadOnlyList<PlannedManagedFileRemoval> removals,
-        string projectDirectory,
-        ProjectLockFile lockFile,
-        ICollection<ManagedFileSnapshot> snapshots
-    )
-    {
-        foreach (var removal in removals)
-        {
-            var appliedRemoval = ApplyRemoval(removal, projectDirectory, lockFile, snapshots);
-            if (!appliedRemoval.IsSuccess)
-            {
-                return appliedRemoval;
-            }
-        }
-
-        return ManifestOperationResult<bool>.Success(true);
-    }
-
-    private async Task RestoreFailedUninstallAsync(
-        string projectDirectory,
-        ProjectState previousState,
-        IReadOnlyList<ManagedFileSnapshot> snapshots,
-        UninstallTransactionState transaction,
-        ManifestSnapshot manifestSnapshot
-    )
-    {
-        if (transaction.IsPersisted)
-        {
-            return;
-        }
-
-        if (transaction.IsCheckpointPersisted)
-        {
-            var restoredState = await projectStateStore.SaveAllowingUnavailableSourcesAsync(
-                projectDirectory,
-                previousState.BeforeRenames ?? previousState
-            );
-            if (!restoredState.IsSuccess)
-            {
-                _console.Error(
-                    restoredState.Error
-                        ?? "Unable to restore project state after uninstall hook failure."
-                );
-            }
-        }
-
-        RestoreManifestSnapshot(projectDirectory, manifestSnapshot);
-        RestoreManagedFiles(projectDirectory, snapshots);
-    }
-
-    private ManifestOperationResult<bool> ApplyRemoval(
-        PlannedManagedFileRemoval removal,
-        string projectDirectory,
-        ProjectLockFile lockFile,
-        ICollection<ManagedFileSnapshot> snapshots
-    )
-    {
-        var managedFile = removal.ManagedFile;
-        var targetPath = fileSystem.Path.GetFullPath(managedFile.TargetPath, projectDirectory);
-        ProjectMutationPathSecurity.EnsureNoAliases(fileSystem, projectDirectory, targetPath);
-        if (!fileSystem.File.Exists(targetPath))
-        {
-            _console.Warning(
-                $"Managed target '{managedFile.TargetPath}' is missing during uninstall; removing ownership state."
-            );
-            return ManifestOperationResult<bool>.Success(true);
-        }
-
-        var targetContents = fileSystem.File.ReadAllBytes(targetPath);
-        snapshots.Add(new ManagedFileSnapshot(targetPath, targetContents));
-        if (removal.Kind == ManagedFileRemovalKind.Delete)
-        {
-            fileSystem.File.Delete(targetPath);
-            _console.Debug($"Deleted managed file '{managedFile.TargetPath}'.");
-            return ManifestOperationResult<bool>.Success(true);
-        }
-
-        return ApplySectionRemoval(
-            managedFile,
-            projectDirectory,
-            targetPath,
-            targetContents,
-            lockFile
-        );
-    }
-
-    private ManifestOperationResult<bool> ApplySectionRemoval(
-        ProjectLockFile.ManagedFile managedFile,
-        string projectDirectory,
-        string targetPath,
-        byte[] targetContents,
-        ProjectLockFile lockFile
-    )
-    {
-        var updatedContents = MergeSectionManagedFileStrategy.RemoveSection(
-            targetContents,
-            managedFile.Content
-        );
-        if (updatedContents.Value is not { } contents)
-        {
-            return ManifestOperationResult<bool>.Failure(
-                updatedContents.Error ?? "Unable to remove managed section."
-            );
-        }
-
-        ProjectMutationPathSecurity.ReplaceFile(fileSystem, projectDirectory, targetPath, contents);
-        _console.Debug($"Removed managed section from '{managedFile.TargetPath}'.");
-        _resultingStatePlanner.UpdateManagedFileHash(lockFile, managedFile.TargetPath, contents);
-        return ManifestOperationResult<bool>.Success(true);
-    }
-
-    private void RestoreManagedFiles(
-        string projectDirectory,
-        IReadOnlyList<ManagedFileSnapshot> snapshots
-    )
-    {
-        foreach (var snapshot in snapshots)
-        {
-            ProjectMutationPathSecurity.ReplaceFile(
-                fileSystem,
-                projectDirectory,
-                snapshot.Path,
-                snapshot.Contents
-            );
-        }
     }
 
     private List<string> CreateTargetDirectories(string targetPath)
@@ -3849,15 +3418,4 @@ internal sealed class PackLifecycleService(
         string TargetFilePath,
         bool SourceExists
     );
-
-    private sealed record ManagedFileSnapshot(string Path, byte[] Contents);
-
-    private sealed record ManifestSnapshot(string Path, byte[] Contents);
-
-    private sealed class UninstallTransactionState
-    {
-        public bool IsCheckpointPersisted { get; set; }
-
-        public bool IsPersisted { get; set; }
-    }
 }
