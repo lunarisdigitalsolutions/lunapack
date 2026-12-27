@@ -52,6 +52,9 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- `luna install` and `luna update` reject unknown option-like values after
+  `--remap-file` and `--remap-directory` before changing anything. Prefix a
+  dash-starting mapping source with `./` to use it as a path.
 - Local catalog discovery now warns about invalid pack manifests and continues
   with valid packs. The warning gives a readable source-relative pack directory
   for conservative ordinary names, or an opaque identifier for suspicious

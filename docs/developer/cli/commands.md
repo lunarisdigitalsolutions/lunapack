@@ -619,7 +619,8 @@ without changing script consent behavior. Uninstall also accepts repeatable
 the first reference. They exit with code `1` and change nothing when:
 
 - an option is unknown;
-- the value of `--destination`, `--parameter`, `--skip-variable`, or `--scripts`
+- the value of `--destination`, `--parameter`, `--skip-variable`, `--scripts`,
+  `--remap-file`, or `--remap-directory`
   starts with `-` or a typographic dash, as in `--destination --dry-run`,
   `-d=-D`, or `-d -1`. For a directory with such a name, put `./` before it:
   `--destination ./--dry-run`;
@@ -634,8 +635,8 @@ the first reference. They exit with code `1` and change nothing when:
   `--dry-run` for `install`, `--dry-run` or `--remove-modified` for `update`.
 
 The part of a `--parameter` value after `=` may start with a dash, as in
-`--parameter level=-1`. The source of a remapping may start with a dash too, so
-`--remap-file --name=value` is a remapping and not an unknown option.
+`--parameter level=-1`. To remap a source that starts with a dash, prefix it
+with `./`, for example `--remap-file ./--name=value`.
 
 For links, `install` and `update` ignore well-formed `--parameter` and
 `--skip-variable` values and `--no-variables`, and `install` ignores
