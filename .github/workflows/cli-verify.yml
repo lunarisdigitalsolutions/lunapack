@@ -167,6 +167,9 @@ jobs:
           runtime-identifier: ${{ matrix.runtimeIdentifier }}
           version: ${{ matrix.buildVersion }}
           publish-artifacts: 'true'
+          # Coverage makes the tests much slower, so one platform collects it. The others
+          # run the process tests against their published native binary.
+          should-collect-coverage: ${{ matrix.runtimeIdentifier == 'linux-x64' }}
 
       - name: Run CLI sanity check
         timeout-minutes: 10

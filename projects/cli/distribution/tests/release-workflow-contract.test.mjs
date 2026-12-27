@@ -681,6 +681,39 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
   )
 })
 
+test('Scenario_CliBuild_OnlyLinuxX64CollectsCoverage', () => {
+  assert.match(
+    verifyWorkflow,
+    /should-collect-coverage: \$\{\{ matrix\.runtimeIdentifier == 'linux-x64' \}\}/
+  )
+  for (const action of [buildAction, dotnetBuildAction]) {
+    assert.match(
+      action,
+      /should-collect-coverage:\r?\n.*\r?\n.*\r?\n\s+default: 'true'/
+    )
+  }
+  assert.match(
+    buildAction,
+    /should-collect-coverage: \$\{\{ inputs\.should-collect-coverage \}\}/
+  )
+  assert.match(
+    dotnetBuildAction,
+    /if \(\$collectCoverage -and \$target\.Phase -ne 'native'\) \{\s+'--coverage'/
+  )
+  // Without coverage, no report exists for these steps.
+  for (const step of [
+    'Generate test coverage report',
+    'Publish test coverage report'
+  ]) {
+    assert.match(
+      dotnetBuildAction,
+      new RegExp(
+        `- name: ${step}\\r?\\n\\s+if: \\$\\{\\{ inputs\\.should-collect-coverage == 'true' && steps\\.tests\\.outcome == 'success' \\}\\}`
+      )
+    )
+  }
+})
+
 test('Scenario_CliBuild_ProcessTestsRunAgainstPublishedBinary', () => {
   assert.match(
     buildAction,
@@ -700,7 +733,7 @@ test('Scenario_CliBuild_ProcessTestsRunAgainstPublishedBinary', () => {
   )
   assert.match(
     dotnetBuildAction,
-    /\$env:LUNAPACK_TEST_CLI_PATH = \$target\.Phase -eq 'native'/
+    /\$runsPublishedCli = -not \$collectCoverage -or \$target\.Phase -eq 'native'\s+\$env:LUNAPACK_TEST_CLI_PATH = \$runsPublishedCli \? \$publishedCliPath : \$null/
   )
   assert.match(dotnetBuildAction, /'\/\*\/\*\/\*\/\*\[Category=NativeBuild\]'/)
 
