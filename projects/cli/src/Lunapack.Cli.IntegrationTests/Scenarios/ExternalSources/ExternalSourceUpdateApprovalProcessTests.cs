@@ -20,7 +20,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Arguments("update")]
     [Arguments("update external other")]
     [Arguments("update other external")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenNewVersionAddsSourceWithoutApproval_ChangesNothing(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -38,7 +37,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external other", "external 0.9.0, other 0.9.0")]
     [Arguments("update other external", "external 0.9.0, other 1.0.0")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenPinnedPackNeedsApproval_KeepsOnlyEarlierUpdates(
         string command,
         string expectedPacks
@@ -71,7 +69,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Arguments("update old")]
     [Arguments("update new")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenReplacementAddsSourceWithoutApproval_ChangesNothing(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -99,7 +96,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update root")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenNewTransitiveDependencyHasSource_ChangesNothing(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -121,7 +117,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update root")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenDependencyAddsSourceWithoutApproval_ChangesNothing(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -141,7 +136,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenSourceIsApproved_AsksAgainOnlyForAnotherSource(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -169,7 +163,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenChangedSourceKeepsItsName_RequiresExplicitConfiguration()
     {
         using var repository = await CreateRepositoryAsync();
@@ -210,7 +203,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenInstalledVersionChangesSource_RequiresAndRecordsApproval(
         string command
     )
@@ -235,7 +227,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Preview_WhenNewVersionAddsSource_MatchesInstallAndGrantsNothing(
         string command
     )
@@ -267,7 +258,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external --dry-run")]
     [Arguments("install external --dry-run")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Preview_WhenSourceIsNotApproved_FetchesIntoRemovedTemporaryFolder(
         string command
     )
@@ -325,7 +315,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Outdated_WhenInstalledVersionAddsSource_ReportsItWithoutFetching()
     {
         using var repository = await CreateRepositoryAsync();

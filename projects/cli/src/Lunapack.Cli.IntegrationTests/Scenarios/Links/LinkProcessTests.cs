@@ -3,6 +3,14 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.Links;
 [Property("FileSystem", "Real")]
 public sealed class LinkProcessTests
 {
+    // The cache belongs to the user, so another process can delete its entries at any time.
+    private static readonly EnumerationOptions _cacheEnumeration = new()
+    {
+        RecurseSubdirectories = true,
+        IgnoreInaccessible = true,
+        AttributesToSkip = FileAttributes.None,
+    };
+
     [Test]
     public async Task LocalLink_WhenExactFileSelected_InstallsContentAndLockProvenance()
     {
@@ -329,7 +337,6 @@ public sealed class LinkProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task GitLink_WhenRefAdvances_UsesCacheAndDiffsSelectedContent()
     {
         using var workspace = new TestWorkspace();
@@ -380,7 +387,6 @@ public sealed class LinkProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task GitLink_WhenSecondLinkNeedsUncachedBlob_MaterializesIt()
     {
         using var workspace = new TestWorkspace();
@@ -560,7 +566,6 @@ public sealed class LinkProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task GitLink_WhenRefIsUnresolvedOrSelectionIsSymlink_PreservesProjectState()
     {
         using var workspace = new TestWorkspace();
@@ -722,7 +727,11 @@ public sealed class LinkProcessTests
         Directory.CreateDirectory(Path.Combine(repositoryPath, "agents"));
         var selectedPath = Path.Combine(repositoryPath, "agents", "expert.agent.md");
         File.WriteAllText(selectedPath, "main content");
-        await InitializeGitRepositoryAsync(repositoryPath, "Initial main content");
+        // The user-wide link cache is searched by commit, so the commit must be unique.
+        await InitializeGitRepositoryAsync(
+            repositoryPath,
+            $"Initial main content {Path.GetFileName(repositoryPath)}"
+        );
         await GitProcess.InvokeAsync(repositoryPath, "checkout", "--quiet", "-b", "release");
         File.WriteAllText(selectedPath, "release content");
         await CommitAllAsync(repositoryPath, "Release content");
@@ -850,7 +859,7 @@ public sealed class LinkProcessTests
     private static string FindCacheMetadata(string commit)
     {
         return Directory
-            .EnumerateFiles(GetGitLinkCacheRoot(), "metadata.json", SearchOption.AllDirectories)
+            .EnumerateFiles(GetGitLinkCacheRoot(), "metadata.json", _cacheEnumeration)
             .Single(path => string.Equals(GetCachedCommit(path), commit, StringComparison.Ordinal));
     }
 
@@ -863,7 +872,7 @@ public sealed class LinkProcessTests
         }
 
         var metadataPath = Directory
-            .EnumerateFiles(cacheRoot, "metadata.json", SearchOption.AllDirectories)
+            .EnumerateFiles(cacheRoot, "metadata.json", _cacheEnumeration)
             .SingleOrDefault(path =>
                 string.Equals(GetCachedCommit(path), commit, StringComparison.Ordinal)
             );

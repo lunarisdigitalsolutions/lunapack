@@ -2,7 +2,6 @@ using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
 
 namespace Lunapack.Cli.UnitTests;
 
-[NotInParallel]
 public sealed class CliHelpDocumentationTests
 {
     private static readonly HelpContract[] _commands =

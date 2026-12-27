@@ -4,7 +4,6 @@ using Lunapack.Cli.Sources.Git;
 
 namespace Lunapack.Cli.UnitTests.Sources.Git;
 
-[NotInParallel]
 public sealed class GitProcessRunnerBoundedOutputTests
 {
     private const int DiagnosticCaptureCharacters = 64 * 1024;
