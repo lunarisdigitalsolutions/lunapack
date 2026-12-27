@@ -52,6 +52,11 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- Local catalog discovery now warns about invalid pack manifests and continues
+  with valid packs. The warning gives a readable source-relative pack directory
+  for conservative ordinary names, or an opaque identifier for suspicious
+  paths, along with a safe reason and validation command; previously it
+  appeared only at debug level.
 - Human diagnostics on stderr in JSON and SBOM modes no longer contain escaped
   line breaks inserted in long messages or paths. Control characters in the
   messages themselves are still escaped.
