@@ -413,16 +413,21 @@ $env:LUNA_CLI = 'C:\path\to\luna.exe'
 node --test scripts/packs/tests/starter-repository.test.mjs
 ```
 
-It runs two cases: the default tier with Dependabot, and the `advanced` tier
-with Renovate. Each case checks, in this order:
+It runs two cases: the default tier with Dependabot and without a code
+owner, and the `advanced` tier with Renovate and `defaultOwner`. Each case
+checks, in this order:
 
-- **Files.** The files of the tier and the update tool are there, and the
-  files of the other tier, the other tool, and the packs that the starter
-  leaves out are not. Every JSON and YAML file can be read. `.mcp.json` has
-  an empty server list. `README.md` and `AGENTS.md` have the project name as
-  their one title, and the README sections are in the order of the packs.
+- **Files.** The files of the tier, the update tool, and the code owner are
+  there, and the files of the other tier, the other tool, and the packs that
+  the starter leaves out are not. Every JSON and YAML file can be read.
+  `.mcp.json` has an empty server list. `README.md` and `AGENTS.md` have the
+  project name as their one title, and the README sections are in the order
+  of the packs.
+- **Instructions.** The install prints the instruction of the starter, and
+  not those of the parts that the starter references.
 - **Ruleset and gate.** The one required status check in the ruleset file is
-  the name of the job in `required-check.yml`.
+  the name of the job in `required-check.yml`. The ruleset requires a review
+  by a code owner exactly when the `CODEOWNERS` file is installed.
 - **Settings scripts.** `apply-ruleset.ps1` and `sync-labels.ps1` run without
   `-Apply` against the stand-in for the GitHub CLI of the
   [governance test](#github-governance-test). Each must end with 1, report a
@@ -431,7 +436,7 @@ with Renovate. Each case checks, in this order:
   `-Apply`.
 - **Packages and Git.** `npm install` works and enables the hooks. After
   `git add --all`, Git ignores only `node_modules/`, `.husky/_/`, and
-  `.tools/`, and tracks every installed file.
+  `.tools/`, and tracks every installed file and `package-lock.json`.
 - **Root tasks.** `init.ps1`, `format.ps1`, `lint.ps1`, and `test.ps1` end
   with 0, and the format task changes no file.
 - **Commits.** A commit with a message that is not conventional is rejected.
@@ -439,15 +444,40 @@ with Renovate. Each case checks, in this order:
   leaves a clean working folder.
 - **Update titles.** The titles that the selected update tool gives its pull
   requests pass the installed commit rules.
-- **Pull request checks.** `eng/github/format-check.ps1` passes on the first
-  commit. `eng/github/workflow-hygiene.ps1` passes over every installed
-  workflow, and the counts of its three checks match the installed files.
+- **Workflow steps.** The first commit becomes `origin/main`, and a branch
+  adds a second commit, as in a first pull request. The test then reads
+  every file in `.github/workflows/` and runs each step that has a command,
+  with the shell and the environment of the step: `npm ci`, the format check
+  of the changed files, the dependency scan, the secret scan of the history,
+  and the workflow check. Each must end with 0. The list comes from the
+  installed files, so the test runs the steps of a workflow that a later
+  version adds without a change. A step with a condition or a value that the
+  test cannot read fails the test. One command is not run and is named in
+  `notLocal` with the reason: the script of the gate job, which asks GitHub
+  for the checks of a commit. The counts of the workflow check must match
+  the installed files.
 
-The setup of the stand-in is in
-`scripts/packs/tests/support/github-stub.mjs`, which the governance test uses
-as well. The [composite fixture tests](#composite-fixture-tests) cover what
-this test leaves out: the other tiers and update tools, a repository that
-already has the files, the second install, and the uninstall.
+Two more tests are in the same file:
+
+- **Code owners.** For each tier, an install without `defaultOwner` writes
+  no `CODEOWNERS` file and leaves `require_code_owner_review` false, and an
+  install with it writes the file and sets the rule to true. An install that
+  passes `requireCodeOwnerReview` stops, because the starter sets the value.
+- **Licence check.** The starter leaves `github-license-check-workflow` out,
+  because the licence check reports three packages of the installed tools.
+  The test pins this state. At `core`, `license-check.ps1` must end with 1
+  and name exactly the packages in `licenceFindings`. The test then adds the
+  exception entries from the JSON block of the pack page, and the script
+  must end with 0. Last, it installs the workflow pack and runs the workflow
+  steps again. When a new version of a tool changes the list, correct
+  `licenceFindings` and the pack page together. When the check passes
+  without an exception, a new version of the starter can include the
+  workflow.
+  The setup of the stand-in is in
+  `scripts/packs/tests/support/github-stub.mjs`, which the governance test uses
+  as well. The [composite fixture tests](#composite-fixture-tests) cover what
+  this test leaves out: the other tiers and update tools, a repository that
+  already has the files, the second install, and the uninstall.
 
 A part that makes a check fail here is corrected in the part, with a new
 version. The starter adds no file to hide it, and the test gets no list of
@@ -455,9 +485,9 @@ accepted findings.
 
 The test needs the Luna CLI, PowerShell 7, Git, the npm registry, and the
 releases of Gitleaks, actionlint, and zizmor on GitHub. The first case
-downloads the three tools with the scripts of the packs, and the second case
-gets a copy. Each case installs its Node.js packages, because the tiers have
-different ones. The last run took about four minutes on Windows. Without
+downloads the three tools with the scripts of the packs, and the later ones
+get a copy. Each case installs its Node.js packages, because the tiers have
+different ones. The last run took about five minutes on Windows. Without
 `LUNA_CLI` or `pwsh` the cases are skipped locally and fail in CI.
 
 ## Continuous integration

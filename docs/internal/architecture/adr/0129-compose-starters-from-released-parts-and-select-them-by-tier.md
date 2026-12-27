@@ -63,23 +63,43 @@ every file and one meaning for every tier.
 - **Tier.** A starter declares `tier` with the values and the default of
   ADR-0125, and every foundation in it gets the same value through the
   shared parameter name. A part outside a foundation belongs to the tier in
-  which a repository first needs it. A part that runs a check of a
-  foundation in a pipeline has the tier of that check. A part that pays off
-  only with several teams, or that needs a value which a first install does
-  not have, belongs to a higher tier.
-- **Parameters.** A starter declares a parameter in three cases only: the
+  which every repository of the scenario first needs it. A part that runs a
+  check of a foundation in a pipeline has the tier of that check. A tier is
+  a step in the life of a project. It is not a switch for a part that only
+  some repositories need.
+- **Conditional parts.** A part that a repository needs only under a
+  condition that the starter cannot see, such as several teams in one
+  repository, is switched by a parameter and is the same at every tier. The
+  parameter is the value that the part needs anyway, it has no default, and
+  the reference has a condition on the value being given. In
+  `starter-repository`, `defaultOwner` installs `repository-codeowners` at
+  any tier, and without it the starter installs no `CODEOWNERS` file. A
+  tier does not switch such a part, because the condition can hold on the
+  first day and can stay false in a mature project.
+- **Parameters.** A starter declares a parameter in four cases only: the
   value is needed for the installed result to pass its own checks
   (`projectName`), the parts offer alternatives of which one must be chosen
-  (`updater`), or the starter changes the default of a part to fit what it
-  installs (`ecosystems`). It does not declare a parameter of a part again
-  for another reason. A parameter that a part requires at a higher tier
-  stays with the part, as
+  (`updater`), the starter changes the default of a part to fit what it
+  installs (`ecosystems`), or the value switches a conditional part
+  (`defaultOwner`). It does not declare a parameter of a part again for
+  another reason. A parameter that a part requires at a higher tier stays
+  with the part, as
   [ADR-0126](0126-run-security-scans-as-scripts-with-one-exit-contract.md)
   says for the foundations. The part is then the one place that says when
   the value is required, and the same `-p` works in the starter install and
   in a later install of the part.
 - **Bindings.** A starter binds a parameter of a part to its own value only
-  to connect two parts, as the title of `AGENTS.md` and the README title.
+  to connect two parts, as the title of `AGENTS.md` and the README title,
+  or to keep two parts consistent. `starter-repository` sets
+  `requireCodeOwnerReview` of `github-ruleset` to true exactly when it
+  installs the code owners, because a `CODEOWNERS` file without that rule
+  only asks for a review. A bound parameter is no longer accepted on the
+  command line of the starter.
+- **Instructions.** The instruction of a starter is the one list of steps
+  after the install. The starter turns off the install instruction of every
+  part that it references, with `disabledHooks`, and its own instruction
+  covers what they said. This reaches the direct references only. The parts
+  inside a foundation still print their instructions.
 - **Order.** The references are in the order in which the sections of shared
   files must appear: the repository foundation first, then the other
   foundations, then the parts.
@@ -89,7 +109,13 @@ every file and one meaning for every tier.
   every check that the starter installs passes with it. A part that fails
   one, or that writes a file of another part without a merge, is left out.
   The page of the starter names it and the reason, and a new version of the
-  part brings it in with a new version of the starter.
+  part brings it in with a new version of the starter. This holds for a
+  check that fails on the tools which the starter itself installs:
+  `starter-repository@1.0.0` leaves out `github-license-check-workflow`,
+  because the licence check of `security-license-check@1.0.0` reports three
+  packages of the documentation tools right after the install. The script
+  still arrives with the `core` tier of the security foundation, and the
+  page gives the steps that turn the workflow on.
 - **Nothing outside the project.** A starter applies nothing. Its
   instruction and its page list the steps that a person runs after the
   first push.
@@ -102,6 +128,13 @@ every file and one meaning for every tier.
 - Bad, because `starter-repository@1.0.0` installs no check of pull request
   titles: the workflow of `github-commitlint-workflow@1.0.0` has findings of
   the workflow check that the starter installs.
+- Bad, because `starter-repository@1.0.0` runs no licence check in a
+  pipeline, and its `core` and `advanced` tiers add no part to what the
+  foundations install.
+- Bad, because a repository without `defaultOwner` has no named reviewer for
+  the configuration of coding agents.
+- Bad, because the instructions of the parts inside the foundations still
+  print before the instruction of the starter.
 - Bad, because a starter has many direct references, more than the review
   prompt for broad packs suggests.
 - Bad, because a consumer cannot leave out one part of a tier.
@@ -111,13 +144,27 @@ every file and one meaning for every tier.
 
 Review confirms that the manifest of a `starter-` composite has no
 `managedFiles`, declares `tier` as ADR-0125 says, and declares no other
-parameter outside the three cases.
+parameter outside the four cases.
 `scripts/packs/tests/starter-repository.test.mjs` installs the starter once
 into an empty Git repository, for the default and the highest tier, and
-fails when a root task, a commit through the hooks, the format check, or the
-workflow check does not pass, or when Git ignores an installed file. The
-composite fixture tests install it once for each tier and each update tool
-through `variants`, and no entry in `knownFailures` is allowed for a starter.
+fails when a root task or a commit through the hooks does not pass, or when
+Git ignores an installed file. It then reads every installed workflow file
+and runs each step that has a command, as for a first pull request, and
+fails when one does not end with 0. A workflow that a later version adds is
+therefore run without a change to the test. Only the step of the gate job is
+not run, because it asks GitHub for the checks of a commit.
+
+The same file has two more tests. One installs each tier with and without
+`defaultOwner` and fails when the `CODEOWNERS` file and the review rule of
+the ruleset do not appear together. The other pins the state of the licence
+check: at `core`, the script must end with 1 and name exactly the three
+known packages, and must end with 0 after the exception entries from the
+pack page are added. It fails when the state changes in either direction, so
+that the page and the decision to leave the workflow out are looked at again.
+
+The composite fixture tests install the starter once for each tier, each
+update tool, and with a code owner through `variants`, and no entry in
+`knownFailures` is allowed for a starter.
 See [Maintained pack checks](../../development/pack-checks.md#repository-starter-test).
 
 ## Pros and Cons of the Options

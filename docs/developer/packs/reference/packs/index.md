@@ -85,8 +85,9 @@ GitHub Actions, and you install them next to it:
 
 These packs set up how a repository on GitHub is reviewed, merged, and kept
 up to date. Each pack installs on its own, and
-[`starter-repository`](starter-repository.md) installs them together. None of
-them changes a setting on GitHub during the install.
+[`starter-repository`](starter-repository.md) installs them together, with
+one of the two update tools, and with the code owners when you name an owner.
+None of them changes a setting on GitHub during the install.
 
 Review:
 
