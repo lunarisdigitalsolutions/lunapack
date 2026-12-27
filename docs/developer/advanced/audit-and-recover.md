@@ -131,6 +131,9 @@ are operation errors and return `1`.
 
 ## Read strict findings as JSON
 
+This contract is newer than the published v1.13.0 release, which rejects
+`--strict --format json`. Use strict text output with that release.
+
 Add `--format json` to enforce the audit and read its findings from one run:
 
 ```powershell

@@ -390,6 +390,11 @@ Actions](../advanced/publish-private-packs.md).
 
 ## Machine-readable command output
 
+The lifecycle plan and strict audit JSON contracts described below are newer
+than published v1.13.0. That release rejects those combinations. See the
+[v1.13.0 automation matrix](../automation.md#command-matrix-for-v1130) before
+using this reference with a pinned release.
+
 The root `luna audit`, `luna discover`, `luna outdated`, `luna search <term>`,
 and `luna validate <pack-reference>` commands default to their existing text
 format. Pass `--format json` for one

@@ -1,8 +1,8 @@
 # Use LunaPack in automation
 
-Run Luna in CI with pinned inputs and explicit noninteractive policies. This
-guide shows a repeatable validation and preview workflow for a pack from a Git
-source.
+Run Luna in CI with pinned inputs and explicit noninteractive policies. The
+examples and matrix below target the published **v1.13.0** CLI. The reference
+also describes later changes that may not yet be in a published release.
 
 ## Prerequisites
 
@@ -34,27 +34,37 @@ checkout paths does not transfer project acknowledgement.
 
 ## Preview a pack
 
-Initialize a fixture project, add a source pinned to a reviewed full commit ID,
-then preview an exact pack release:
+In a new, empty fixture directory, initialize a project, add a source pinned to
+a full commit ID, validate a pinned release, then preview it. This example uses
+PowerShell 7 and Luna v1.13.0. Review the source and pack before using them:
 
 ```powershell
-$sourceCommit = 'REPLACE_WITH_FULL_COMMIT_SHA'
-luna init
+$env:LUNAPACK_USER_PROFILE = "$PWD/.ci-profile"
+$sourceCommit = '30a2164ba52bcc1be7a0ac1bea22ecb05755957e'
+luna init --suppress-next-steps
+if ($LASTEXITCODE -ne 0) { throw 'init failed' }
 luna sources add github engineering `
   lunarisdigitalsolutions/lunapack `
   --ref $sourceCommit `
-  --path projects/packs
-luna install dotnet-project@1.0.0 `
+  --path projects/packs --suppress-next-steps
+if ($LASTEXITCODE -ne 0) { throw 'source registration failed' }
+luna validate dotnet-gitignore@1.0.0 --format json `
+  --suppress-next-steps 1> validate.json 2> validate.err
+$code = $LASTEXITCODE
+if ($code -ne 0) { throw "validate failed ($code); see validate.err" }
+$validation = Get-Content -Raw validate.json | ConvertFrom-Json
+if ($validation.schemaVersion -ne 1 -or $validation.command -ne 'validate' -or
+    $validation.result.valid -ne $true) { throw 'unexpected validation result' }
+luna install dotnet-gitignore@1.0.0 `
   --dry-run `
   --skip-parameters `
   --scripts skip `
   --skip-instructions `
   --suppress-next-steps
+if ($LASTEXITCODE -ne 0) { throw 'preview failed' }
 ```
 
-Replace `REPLACE_WITH_FULL_COMMIT_SHA` with a commit available from your source,
-and replace the pack release with a version available at that commit. The dry
-run resolves and preflights changes without writing managed files or changing
+The dry run resolves and preflights changes without writing managed files or changing
 LunaPack state. `--skip-parameters` suppresses prompts but still applies declared
 defaults and explicit values; the preview fails if a required parameter remains
 unresolved. Initialization and source registration do write `lunapack.yml` and
@@ -82,16 +92,62 @@ Noninteractive instruction hooks print all prepared content without pausing.
 Add `--skip-instructions` when the job must suppress that output or performs the
 manual steps elsewhere. This option does not change script behavior.
 
+## Command matrix for v1.13.0
+
+| Command | JSON and exit behavior | Offline or combination limits |
+| --- | --- | --- |
+| `discover`, `search` | `--format json`; `0` includes empty results, failures are nonzero. | Catalog loading can access configured sources. |
+| `validate <pack>` | `--format json`; `0` for valid, nonzero for invalid or failed validation. | The separate `pack validate` has no `--format`. |
+| `audit` | `--format json` is report-only; findings alone do not fail it. | `--strict --format json` is rejected in v1.13.0. |
+| `audit --strict` | Text only: `0` clean, `2` drift or missing targets, `1` invalid usage or unreadable state. | `--fail-fast` requires `--strict`. |
+| `outdated` | `--format json`; `0` for a completed check, nonzero for failure. | `--offline` avoids remote checks; `remoteRefsChecked` is `false`, so it is not proof of freshness. |
+| `install`, `update`, `uninstall` | Text output, including dry runs; `0` success, nonzero failure. | v1.13.0 rejects `--format`; link previews are unsupported. |
+| `sbom` | Raw standards-based JSON, not the diagnostic envelope; `0` success, nonzero failure. | Reads lock state without remote access or rehashing files. |
+
+JSON commands write the document to stdout and diagnostics to stderr. Keep the
+streams separate: never merge stderr into JSON or assume an error has a usable
+result. Check the process exit code and `schemaVersion` before consuming a
+result; validation can produce `result: null` on failure. See the
+[machine-readable contract](cli/commands.md#machine-readable-command-output)
+for fields, compatibility and command-specific errors. Protect diagnostic logs
+and output artifacts: paths and source details can be sensitive.
+
+For an offline check in the same fixture:
+
+```powershell
+luna outdated --offline --format json --suppress-next-steps `
+  1> outdated.json 2> outdated.err
+$code = $LASTEXITCODE
+if ($code -ne 0) { throw "outdated failed ($code); see outdated.err" }
+$report = Get-Content -Raw outdated.json | ConvertFrom-Json
+if ($report.schemaVersion -ne 1 -or $report.command -ne 'outdated' -or
+    $null -eq $report.result -or $report.result.remoteRefsChecked -ne $false) {
+  throw 'unexpected offline result'
+}
+```
+
+For a strict integrity gate on an installed workspace, run
+`luna audit --strict`; distinguish exit `2` from operational failure `1`.
+Ordinary audit findings are not a substitute for this gate.
+
+## Later CLI changes
+
+After v1.13.0, strict audit JSON ([#148](https://github.com/lunarisdigitalsolutions/lunapack/issues/148))
+and lifecycle dry-run JSON ([#149](https://github.com/lunarisdigitalsolutions/lunapack/issues/149))
+were implemented on the development line. Check the release notes and installed
+help before relying on them. Their contracts and restrictions are documented in
+[strict audit JSON](advanced/audit-and-recover.md#read-strict-findings-as-json)
+and [lifecycle plans](cli/commands/lifecycle.md#read-a-plan-as-json).
+In particular, update previews requiring a new source need `--accept-sources`;
+this is not proof that the real update stops at the same place. Source switches
+still require interactive confirmation. These changes do not make a preview an
+authorization to apply.
+
 ## Handle results
 
 Successful commands return exit code `0`. Invalid input, validation or
 resolution failures, denied trust, and Git, filesystem, or state-write failures
 return a nonzero code. Retain the human-readable logs for diagnosis.
-
-Some commands also provide JSON output with stable codes. For example,
-`luna install`, `luna update`, and `luna uninstall` print their plan with
-`--dry-run --format json`. See
-[Read a plan as JSON](cli/commands/lifecycle.md#read-a-plan-as-json).
 
 Add `--workspace <directory>` when the project is not the process working
 directory. Add `--suppress-next-steps` to omit contextual guidance from logs.

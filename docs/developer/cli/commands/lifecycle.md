@@ -86,6 +86,9 @@ limit.
 
 ## Read a plan as JSON
 
+This contract is newer than the published v1.13.0 release, which rejects
+`--format` on lifecycle commands. Check your installed version and help first.
+
 `luna install`, `luna update`, and `luna uninstall` accept `--format json`
 together with `--dry-run`. A script can then check what the command would do
 before it runs it:
