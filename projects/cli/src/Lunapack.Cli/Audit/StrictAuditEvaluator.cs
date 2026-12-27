@@ -35,7 +35,7 @@ internal sealed class StrictAuditEvaluator(
         return inspected.Value is { } integrity
             ? new StrictAuditResult(
                 new StrictAuditEvaluation(
-                    GetEnforcement(state.Configuration.Policy),
+                    ProjectPolicyJsonMapper.GetEnforcement(state.Configuration.Policy),
                     policy,
                     integrity,
                     failFast
@@ -45,8 +45,4 @@ internal sealed class StrictAuditEvaluator(
             )
             : new StrictAuditResult(null, policy, inspected.Error);
     }
-
-    // An evaluation without findings does not keep the configured mode.
-    private static string? GetEnforcement(ProjectPolicy? policy) =>
-        policy is null ? null : policy.Enforcement ?? ProjectPolicy.EnforcementModes.Report;
 }

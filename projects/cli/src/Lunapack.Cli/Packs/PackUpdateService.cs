@@ -95,14 +95,16 @@ internal sealed class PackUpdateService(
             return UpdateResult.Failure(loadedState.Error ?? "Unable to load project state.");
         }
 
+        options.Trace?.State = state;
         if (state.Configuration.Sources.Count == 0)
         {
             return UpdateResult.Failure("No sources are configured.");
         }
 
-        if (FindPolicyError(state, scriptMode) is { } policyError)
+        var policy = EnforcePolicy(state, scriptMode, options.Trace);
+        if (!policy.IsSuccess)
         {
-            return UpdateResult.Failure(policyError);
+            return UpdateResult.FailureFrom(policy, "Project policy blocked the update.");
         }
 
         var migration = await MigrateRenamesAsync(projectDirectory, state, packReference);
@@ -112,6 +114,7 @@ internal sealed class PackUpdateService(
         }
 
         state = migratedState;
+        options.Trace?.State = state;
         packReference = packReference is null
             ? null
             : PackRenameMigrator.Translate(packReference, state.Renames);
@@ -120,11 +123,7 @@ internal sealed class PackUpdateService(
             return UpdateResult.Failure(otherVersion);
         }
 
-        selectedUpdateIds = selectedUpdateIds
-            ?.Select(id =>
-                PackRenameMigrator.Translate(new PackReference(id, null), state.Renames).Id
-            )
-            .ToHashSet(StringComparer.Ordinal);
+        selectedUpdateIds = TranslateSelectedUpdateIds(state, selectedUpdateIds);
         var catalog = await BrowseUpdateCatalogAsync(
             projectDirectory,
             state,
@@ -168,6 +167,16 @@ internal sealed class PackUpdateService(
             );
     }
 
+    private static HashSet<string>? TranslateSelectedUpdateIds(
+        ProjectState state,
+        IReadOnlySet<string>? selectedUpdateIds
+    ) =>
+        selectedUpdateIds
+            ?.Select(id =>
+                PackRenameMigrator.Translate(new PackReference(id, null), state.Renames).Id
+            )
+            .ToHashSet(StringComparer.Ordinal);
+
     private Task<ManifestOperationResult<ProjectState>> MigrateRenamesAsync(
         string projectDirectory,
         ProjectState state,
@@ -182,16 +191,22 @@ internal sealed class PackUpdateService(
                 : null
         );
 
-    private string? FindPolicyError(ProjectState state, ScriptExecutionMode scriptMode)
+    private ManifestOperationResult<bool> EnforcePolicy(
+        ProjectState state,
+        ScriptExecutionMode scriptMode,
+        PackPlanTrace? trace
+    )
     {
         var policy = _policyEvaluator.EvaluateConfiguration(state.Configuration, scriptMode);
         if (policy.Value is not { } policyEvaluation)
         {
-            return policy.Error ?? "Unable to evaluate project policy.";
+            return ManifestOperationResult<bool>.Failure(
+                policy.Error ?? "Unable to evaluate project policy."
+            );
         }
 
-        var enforced = ProjectPolicyReporter.Enforce(console, policyEvaluation);
-        return enforced.IsSuccess ? null : enforced.Error ?? "Project policy blocked the update.";
+        trace?.AddPolicy(policyEvaluation);
+        return ProjectPolicyReporter.Enforce(console, policyEvaluation);
     }
 
     private Task<string?> GetNamedIntegrityErrorAsync(
@@ -337,8 +352,9 @@ internal sealed class PackUpdateService(
         var selectedUpdate = SelectNamedUpdate(state, catalog, packReference);
         if (selectedUpdate.Value is not { } update)
         {
-            return UpdateResult.Failure(
-                selectedUpdate.Error ?? $"Pack '{packReference.Id}' is unavailable."
+            return UpdateResult.FailureFrom(
+                selectedUpdate,
+                $"Pack '{packReference.Id}' is unavailable."
             );
         }
 
@@ -390,7 +406,7 @@ internal sealed class PackUpdateService(
             }
         }
 
-        return await ApplyAsync(
+        var result = await ApplyAsync(
             projectDirectory,
             nextRequestedRoots,
             update.NextRequestedRoot,
@@ -401,9 +417,9 @@ internal sealed class PackUpdateService(
             acceptSources,
             promptParameters,
             options,
-            update.SourceSwitch,
-            cancellationToken
+            cancellationToken: cancellationToken
         );
+        return result with { ProposedSourceSwitch = dryRun ? update.SourceSwitch : null };
     }
 
     private static UpdateOutcome CreateNamedOutcome(
@@ -418,7 +434,10 @@ internal sealed class PackUpdateService(
             // The operation may only apply renames of other packs.
             IsCurrent: isRenameOnly
                 && renamedFrom is null
-                && update.CurrentPack.ExternalSources.Count == 0,
+                && !PackUpdateSelectionService.NeedsExternalSourceRefresh(
+                    update.CurrentPack,
+                    update.SelectedPack
+                ),
             update.SourceSelection,
             renamedFrom
         );
@@ -517,7 +536,14 @@ internal sealed class PackUpdateService(
         bool dryRun
     )
     {
-        if (update.IsCurrent && !isRenameOnly && update.CurrentPack.ExternalSources.Count == 0)
+        if (
+            update.IsCurrent
+            && !isRenameOnly
+            && !PackUpdateSelectionService.NeedsExternalSourceRefresh(
+                update.CurrentPack,
+                update.SelectedPack
+            )
+        )
         {
             return UpdateResult.Success(
                 [
@@ -574,6 +600,7 @@ internal sealed class PackUpdateService(
             acceptSources,
             promptParameters,
             options,
+            savesState: plan => !IsUnchanged(plan),
             cancellationToken: cancellationToken
         );
         if (preview.Error is not null || preview.IsLifecycleFailure)
@@ -604,7 +631,8 @@ internal sealed class PackUpdateService(
         if (requestedRoot is null)
         {
             return ManifestOperationResult<NamedPackUpdate>.Failure(
-                $"Pack '{packReference.Id}' is not installed."
+                $"Pack '{packReference.Id}' is not installed.",
+                new PackPlanRejection(PackPlanRejectionKind.PackNotInstalled, packReference.Id)
             );
         }
 
@@ -628,7 +656,13 @@ internal sealed class PackUpdateService(
         if (selected.Value is not { } selection)
         {
             return ManifestOperationResult<NamedPackUpdate>.Failure(
-                selected.Error ?? $"Pack '{packReference.Id}' is unavailable."
+                selected.Error ?? $"Pack '{packReference.Id}' is unavailable.",
+                new PackPlanRejection(
+                    selected.ErrorKind == ManifestOperationErrorKind.PackNotDirectlyInstallable
+                        ? PackPlanRejectionKind.PackNotDirectlyInstallable
+                        : PackPlanRejectionKind.PackUnavailable,
+                    packReference.Id
+                )
             );
         }
 
@@ -668,7 +702,14 @@ internal sealed class PackUpdateService(
                 new LockedSourceUpdateSelector.ExplicitSelection(candidate, null)
             )
             : ManifestOperationResult<LockedSourceUpdateSelector.ExplicitSelection>.Failure(
-                $"Pack '{currentPack.Id}' is unavailable from its locked source."
+                $"Pack '{currentPack.Id}' is unavailable from its locked source.",
+                // Only packs that are directly installable were considered.
+                catalog.Any(candidate =>
+                    string.Equals(candidate.Manifest.Id, currentPack.Id, StringComparison.Ordinal)
+                    && candidate.SourceIdentity == currentPack.SourceIdentity
+                )
+                    ? ManifestOperationErrorKind.PackNotDirectlyInstallable
+                    : ManifestOperationErrorKind.General
             );
     }
 
@@ -713,15 +754,13 @@ internal sealed class PackUpdateService(
 
         var externalRefreshRoots = SelectExternalRefreshRoots(
             state,
+            catalog,
             selectedUpdateIds,
             versionUpdateIds,
             currentPacks
         );
-        if (
-            updates.Count == 0
-            && externalRefreshRoots.Count == 0
-            && (state.Renames.Count == 0 || state.Configuration.Packs.Count == 0)
-        )
+        var hasRenames = state.Renames.Count > 0 && state.Configuration.Packs.Count > 0;
+        if (updates.Count == 0 && externalRefreshRoots.Count == 0 && !hasRenames)
         {
             return UpdateResult.Success([], dryRun ? new PackUpdatePlan([]) : null);
         }
@@ -884,6 +923,7 @@ internal sealed class PackUpdateService(
 
     private static List<ProjectConfiguration.RequestedPack> SelectExternalRefreshRoots(
         ProjectState state,
+        IReadOnlyList<CatalogPack> catalog,
         IReadOnlySet<string>? selectedUpdateIds,
         HashSet<string> versionUpdateIds,
         Dictionary<string, ProjectLockFile.ResolvedPack> currentPacks
@@ -893,7 +933,10 @@ internal sealed class PackUpdateService(
                 !versionUpdateIds.Contains(root.Id)
                 && (selectedUpdateIds is null || selectedUpdateIds.Contains(root.Id))
                 && currentPacks.TryGetValue(root.Id, out var current)
-                && current.ExternalSources.Count > 0
+                && PackUpdateSelectionService.NeedsExternalSourceRefresh(
+                    current,
+                    LockedSourceUpdateSelector.SelectOrdinary(current, catalog)
+                )
             ),
         ];
 
@@ -933,6 +976,7 @@ internal sealed class PackUpdateService(
             acceptSources,
             promptParameters,
             options,
+            savesState: plan => versionUpdateCount > 0 || !IsUnchanged(plan),
             cancellationToken: cancellationToken
         );
         if (preview.Error is not null || preview.IsLifecycleFailure)
@@ -962,6 +1006,10 @@ internal sealed class PackUpdateService(
     private static bool IsUnchanged(PackUpdatePlan? plan) =>
         plan is { Actions.Count: 0, ExternalSources: null or { Proposed.Count: 0 } };
 
+    /// <param name="savesState">
+    /// Decides whether the preview also checks that the planned state can be saved.
+    /// When null, the preview always checks.
+    /// </param>
     private async Task<UpdateResult> ApplyAsync(
         string projectDirectory,
         IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
@@ -973,7 +1021,7 @@ internal sealed class PackUpdateService(
         bool acceptSources,
         PackParameterPromptCallback? promptParameters,
         PackUpdateOptions options,
-        LockedSourceUpdateSelector.SourceSwitch? proposedSourceSwitch = null,
+        Func<PackUpdatePlan, bool>? savesState = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -991,11 +1039,7 @@ internal sealed class PackUpdateService(
             );
         }
 
-        updateRequest = ConfigureUpdateRequest(
-            updateRequest,
-            acceptSources,
-            options.RemoveModified
-        );
+        updateRequest = ConfigureUpdateRequest(updateRequest, acceptSources, options);
         selectedRequestedRoots = ApplySavedRemapping(
             selectedRequestedRoots,
             updateRequestRoot,
@@ -1012,9 +1056,7 @@ internal sealed class PackUpdateService(
             );
             if (parameters.Value is not { } promptedValues)
             {
-                return UpdateResult.Failure(
-                    parameters.Error ?? "Unable to resolve update parameters."
-                );
+                return UpdateResult.FailureFrom(parameters, "Unable to resolve update parameters.");
             }
 
             updateRequest = updateRequest with { ParameterValues = promptedValues };
@@ -1032,9 +1074,22 @@ internal sealed class PackUpdateService(
                     : await packLifecycleService.DryRunUpdateAsync(
                         projectDirectory,
                         selectedRequestedRoots,
-                        updateRequest
+                        updateRequest,
+                        savesState
                     );
-            return CreatePlannedResult(plannedUpdate, outcomes, proposedSourceSwitch);
+            if (
+                step is UpdateStep.Check
+                && plannedUpdate.ErrorKind
+                    == ManifestOperationErrorKind.ExternalSourceApprovalRequired
+            )
+            {
+                // There is something to apply, and applying it asks for approval.
+                return UpdateResult.Success(outcomes);
+            }
+
+            return plannedUpdate.Value is { } updatePlan
+                ? UpdateResult.Success(outcomes, updatePlan)
+                : UpdateResult.FailureFrom(plannedUpdate, "Unable to plan pack update.");
         }
 
         PackUpdatePlan? appliedPlan = null;
@@ -1050,23 +1105,17 @@ internal sealed class PackUpdateService(
             : UpdateResult.LifecycleFailure();
     }
 
-    private static UpdateResult CreatePlannedResult(
-        ManifestOperationResult<PackUpdatePlan> plannedUpdate,
-        IReadOnlyList<UpdateOutcome> outcomes,
-        LockedSourceUpdateSelector.SourceSwitch? proposedSourceSwitch
-    ) =>
-        plannedUpdate.Value is { } updatePlan
-            ? UpdateResult.Success(outcomes, updatePlan, proposedSourceSwitch)
-        // There is something to apply, and applying it asks for the approval.
-        : plannedUpdate.ErrorKind == ManifestOperationErrorKind.ExternalSourceApprovalRequired
-            ? UpdateResult.Success(outcomes)
-        : UpdateResult.Failure(plannedUpdate.Error ?? "Unable to plan pack update.");
-
     private static PackInstallationRequest ConfigureUpdateRequest(
         PackInstallationRequest request,
         bool acceptSources,
-        bool removeModified
-    ) => request with { AcceptSources = acceptSources, RemoveModified = removeModified };
+        PackUpdateOptions options
+    ) =>
+        request with
+        {
+            AcceptSources = acceptSources,
+            RemoveModified = options.RemoveModified,
+            Trace = options.Trace,
+        };
 
     private static IReadOnlyList<ProjectConfiguration.RequestedPack> ApplySavedRemapping(
         IReadOnlyList<ProjectConfiguration.RequestedPack> requestedRoots,
@@ -1134,7 +1183,18 @@ internal sealed class PackUpdateService(
         LockedSourceUpdateSelector.SourceSwitch? ProposedSourceSwitch
     )
     {
-        public static UpdateResult Failure(string error) => new([], error, false, null, null);
+        /// <summary>
+        /// Gets why the plan was rejected, when the failure is a planning decision.
+        /// </summary>
+        public PackPlanRejection? Rejection { get; init; }
+
+        public static UpdateResult Failure(string error, PackPlanRejection? rejection = null) =>
+            new([], error, false, null, null) { Rejection = rejection };
+
+        public static UpdateResult FailureFrom<TCause>(
+            ManifestOperationResult<TCause> cause,
+            string fallbackError
+        ) => Failure(cause.Error ?? fallbackError, cause.Rejection);
 
         public static UpdateResult LifecycleFailure() => new([], null, true, null, null);
 

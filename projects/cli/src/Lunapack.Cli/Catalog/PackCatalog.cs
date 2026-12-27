@@ -751,12 +751,9 @@ internal sealed class PackCatalog : IDisposable
                 eligibility,
                 isRenamed: rename is not null
             );
-            return unavailable is null
-                ? ResolveFromCatalog(selectionCandidates, packId, requestedVersion)
-                : ManifestOperationResult<DiscoveredPack>.Failure(
-                    unavailable,
-                    ManifestOperationErrorKind.PackNotFound
-                );
+            return unavailable is { } reason
+                ? ManifestOperationResult<DiscoveredPack>.Failure(reason.Error, reason.Kind)
+                : ResolveFromCatalog(selectionCandidates, packId, requestedVersion);
         }
 
         if (candidates.Failures.Count > 0)
@@ -833,7 +830,7 @@ internal sealed class PackCatalog : IDisposable
             : packs;
     }
 
-    private static string? DescribeUnavailablePack(
+    private static (string Error, ManifestOperationErrorKind Kind)? DescribeUnavailablePack(
         IReadOnlyList<CatalogPack> candidates,
         string packId,
         string? requestedVersion,
@@ -847,16 +844,21 @@ internal sealed class PackCatalog : IDisposable
             && !existingPack.Manifest.DirectInstallable
         )
         {
-            return $"Pack '{packId}' is not directly installable (directInstallable is false).";
+            return (
+                $"Pack '{packId}' is not directly installable (directInstallable is false).",
+                ManifestOperationErrorKind.PackNotDirectlyInstallable
+            );
         }
 
-        return isRenamed || requestedVersion is null
-            ? null
-            : new PackRedirectIndex(candidates).DescribeUncoveredVersion(
-                packId,
-                requestedVersion,
-                source: null
-            );
+        var uncovered =
+            isRenamed || requestedVersion is null
+                ? null
+                : new PackRedirectIndex(candidates).DescribeUncoveredVersion(
+                    packId,
+                    requestedVersion,
+                    source: null
+                );
+        return uncovered is null ? null : (uncovered, ManifestOperationErrorKind.PackNotFound);
     }
 
     private async Task<

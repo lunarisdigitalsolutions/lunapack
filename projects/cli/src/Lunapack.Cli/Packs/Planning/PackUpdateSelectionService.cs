@@ -338,17 +338,13 @@ internal sealed class PackUpdateSelectionService(
             var current = state.LockFile.Packs.Find(pack =>
                 string.Equals(pack.Id, root.Id, StringComparison.Ordinal)
             );
-            if (
-                current is null
-                || current.ExternalSources.Count == 0
-                || updatedIds.Contains(root.Id)
-            )
+            if (current is null || updatedIds.Contains(root.Id))
             {
                 continue;
             }
 
             var selectedPack = LockedSourceUpdateSelector.SelectOrdinary(current, catalog);
-            if (selectedPack is null)
+            if (selectedPack is null || !NeedsExternalSourceRefresh(current, selectedPack))
             {
                 continue;
             }
@@ -399,6 +395,13 @@ internal sealed class PackUpdateSelectionService(
         : error?.Contains("drift", StringComparison.OrdinalIgnoreCase) is true
             ? "external source drift"
         : null;
+
+    internal static bool NeedsExternalSourceRefresh(
+        ProjectLockFile.ResolvedPack current,
+        CatalogPack? selected
+    ) =>
+        current.ExternalSources.Count > 0
+        || (selected is { Manifest.Sources.Count: > 0 } && IsCurrent(current, selected).Value);
 
     internal static ManifestOperationResult<IReadOnlyList<AvailablePackUpdate>> SelectAvailable(
         ProjectState state,

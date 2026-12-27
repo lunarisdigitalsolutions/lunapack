@@ -3,6 +3,7 @@ using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Packs.Planning;
+using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using Lunapack.Cli.Trust;
 using Spectre.Console;
@@ -84,6 +85,69 @@ internal static class PackDryRunFormatter
             );
         }
         return lines;
+    }
+
+    public static IReadOnlyList<string> FormatUninstall(PackUninstallPlan plan)
+    {
+        var lines = new List<string>(plan.RemovedPacks.Count + plan.Files.Count + 1)
+        {
+            "[bold]Uninstall plan[/]",
+        };
+        lines.AddRange(
+            plan.RemovedPacks.Select(pack => FormatRemovedPack(pack, plan.RequestedRoot.Id))
+        );
+        if (plan.KeptDependency is { } dependency)
+        {
+            lines.Add(
+                $"[grey]=[/] Keep    [bold]{Markup.Escape(dependency.Id)}@{Markup.Escape(dependency.Version)}[/] [grey](required by another pack; only its entry in lunapack.yml is removed)[/]"
+            );
+        }
+
+        AddSection(lines, "Renamed packs", FormatRenames(plan.NextState.Renames));
+        AddSection(
+            lines,
+            "External sources",
+            plan.UnusedExternalSources.Select(sourceName =>
+                $"[grey]=[/] Unused  {Markup.Escape(sourceName)} [grey](stays configured)[/]"
+            )
+        );
+        AddSection(lines, "File changes", plan.Files.Select(FormatRemoval));
+        AddSection(
+            lines,
+            "Lifecycle",
+            plan.AreHooksUnavailable
+                ? ["[yellow]![/] Uninstall hooks are unavailable and would not run"]
+                : FormatLifecycle(plan.Lifecycle)
+        );
+        return lines;
+    }
+
+    private static string FormatRemovedPack(ProjectLockFile.ResolvedPack pack, string rootId)
+    {
+        var isDependency = !string.Equals(pack.Id, rootId, StringComparison.Ordinal);
+        return $"[red]-[/] Remove  [bold]{Markup.Escape(pack.Id)}@{Markup.Escape(pack.Version)}[/]{(isDependency ? " [grey](no longer required)[/]" : string.Empty)}";
+    }
+
+    private static string FormatRemoval(PlannedManagedFileRemoval file)
+    {
+        var target = Markup.Escape(file.ManagedFile.TargetPath);
+        return file.Action switch
+        {
+            ManagedFileRemovalAction.Delete => $"[red]-[/] Delete  {target}",
+            ManagedFileRemovalAction.RemoveSection =>
+                $"[yellow]~[/] Remove  {target} [grey](section)[/]",
+            ManagedFileRemovalAction.Retain when file.IsShared =>
+                $"[grey]=[/] Keep    {target} [grey](used by another pack)[/]",
+            ManagedFileRemovalAction.Retain =>
+                $"[grey]=[/] Keep    {target} [grey](merged content stays)[/]",
+            ManagedFileRemovalAction.Forget =>
+                $"[grey]=[/] Forget  {target} [grey](already missing)[/]",
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(file),
+                file.Action,
+                "Unsupported planned managed file removal."
+            ),
+        };
     }
 
     private static IEnumerable<string> FormatRenames(IReadOnlyList<PackRename> renames) =>
@@ -192,23 +256,13 @@ internal static class PackDryRunFormatter
         lines.AddRange(
             lifecycle.PostMutation.SelectMany(hook => FormatHook("Post-hook", hook, lifecycle))
         );
-        foreach (var change in lifecycle.Changes)
-        {
-            if (change.DisabledHooks.Count > 0)
-            {
-                var incomingPack = change.IncomingPack
-                    ?? throw new InvalidOperationException(
-                        "A lifecycle change with disabled hooks must include an incoming pack."
-                    );
-                var disabledHooks = string.Join(
-                    ", ",
-                    change.DisabledHooks.OrderBy(value => value, StringComparer.Ordinal)
-                );
-                lines.Add(
-                    $"[grey]-[/] Suppressed  {Markup.Escape(incomingPack.Manifest.Id)}@{Markup.Escape(incomingPack.Manifest.Version)} {Markup.Escape(disabledHooks)}"
-                );
-            }
-        }
+        lines.AddRange(
+            LifecycleHookPreview
+                .GetSuppressedEvents(lifecycle)
+                .Select(suppressed =>
+                    $"[grey]-[/] Suppressed  {Markup.Escape(suppressed.PackId)}@{Markup.Escape(suppressed.Version)} {Markup.Escape(string.Join(", ", suppressed.Events))}"
+                )
+        );
 
         return lines;
     }
@@ -231,23 +285,14 @@ internal static class PackDryRunFormatter
             yield return $"    Script       {GetConsentStatus(lifecycle, hook)}";
         }
 
-        if (hook.RuntimeCondition is { } condition)
+        if (LifecycleHookPreview.GetConditionState(lifecycle, hook) is { } condition)
         {
-            var result =
-                condition.DependsOnPreviousScriptState ? "runtime-dependent"
-                : condition.Evaluate(
-                    hook.ParameterValues
-                        ?? new Dictionary<string, ResolvedPackParameterValue>(
-                            StringComparer.Ordinal
-                        ),
-                    new(
-                        lifecycle.ScriptMode == ScriptExecutionMode.Skip
-                            || lifecycle.ScriptDenialScopes?.Count > 0,
-                        LifecycleScriptState.None
-                    )
-                )
-                    ? "true"
-                : "false";
+            var result = condition switch
+            {
+                LifecycleHookConditionState.Met => "true",
+                LifecycleHookConditionState.NotMet => "false",
+                _ => "runtime-dependent",
+            };
             yield return $"    Condition    {Markup.Escape(hook.Script.Condition ?? string.Empty)} ({result})";
         }
     }
@@ -256,12 +301,15 @@ internal static class PackDryRunFormatter
         LifecycleDryRunPlan lifecycle,
         LifecycleHookInvocation hook
     ) =>
-        lifecycle.ScriptDenialScopes is { Count: > 0 } denyingScopes
-            ? $"blocked (policy: {string.Join(", ", denyingScopes.Select(ScriptDenialOriginFormatter.Format))})"
-        : lifecycle.ScriptMode == ScriptExecutionMode.Skip ? "skipped (--scripts skip)"
-        : lifecycle.ScriptMode == ScriptExecutionMode.Run ? "allowed (--scripts run)"
-        : lifecycle.ScriptTrustScopes?.TryGetValue(hook, out var trustScopes) == true
-        && trustScopes.Count > 0
-            ? $"allowed (trust: {string.Join(", ", trustScopes.Select(TrustOutputFormatter.FormatScope))})"
-        : "confirmation required";
+        LifecycleHookPreview.GetDisposition(lifecycle, hook) switch
+        {
+            LifecycleHookDisposition.Blocked =>
+                $"blocked (policy: {string.Join(", ", (lifecycle.ScriptDenialScopes ?? []).Select(ScriptDenialOriginFormatter.Format))})",
+            LifecycleHookDisposition.Skipped => "skipped (--scripts skip)",
+            LifecycleHookDisposition.Allowed when lifecycle.ScriptMode == ScriptExecutionMode.Run =>
+                "allowed (--scripts run)",
+            LifecycleHookDisposition.Allowed =>
+                $"allowed (trust: {string.Join(", ", LifecycleHookPreview.GetTrustScopes(lifecycle, hook).Select(TrustOutputFormatter.FormatScope))})",
+            _ => "confirmation required",
+        };
 }

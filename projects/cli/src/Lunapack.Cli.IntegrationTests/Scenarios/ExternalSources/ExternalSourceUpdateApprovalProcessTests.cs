@@ -16,6 +16,32 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
 
     [Test]
     [Arguments("update external")]
+    [Arguments("update")]
+    [NotInParallel(nameof(GitProcess))]
+    public async Task Update_WhenInstalledVersionAddsFirstSource_RequiresAndRecordsApproval(
+        string command
+    )
+    {
+        using var repository = await CreateRepositoryAsync();
+        using var workspace = await CreateWorkspaceAsync();
+        WritePack(workspace.Path, "external", "1.0.0");
+        await RunAsync(workspace.Path, "install external");
+        WritePack(workspace.Path, "external", "1.0.0", Source("upstream", repository.Path));
+        var before = ReadTree(workspace.Path);
+
+        var preview = await RunAsync(workspace.Path, $"{command} --dry-run");
+        await Assert.That(await ReadSourceSectionAsync(preview)).Contains("approval required");
+        await Assert.That(ReadTree(workspace.Path)).IsEqualTo(before);
+        await AssertApprovalRequiredAsync(workspace.Path, command, repository.Path);
+
+        await RunAsync(workspace.Path, $"{command} --accept-sources");
+        await Assert.That(ReadConfiguration(workspace.Path)).Contains("name: upstream");
+        await Assert.That(ReadLockedPacks(workspace.Path)).IsEqualTo("external 1.0.0");
+        await Assert.That(ReadExternalFile(workspace.Path)).IsEqualTo("content");
+    }
+
+    [Test]
+    [Arguments("update external")]
     [Arguments("update external@1.0.0")]
     [Arguments("update")]
     [Arguments("update external other")]
@@ -289,10 +315,15 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     }
 
     [Test]
-    [Arguments("update external --accept-sources")]
-    [Arguments("update --accept-sources")]
-    [Arguments("update external --dry-run")]
-    public async Task Update_WhenPolicyDeniesNewSource_FailsBeforeContactingIt(string command)
+    [Arguments("update external --accept-sources", "1.0.0")]
+    [Arguments("update --accept-sources", "1.0.0")]
+    [Arguments("update external --dry-run", "1.0.0")]
+    [Arguments("update external --accept-sources", "0.9.0")]
+    [Arguments("update --dry-run", "0.9.0")]
+    public async Task Update_WhenPolicyDeniesNewSource_FailsBeforeContactingIt(
+        string command,
+        string version
+    )
     {
         using var workspace = await CreateWorkspaceAsync();
         WritePack(workspace.Path, "external", "0.9.0");
@@ -304,7 +335,7 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
         );
         // Contacting this repository would fail with a Git error instead of the policy finding.
         var missingRepository = Path.Combine(workspace.Path, "missing-repository");
-        WritePack(workspace.Path, "external", "1.0.0", Source("upstream", missingRepository));
+        WritePack(workspace.Path, "external", version, Source("upstream", missingRepository));
 
         using var trace = new GitTrace();
         await AssertRejectedAsync(workspace.Path, command, "source-denied", trace);
@@ -315,11 +346,21 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     }
 
     [Test]
-    public async Task Outdated_WhenInstalledVersionAddsSource_ReportsItWithoutFetching()
+    [Arguments(false)]
+    [Arguments(true)]
+    [NotInParallel(nameof(GitProcess))]
+    public async Task Outdated_WhenInstalledVersionAddsSource_ReportsItWithoutFetching(
+        bool hadSource
+    )
     {
         using var repository = await CreateRepositoryAsync();
         using var workspace = await CreateWorkspaceAsync();
-        WritePack(workspace.Path, "external", "1.0.0", Source("upstream", repository.Path));
+        WritePack(
+            workspace.Path,
+            "external",
+            "1.0.0",
+            hadSource ? Source("upstream", repository.Path) : ""
+        );
         await RunAsync(workspace.Path, "install external --accept-sources");
         WritePack(workspace.Path, "external", "1.0.0", Source("next", repository.Path, "next"));
         var before = ReadTree(workspace.Path);
@@ -336,7 +377,7 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
         await AssertOnlyRefResolvedAsync(
             trace,
             repository.Path,
-            await ReadCommitAsync(repository.Path, "main")
+            hadSource ? await ReadCommitAsync(repository.Path, "main") : null
         );
         await Assert.That(ReadOutput(outdated)).DoesNotContain(FetchMessage);
         await Assert.That(ReadTree(workspace.Path)).IsEqualTo(before);

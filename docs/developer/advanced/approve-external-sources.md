@@ -58,6 +58,9 @@ source-name conflict.
 
 ## Review sources during updates
 
+Update source approval and the preview behavior described here were added after
+v1.13.0. Check the installed version and release notes before relying on them.
+
 A new pack version, or a new version of one of its dependencies, can require
 another source. `luna update` then asks for approval in the same way as
 `luna install`:

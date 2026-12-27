@@ -28,6 +28,20 @@ internal sealed class LinkCommandDispatcher(
             : [];
     }
 
+    /// <summary>
+    /// Selects the references that name an installed link, which is what an uninstall removes.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> FindInstalledLinksAsync(
+        string projectDirectory,
+        IEnumerable<string> names
+    )
+    {
+        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        return loadedState.Value is { } state
+            ? [.. names.Where(state.LockFile.Links.ContainsKey)]
+            : [];
+    }
+
     public static string? FindPackOnlyOptionError(
         IReadOnlyList<string> links,
         string operation,

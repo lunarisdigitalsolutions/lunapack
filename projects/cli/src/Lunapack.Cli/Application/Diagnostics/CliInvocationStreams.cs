@@ -42,15 +42,21 @@ internal sealed record CliInvocationStreams(
         var diagnosticOutput = routesDiagnosticsToError
             ? new CliSanitizingTextWriter(rawError)
             : rawError;
-        var diagnosticConsole = routesDiagnosticsToError
-            ? CreateDiagnosticConsole(inputConsole, diagnosticOutput)
-            : inputConsole;
         var jsonCommand = CliOutputFormatOption.TryGetJsonCommand(
             args,
             out var requestedJsonCommand
         )
             ? requestedJsonCommand
             : null;
+        var diagnosticConsole = routesDiagnosticsToError
+            ? CreateDiagnosticConsole(inputConsole, diagnosticOutput)
+            : inputConsole;
+        if (CliOutputFormatOption.IsLifecycleCommand(jsonCommand))
+        {
+            // A script cannot answer, so lifecycle planning behaves as without a terminal.
+            diagnosticConsole.Profile.Capabilities.Interactive = false;
+        }
+
         return new(
             output,
             rawError,

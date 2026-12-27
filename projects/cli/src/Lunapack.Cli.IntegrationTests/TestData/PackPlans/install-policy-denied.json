@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "command": "install",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "rejected",
+    "complete": false,
+    "packs": [],
+    "remappings": [],
+    "files": [],
+    "sources": [],
+    "policy": {
+      "enforcement": "block",
+      "complete": false
+    },
+    "hooks": []
+  },
+  "findings": [
+    {
+      "code": "plan.policy.source-denied",
+      "severity": "error",
+      "subject": {
+        "kind": "policy-origin",
+        "id": "source local"
+      },
+      "message": "The source matches a project policy deny selector.",
+      "disposition": "blocking",
+      "origin": "source local"
+    }
+  ],
+  "summary": {
+    "totalFindings": 1,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 1
+    }
+  }
+}

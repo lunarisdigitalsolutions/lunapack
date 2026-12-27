@@ -369,28 +369,41 @@ Actions](../advanced/publish-private-packs.md).
   managed files below a directory and updates lock ownership. If files were
   moved manually, it can rebind ownership when only the targets exist.
   `--save-remap` also records the move as a reusable project mapping.
+- After v1.13.0, `install`, `update`, and `uninstall` accept `--format json`
+  with `--dry-run` for one pack, and `update` also for all packs. In v1.13.0,
+  only `install` and `update` support `--dry-run`, and lifecycle commands do
+  not support `--format`. See
+  [Read a plan as JSON](commands/lifecycle.md#read-a-plan-as-json).
 - `luna audit [--strict] [--fail-fast] [--format text|json]`: Reports resolved packs, dependencies,
   external alias mappings, fingerprints, refs, commits, source and target
   paths, ownership, digests, and drift or local-modification status. It also
   reports hidden Unicode in existing managed targets without changing files or
   state. `--strict` instead reports the locked integrity status for every pack- and link-managed
-  target. It returns `0` when every target matches, `2` for one or more missing
-  or modified targets, and `1` for invalid usage or unreadable project or target
-  state, including unsafe or filesystem-aliased lock paths. `--fail-fast`
+  target. It returns `0` when every target matches and there are no unwaived
+  blocking policy findings, `2` for missing or modified targets or an unwaived
+  blocking policy finding, and `1` for invalid usage or unreadable project or
+  target state, including unsafe or filesystem-aliased lock paths. `--fail-fast`
   requires `--strict` and stops after the first integrity violation. Without
-  `--strict`, findings remain report-only.
-  `--format json` works with and without `--strict` and does not change the exit
-  code.
+  `--strict`, findings remain report-only. In v1.13.0, `--strict` requires text
+  output; later versions support strict JSON without changing the exit codes.
 - `luna hooks history [--limit <count>]`: Shows recent local lifecycle script
   attempts newest first. It is read-only, displays 20 entries by default, and
   accepts limits from 1 through 100.
 
 ## Machine-readable command output
 
+The lifecycle plan and strict audit JSON contracts described below are newer
+than published v1.13.0. Do not pass `--format` to lifecycle commands in that
+release: Luna can treat it as a pack reference and change state before
+reporting an error. See the
+[v1.13.0 automation matrix](../automation.md#command-matrix-for-v1130) before
+using this reference with a pinned release.
+
 The root `luna audit`, `luna discover`, `luna outdated`, `luna search <term>`,
 and `luna validate <pack-reference>` commands default to their existing text
 format. Pass `--format json` for one
-machine-readable JSON object. The separate local-manifest `luna pack validate`
+machine-readable JSON object. `luna install`, `luna update`, and
+`luna uninstall` accept it together with `--dry-run`. The separate local-manifest `luna pack validate`
 command does not accept this option.
 
 For example:
@@ -417,7 +430,7 @@ Long diagnostic messages are not wrapped by the redirected diagnostic console.
 Control characters within messages, including line breaks, are shown as escapes.
 
 Every JSON object contains an integer `schemaVersion` of `1`, a `command` value
-of `audit`, `outdated`, or `validate`, and `result`. The result shapes are:
+that names the command, and `result`. For example, these are result shapes:
 
 | Command    | Result fields                                                                                                  |
 | ---------- | -------------------------------------------------------------------------------------------------------------- |
@@ -428,6 +441,10 @@ of `audit`, `outdated`, or `validate`, and `result`. The result shapes are:
 `luna audit --strict` has its own result with `mode`, `outcome`, `policy`,
 `integrity`, and `counts` instead of the audit arrays. See
 [Read strict findings as JSON](../advanced/audit-and-recover.md#read-strict-findings-as-json).
+
+A dry run of `install`, `update`, or `uninstall` returns a plan with `mode`,
+`outcome`, `complete`, `packs`, `remappings`, `files`, `sources`, `policy`, and
+`hooks`. See [Read a plan as JSON](commands/lifecycle.md#read-a-plan-as-json).
 
 Audit pack entries contain `id`, `version`, `sourcePath`, `packPath`,
 `dependencies` with `id` and `version`, and `managedFiles` with `targetPath` and
@@ -452,11 +469,12 @@ Online outdated results set `remoteRefsChecked` to true only after every
 configured update source and locked OCI release check completes. `--offline`
 sets it to false.
 
-Within schema version 1, added fields and finding codes are compatible.
-renaming or removing a field or code, or changing its type or meaning, requires
-a new schema version. Do not parse human-readable `message` wording as a stable
-identifier, and do not infer process success from a finding's severity: exit
-behavior remains command-specific.
+Within schema version 1, added fields, finding codes, and values of enumerated
+fields are compatible. Treat an unknown value as unsupported. Renaming or
+removing a field or code, or changing its type or meaning, requires a new schema
+version. Do not parse human-readable `message` wording as a stable identifier,
+and do not infer process success from a finding's severity: exit behavior
+remains command-specific.
 The separate `luna sbom --target <target> [--output <path>]` command exports a
 lock-derived dependency inventory as CycloneDX 1.6 or 1.7 JSON, or SPDX 2.3 or
 3.0.1 JSON. It writes its document directly rather than using the diagnostic
@@ -612,8 +630,11 @@ the configured allow-list and run with a per-hook timeout. Use
 without changing script consent behavior. Uninstall also accepts repeatable
 `--parameter` (`-p`), `--no-variables` (`-nv`), and repeatable
 `--skip-variable` (`-sv`) inputs.
-`--dry-run` and `--remove-modified` apply only to packs. `uninstall` has no
-`--dry-run` option.
+`uninstall` accepts `--dry-run` (`-D`). The preview lists the packs that would
+be removed or stay as a dependency, what happens to each of their managed files,
+and how uninstall hooks are handled. When it names several packs, each one is
+planned against the current state. `--dry-run` and `--remove-modified` apply
+only to packs.
 
 `install`, `update`, and `uninstall` check the command line before they process
 the first reference. They exit with code `1` and change nothing when:
@@ -632,7 +653,8 @@ the first reference. They exit with code `1` and change nothing when:
 - the command names a reference, and a `--parameter` value is not
   `<name>=<value>` or a `--skip-variable` value is not a variable name;
 - a reference names a configured link that cannot use a supplied option:
-  `--dry-run` for `install`, `--dry-run` or `--remove-modified` for `update`.
+  `--dry-run` for `install` and `uninstall`, `--dry-run` or `--remove-modified`
+  for `update`.
 
 The part of a `--parameter` value after `=` may start with a dash, as in
 `--parameter level=-1`. To remap a source that starts with a dash, prefix it

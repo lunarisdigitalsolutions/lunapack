@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "command": "install",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "rejected",
+    "complete": false,
+    "packs": [
+      {
+        "id": "base",
+        "previousId": null,
+        "change": "install",
+        "fromVersion": null,
+        "toVersion": "1.0.0",
+        "direct": false
+      },
+      {
+        "id": "demo",
+        "previousId": null,
+        "change": "install",
+        "fromVersion": null,
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [
+      {
+        "targetPath": ".gitignore",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "base",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": ".gitignore",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "merge-lines",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "base.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "base",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/config.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/guide.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      },
+      {
+        "targetPath": "docs/legacy.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "demo",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      }
+    ],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [
+    {
+      "code": "plan.state.invalid",
+      "severity": "error",
+      "subject": {
+        "kind": "workspace",
+        "id": "workspace"
+      },
+      "message": "The resulting project state cannot be saved. Standard error has details.",
+      "disposition": "blocking"
+    }
+  ],
+  "summary": {
+    "totalFindings": 1,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 1
+    }
+  }
+}

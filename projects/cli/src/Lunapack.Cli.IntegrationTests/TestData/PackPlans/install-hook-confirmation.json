@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "command": "install",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "hooked",
+        "previousId": null,
+        "change": "install",
+        "fromVersion": null,
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [
+      {
+        "targetPath": "hooked.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "hooked",
+          "version": "1.0.0"
+        },
+        "action": "create",
+        "localModification": "none",
+        "backupPath": null
+      }
+    ],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": [
+      {
+        "packId": "hooked",
+        "version": "1.0.0",
+        "event": "pre-install",
+        "position": 1,
+        "type": "script",
+        "disposition": "confirmation-required",
+        "condition": null
+      },
+      {
+        "packId": "hooked",
+        "version": "1.0.0",
+        "event": "pre-install",
+        "position": 2,
+        "type": "instruction",
+        "disposition": "shown",
+        "condition": null
+      },
+      {
+        "packId": "hooked",
+        "version": "1.0.0",
+        "event": "post-install",
+        "position": 1,
+        "type": "script",
+        "disposition": "confirmation-required",
+        "condition": null
+      },
+      {
+        "packId": "hooked",
+        "version": "1.0.0",
+        "event": "post-install",
+        "position": 2,
+        "type": "instruction",
+        "disposition": "shown",
+        "condition": null
+      }
+    ]
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

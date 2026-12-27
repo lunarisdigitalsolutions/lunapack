@@ -133,6 +133,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0127](0127-keep-github-settings-in-files-and-apply-them-with-explicit-scripts.md) | Keep GitHub settings in files, and change GitHub only with a script and `-Apply`.       |
 | [ADR-0128](0128-keep-agent-rules-in-agents-md-and-ship-no-tool-server.md)              | Keep agent rules in `AGENTS.md` with pointers in tool files, and ship no tool server.   |
 | [ADR-0129](0129-compose-starters-from-released-parts-and-select-them-by-tier.md)       | Compose `starter-` composites from released packs; select parts by tier or parameter.   |
+| [ADR-0130](0130-emit-lifecycle-dry-run-plans-as-json.md)                               | Emit pack install, update and uninstall dry runs as versioned JSON plans.               |
 | [ADR-0131](0131-test-the-native-binary-and-collect-coverage-on-one-platform.md)        | Run process tests on the published binary, and collect coverage on Linux x64 only.      |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md

@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "command": "update",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "strategies",
+        "previousId": null,
+        "change": "update",
+        "fromVersion": "1.0.0",
+        "toVersion": "2.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [
+      {
+        "targetPath": "backup.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "strategies",
+          "version": "2.0.0"
+        },
+        "action": "backup-and-overwrite",
+        "localModification": "backed-up",
+        "backupPath": "backup.txt.1"
+      },
+      {
+        "targetPath": "kept.txt",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "strategies",
+          "version": "2.0.0"
+        },
+        "action": "skip",
+        "localModification": "preserved",
+        "backupPath": null
+      },
+      {
+        "targetPath": "notes.md",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "strategies",
+          "version": "2.0.0"
+        },
+        "action": "merge-section",
+        "localModification": "merged",
+        "backupPath": null
+      },
+      {
+        "targetPath": "settings.json",
+        "previousTargetPath": null,
+        "owner": {
+          "kind": "pack",
+          "name": "strategies",
+          "version": "2.0.0"
+        },
+        "action": "merge-json",
+        "localModification": "merged",
+        "backupPath": null
+      }
+    ],
+    "sources": [],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

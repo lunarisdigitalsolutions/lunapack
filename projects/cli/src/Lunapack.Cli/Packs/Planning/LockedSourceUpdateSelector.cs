@@ -54,7 +54,8 @@ internal static class LockedSourceUpdateSelector
             )
             {
                 return ManifestOperationResult<ExplicitSelection>.Failure(
-                    $"Pack '{currentPack.Id}' is not directly installable (directInstallable is false)."
+                    $"Pack '{currentPack.Id}' is not directly installable (directInstallable is false).",
+                    ManifestOperationErrorKind.PackNotDirectlyInstallable
                 );
             }
 

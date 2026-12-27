@@ -22,6 +22,20 @@ Update this section before creating a release tag.
   this combination always failed with exit code `1` and `result: null`. Strict
   text output and `luna audit --format json` do not change.
 
+- `luna install`, `luna update`, and `luna uninstall` accept `--format json` with
+  `--dry-run` and write their plan as one JSON document. It lists packs, files,
+  remappings, external sources, policy findings, and hooks, and says whether the
+  plan is `planned`, `partial`, or `rejected`. Exit codes are the same as for the
+  text preview. JSON plans support one pack, or all packs for `luna update`, and
+  never ask questions. `--format json` without `--dry-run` fails before anything
+  changes.
+
+- `luna uninstall --dry-run` (`-D`) now shows which packs and files an uninstall
+  would remove, which files stay, and how uninstall hooks are handled. It also says
+  when the pack stays because another pack requires it. It changes
+  no project files or state and runs no hook. It fails for a link, and in the same
+  cases as the uninstall, for example when a file to delete was modified.
+
 ### Security
 
 - The `luna update` source-switch confirmation now warns that content will come
@@ -38,8 +52,9 @@ Update this section before creating a release tag.
   `--accept-sources`. Sources that `lunapack.yml` already configures need no new
   approval. A changed repository URL, ref, or path counts as a new source.
 - `luna update --dry-run` now lists such a source as "approval required", as
-  `luna install --dry-run` does, and never asks for approval. Before, it asked,
-  or failed without an interactive terminal.
+  `luna install --dry-run` does, and never asks for approval. A complete JSON
+  preview exits with code `0` and reports `approvalRequired: true`. Before,
+  the text preview asked for approval or failed without an interactive terminal.
 - `luna outdated` no longer asks for approval of a new external source and no
   longer fails without an interactive terminal. It lists the pack with the reason
   `external source approval required`. It resolves the ref of the source but does
@@ -52,10 +67,20 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- A rejected JSON update plan now retains a selected pack source switch and its
+  confirmation warning alongside the reason for rejection.
+- Rejected JSON install and update plans retain hook dispositions when the
+  resulting project state cannot be saved.
+- `luna update` and `luna outdated` now detect when an installed release starts
+  requiring its first external source without changing version.
+- `luna install --dry-run` and `luna update --dry-run` now fail with the error of
+  the real command when the resulting `lunapack.yml` or `lunapack-lock.yml` could
+  not be saved, for example because it exceeds `resource-limits.lock-file-bytes`.
+  Before, they showed a plan and exited with code `0`.
 - `luna install` can now add an installed dependency as a requested pack at its
   locked release without changing the lock, managed files, local edits, or hook
-  history. `--dry-run` previews the addition, and incompatible requests explain
-  how to proceed.
+  history. `--dry-run` previews the addition; JSON plans report it as `promote`.
+  Incompatible requests explain how to proceed.
 - `luna install` and `luna update` reject unknown option-like values after
   `--remap-file` and `--remap-directory` before changing anything. Prefix a
   dash-starting mapping source with `./` to use it as a path.
@@ -85,9 +110,9 @@ Update this section before creating a release tag.
   warns "Unable to verify that ... existed" instead.
 - `luna install`, `luna update`, and `luna uninstall` now reject an unknown option
   before they change anything, with exit code `1` and "Unrecognized command or
-  argument '--dry-run'". Before, they read it as a pack ID and failed only after
+  argument '--dryrun'". Before, they read it as a pack ID and failed only after
   they had processed the packs and links before it. For example,
-  `luna uninstall <pack> --dry-run` removed the pack. `luna trust pack` and
+  `luna uninstall <pack> --dryrun` removed the pack. `luna trust pack` and
   `luna trust revoke pack` now reject unknown options too.
 - The same commands now reject an option in place of an option value. This also
   covers short aliases, bundles such as `-Da`, and the forms `-d=-D`, `-d:-D`, and

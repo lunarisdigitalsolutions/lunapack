@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "command": "update",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "rejected",
+    "complete": false,
+    "packs": [
+      {
+        "id": "external",
+        "previousId": null,
+        "change": "unchanged",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [],
+    "sources": [
+      {
+        "name": "upstream-mirror",
+        "type": "git",
+        "change": "add",
+        "packId": null,
+        "previousName": null,
+        "approvalRequired": true
+      }
+    ],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [
+    {
+      "code": "plan.state.invalid",
+      "severity": "error",
+      "subject": {
+        "kind": "workspace",
+        "id": "workspace"
+      },
+      "message": "The resulting project state cannot be saved. Standard error has details.",
+      "disposition": "blocking"
+    }
+  ],
+  "summary": {
+    "totalFindings": 1,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 1
+    }
+  }
+}

@@ -6,6 +6,9 @@ internal enum ManifestOperationErrorKind
     ExternalSourceApprovalRequired,
     InvalidPackRename,
     PackNotFound,
+
+    /// <summary>The pack exists, but only other packs can require it.</summary>
+    PackNotDirectlyInstallable,
     ResourceLimitExceeded,
     SourceIntegrityMismatch,
 }

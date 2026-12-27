@@ -1,4 +1,5 @@
 ﻿using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 
@@ -18,7 +19,11 @@ internal static class ExternalSourceDriftValidator
                 if (configuredSource is null)
                 {
                     return ManifestOperationResult<bool>.Failure(
-                        $"Pack '{pack.Id}' locked external source '{alias}' maps to missing configured source '{lockedSource.SourceName}'."
+                        $"Pack '{pack.Id}' locked external source '{alias}' maps to missing configured source '{lockedSource.SourceName}'.",
+                        new PackPlanRejection(
+                            PackPlanRejectionKind.SourceDrift,
+                            lockedSource.SourceName
+                        )
                     );
                 }
 
@@ -39,7 +44,11 @@ internal static class ExternalSourceDriftValidator
                 if (fingerprintHasDrifted)
                 {
                     return ManifestOperationResult<bool>.Failure(
-                        $"Pack '{pack.Id}' locked external source '{alias}' fingerprint '{lockedSource.Fingerprint}' does not match configured source '{lockedSource.SourceName}' fingerprint '{fingerprint.Value}'. Source identity drift requires explicit acceptance."
+                        $"Pack '{pack.Id}' locked external source '{alias}' fingerprint '{lockedSource.Fingerprint}' does not match configured source '{lockedSource.SourceName}' fingerprint '{fingerprint.Value}'. Source identity drift requires explicit acceptance.",
+                        new PackPlanRejection(
+                            PackPlanRejectionKind.SourceDrift,
+                            lockedSource.SourceName
+                        )
                     );
                 }
             }

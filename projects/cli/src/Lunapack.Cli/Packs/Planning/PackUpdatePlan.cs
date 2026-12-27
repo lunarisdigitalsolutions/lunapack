@@ -15,5 +15,10 @@ internal sealed record PackUpdatePlan(
 
     public IReadOnlyList<string> SkippedExistingTargets { get; init; } = [];
 
+    /// <summary>
+    /// Gets the locally modified targets that stay as they are without a planned action.
+    /// </summary>
+    public IReadOnlyList<KeptManagedFile> KeptLocalChanges { get; init; } = [];
+
     public IReadOnlyList<PackRename> Renames { get; init; } = [];
 }

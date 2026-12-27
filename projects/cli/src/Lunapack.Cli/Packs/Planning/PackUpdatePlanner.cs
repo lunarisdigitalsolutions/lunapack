@@ -19,16 +19,18 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         var previousTargets = CreatePreviousTargetMap(previousLockFile);
         if (previousTargets.Value is not { } previousTargetMap)
         {
-            return ManifestOperationResult<PackUpdatePlan>.Failure(
-                previousTargets.Error ?? "Unable to read lock-file ownership."
+            return ManifestOperationResult<PackUpdatePlan>.FailureFrom(
+                previousTargets,
+                "Unable to read lock-file ownership."
             );
         }
 
         var plannedTargets = CreatePlannedTargetMap(installationPlan);
         if (plannedTargets.Value is null)
         {
-            return ManifestOperationResult<PackUpdatePlan>.Failure(
-                plannedTargets.Error ?? "Unable to read planned target ownership."
+            return ManifestOperationResult<PackUpdatePlan>.FailureFrom(
+                plannedTargets,
+                "Unable to read planned target ownership."
             );
         }
 
@@ -39,6 +41,10 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
                 ProjectPath.Normalize(remapping.DeclaredTarget)
             ))
             .ToHashSet();
+        var localChanges = new LocalFileChangeTracker(
+            fileSystem,
+            previousTargetMap.Values.Select(target => target.ManagedFile)
+        );
 
         var updateActions = CreateActions(
             projectDirectory,
@@ -46,19 +52,22 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             installationPlan.ManagedFiles,
             installationPlan.IgnoredDeclaredTargets,
             commandRemappedTargets,
+            localChanges,
             removeUnplannedManagedFiles,
             removeModified
         );
         if (updateActions.Value is not { } actions)
         {
-            return ManifestOperationResult<PackUpdatePlan>.Failure(
-                updateActions.Error ?? "Unable to plan managed-file updates."
+            return ManifestOperationResult<PackUpdatePlan>.FailureFrom(
+                updateActions,
+                "Unable to plan managed-file updates."
             );
         }
 
         return ManifestOperationResult<PackUpdatePlan>.Success(
             new PackUpdatePlan(actions)
             {
+                KeptLocalChanges = localChanges.KeptFiles,
                 Remappings = CreateEffectiveRemappings(previousTargetMap, installationPlan),
                 SkippedExistingTargets = installationPlan.SkippedExistingTargets,
             }
@@ -120,6 +129,7 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         IReadOnlyList<PlannedManagedFile> plannedManagedFiles,
         IReadOnlySet<string> ignoredDeclaredTargets,
         IReadOnlySet<PackTargetKey> commandRemappedTargets,
+        LocalFileChangeTracker localChanges,
         bool removeUnplannedManagedFiles,
         bool removeModified
     )
@@ -135,12 +145,14 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             plannedManagedFiles,
             actions,
             plannedResultingContents,
-            commandRemappedTargets
+            commandRemappedTargets,
+            localChanges
         );
         if (!plannedUpdates.IsSuccess)
         {
-            return ManifestOperationResult<List<PlannedPackUpdateAction>>.Failure(
-                plannedUpdates.Error ?? "Unable to plan managed-file update."
+            return ManifestOperationResult<List<PlannedPackUpdateAction>>.FailureFrom(
+                plannedUpdates,
+                "Unable to plan managed-file update."
             );
         }
 
@@ -157,8 +169,9 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             );
             if (!plannedRemovals.IsSuccess)
             {
-                return ManifestOperationResult<List<PlannedPackUpdateAction>>.Failure(
-                    plannedRemovals.Error ?? "Unable to plan managed-file removals."
+                return ManifestOperationResult<List<PlannedPackUpdateAction>>.FailureFrom(
+                    plannedRemovals,
+                    "Unable to plan managed-file removals."
                 );
             }
         }
@@ -172,7 +185,8 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         IReadOnlyList<PlannedManagedFile> plannedManagedFiles,
         List<PlannedPackUpdateAction> actions,
         Dictionary<string, byte[]> plannedResultingContents,
-        IReadOnlySet<PackTargetKey> commandRemappedTargets
+        IReadOnlySet<PackTargetKey> commandRemappedTargets,
+        LocalFileChangeTracker localChanges
     )
     {
         foreach (var managedFile in plannedManagedFiles)
@@ -183,12 +197,14 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
                 managedFile,
                 actions,
                 plannedResultingContents,
-                commandRemappedTargets
+                commandRemappedTargets,
+                localChanges
             );
             if (!plannedUpdate.IsSuccess)
             {
-                return ManifestOperationResult<bool>.Failure(
-                    plannedUpdate.Error ?? "Unable to plan managed-file update."
+                return ManifestOperationResult<bool>.FailureFrom(
+                    plannedUpdate,
+                    "Unable to plan managed-file update."
                 );
             }
         }
@@ -202,7 +218,8 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         PlannedManagedFile managedFile,
         List<PlannedPackUpdateAction> actions,
         Dictionary<string, byte[]> plannedResultingContents,
-        IReadOnlySet<PackTargetKey> commandRemappedTargets
+        IReadOnlySet<PackTargetKey> commandRemappedTargets,
+        LocalFileChangeTracker localChanges
     )
     {
         var key = new PackTargetKey(
@@ -223,31 +240,28 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         );
         if (normalizedTargetPath.Value is not { } targetPath)
         {
-            return ManifestOperationResult<bool>.Failure(
-                normalizedTargetPath.Error
-                    ?? $"Invalid managed target '{effectiveManagedFile.TargetPathRelativeToProject}'."
+            return ManifestOperationResult<bool>.FailureFrom(
+                normalizedTargetPath,
+                $"Invalid managed target '{effectiveManagedFile.TargetPathRelativeToProject}'."
             );
         }
 
-        if (!plannedResultingContents.TryGetValue(targetPath, out var targetContents))
-        {
-            targetContents = fileSystem.File.Exists(effectiveManagedFile.TargetPath)
-                ? fileSystem.File.ReadAllBytes(effectiveManagedFile.TargetPath)
-                : null;
-        }
+        var targetContents = plannedResultingContents.GetValueOrDefault(targetPath)
+            ?? ReadTarget(effectiveManagedFile.TargetPath);
+        localChanges.Observe(targetPath, targetContents, managedFile.Contents);
 
         var relocation = TargetWasRelocated(projectDirectory, previousTarget, targetPath);
         if (!relocation.IsSuccess)
         {
-            return ManifestOperationResult<bool>.Failure(
-                relocation.Error ?? "Unable to compare managed target paths."
+            return ManifestOperationResult<bool>.FailureFrom(
+                relocation,
+                "Unable to compare managed target paths."
             );
         }
-        var targetWasRelocated = relocation.Value;
 
         var managedFileDoesNotRequireUpdate =
             previousTarget is not null
-            && !targetWasRelocated
+            && !relocation.Value
             && targetContents is not null
             && string.Equals(
                 ComputeSha256(managedFile.Contents),
@@ -256,6 +270,7 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             );
         if (managedFileDoesNotRequireUpdate)
         {
+            localChanges.KeepIfChanged(targetPath, effectiveManagedFile);
             return ManifestOperationResult<bool>.Success(true);
         }
 
@@ -266,12 +281,20 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
         );
         if (plannedAction.Value is not { } action)
         {
-            return ManifestOperationResult<bool>.Failure(
-                plannedAction.Error ?? "Unable to plan managed-file update."
+            return ManifestOperationResult<bool>.FailureFrom(
+                plannedAction,
+                "Unable to plan managed-file update."
             );
         }
 
-        actions.Add(action);
+        actions.Add(
+            localChanges.Describe(
+                action,
+                targetPath,
+                targetContents,
+                relocation.Value ? previousTarget?.ManagedFile : null
+            )
+        );
         if (action.ResultingContents is { } contents)
         {
             plannedResultingContents[targetPath] = contents;
@@ -279,6 +302,9 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
 
         return ManifestOperationResult<bool>.Success(true);
     }
+
+    private byte[]? ReadTarget(string targetPath) =>
+        fileSystem.File.Exists(targetPath) ? fileSystem.File.ReadAllBytes(targetPath) : null;
 
     private ManifestOperationResult<bool> TargetWasRelocated(
         string projectDirectory,
@@ -425,6 +451,9 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             {
                 actions.Add(
                     new PreserveManagedFileUpdateAction(previousOwner, previousFile, targetPath)
+                    {
+                        LocalChange = LocalFileChange.Preserved,
+                    }
                 );
                 return ManifestOperationResult<bool>.Success(true);
             }
@@ -437,6 +466,9 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
                     plannedTargetSha256,
                     wasModified
                 )
+                {
+                    LocalChange = wasModified ? LocalFileChange.Deleted : LocalFileChange.None,
+                }
             );
             return ManifestOperationResult<bool>.Success(true);
         }
@@ -563,20 +595,43 @@ internal sealed class PackUpdatePlanner(IFileSystem fileSystem)
             );
         }
 
-        return ManagedFileStrategies.Default.TryGet(
-            managedFile.Strategy.Type,
-            managedFile.Strategy.Method,
-            out var strategy
-        )
-            ? strategy.CreateUpdateAction(
-                managedFile,
-                previousTarget?.ManagedFile,
-                targetContents,
-                CreateBackupPath
+        if (
+            !ManagedFileStrategies.Default.TryGet(
+                managedFile.Strategy.Type,
+                managedFile.Strategy.Method,
+                out var strategy
             )
-            : ManifestOperationResult<PlannedPackUpdateAction>.Failure(
+        )
+        {
+            return ManifestOperationResult<PlannedPackUpdateAction>.Failure(
                 $"Managed target '{managedFile.TargetPathRelativeToProject}' uses unsupported strategy '{managedFile.Strategy.Type}/{managedFile.Strategy.Method}'."
             );
+        }
+
+        var action = strategy.CreateUpdateAction(
+            managedFile,
+            previousTarget?.ManagedFile,
+            targetContents,
+            CreateBackupPath
+        );
+        return action.IsSuccess
+            ? action
+            : action with
+            {
+                Rejection = new PackPlanRejection(
+                    strategy.IsMerge
+                        ? PackPlanRejectionKind.FailedMerge
+                        : PackPlanRejectionKind.ExistingTarget,
+                    managedFile.TargetPathRelativeToProject,
+                    previousTarget is null
+                        ? null
+                        : new ManagedRootOwner(
+                            ManagedRootKind.Pack,
+                            previousTarget.Pack.Id,
+                            previousTarget.Pack.Version
+                        )
+                ),
+            };
     }
 
     private PlannedManagedFile GetEffectiveManagedFile(

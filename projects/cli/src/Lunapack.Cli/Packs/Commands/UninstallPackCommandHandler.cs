@@ -3,6 +3,7 @@ using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Links;
+using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Trust;
 
@@ -30,6 +31,10 @@ internal sealed class UninstallPackCommandHandler(
         };
         packReferenceArgument.RejectInvalidPackReferences();
         packReferenceArgument.CompletionSources.Add(completionProvider.GetInstalledReferences);
+        var dryRunOption = new Option<bool>("--dry-run", "-D")
+        {
+            Description = "Plan the removal without modifying files or state.",
+        };
         var parameterOption = new Option<string[]>("--parameter", "-p")
         {
             Description = "Lifecycle template parameter in <name>=<value> form.",
@@ -56,35 +61,40 @@ internal sealed class UninstallPackCommandHandler(
         var command = new Command("uninstall", "Remove an installed pack.")
         {
             packReferenceArgument,
+            dryRunOption,
             parameterOption,
             noVariablesOption,
             skipVariableOption,
             scriptsOption,
             skipInstructionsOption,
         };
-        command.RejectOptionsAsValues(
-            directoryOption: null,
-            parameterOption,
-            skipVariableOption,
-            scriptsOption
-        );
         var options = (
             PackReferences: packReferenceArgument,
+            DryRun: dryRunOption,
             Parameters: parameterOption,
             NoVariables: noVariablesOption,
             SkippedVariables: skipVariableOption,
             Scripts: scriptsOption,
             SkipInstructions: skipInstructionsOption
         );
-        command.SetAction(
-            (parseResult, cancellationToken) =>
+        command.SetPlanAction(
+            packReferenceArgument,
+            dryRunOption,
+            [],
+            console,
+            (parseResult, json, cancellationToken) =>
                 ExecuteAsync(
                     projectDirectory,
                     workspaceOption,
                     parseResult,
                     options,
+                    json,
                     cancellationToken
-                )
+                ),
+            directoryOption: null,
+            parameterOption,
+            skipVariableOption,
+            scriptsOption
         );
 
         return command;
@@ -96,12 +106,14 @@ internal sealed class UninstallPackCommandHandler(
         ParseResult parseResult,
         (
             Argument<string[]> PackReferences,
+            Option<bool> DryRun,
             Option<string[]> Parameters,
             Option<bool> NoVariables,
             Option<string[]> SkippedVariables,
             Option<string?> Scripts,
             Option<bool> SkipInstructions
         ) options,
+        PackPlanJsonOutput? json,
         CancellationToken cancellationToken
     )
     {
@@ -129,6 +141,19 @@ internal sealed class UninstallPackCommandHandler(
             return console.Fail(scriptMode.Error);
         }
 
+        var dryRun = parseResult.GetValue(options.DryRun);
+        var links = await linkCommandDispatcher.FindInstalledLinksAsync(
+            workspaceDirectory,
+            packReferenceValues
+        );
+        if (
+            LinkCommandDispatcher.FindPackOnlyOptionError(links, "uninstalls", dryRun) is
+            { } linkOptionError
+        )
+        {
+            return console.Fail(linkOptionError);
+        }
+
         foreach (var packReferenceValue in packReferenceValues)
         {
             var hookRequest = PackInstallationRequest.Create(
@@ -148,14 +173,59 @@ internal sealed class UninstallPackCommandHandler(
                 return console.Fail(hookRequest.Error);
             }
 
-            var exitCode = await UninstallAsync(workspaceDirectory, request, cancellationToken);
+            var exitCode = dryRun
+                ? await PreviewUninstallAsync(workspaceDirectory, request, json)
+                : await UninstallAsync(workspaceDirectory, request, cancellationToken);
             if (exitCode != 0)
             {
                 return exitCode;
             }
         }
 
-        await RenderGuidanceAsync(workspaceDirectory);
+        if (!dryRun)
+        {
+            await RenderGuidanceAsync(workspaceDirectory);
+        }
+
+        return 0;
+    }
+
+    private async Task<int> PreviewUninstallAsync(
+        string workspaceDirectory,
+        PackInstallationRequest hookRequest,
+        PackPlanJsonOutput? json
+    )
+    {
+        var plannedUninstall = await packLifecycleService.DryRunUninstallAsync(
+            workspaceDirectory,
+            hookRequest with
+            {
+                Trace = json?.Trace,
+            }
+        );
+        var jsonExitCode = json?.Write(
+            PackPlanJsonMapper.MapUninstall(
+                json.Trace,
+                hookRequest.PackReference,
+                plannedUninstall.Value,
+                plannedUninstall.IsSuccess ? null : new PackPlanFailure(plannedUninstall.Rejection)
+            )
+        );
+        if (plannedUninstall.Value is not { } plan)
+        {
+            return console.Fail(plannedUninstall.Error);
+        }
+
+        if (jsonExitCode is not null)
+        {
+            return jsonExitCode.Value;
+        }
+
+        foreach (var line in PackDryRunFormatter.FormatUninstall(plan))
+        {
+            console.MarkupInfo(line);
+        }
+
         return 0;
     }
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
@@ -5,6 +6,66 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
 [Property("FileSystem", "Real")]
 public sealed class DependencyPromotionProcessTests
 {
+    [Test]
+    public async Task Install_WhenPreviewingPromotionAsJson_ReportsOnlyTheRequestedRootChange()
+    {
+        using var workspace = new TestWorkspace();
+        await InstallDemoAsync(workspace.Path, withHooksAndRemap: true);
+        var target = Path.Combine(workspace.Path, "remapped.txt");
+        await File.WriteAllTextAsync(target, "Local edit");
+        var history = Path.Combine(
+            workspace.Path,
+            CliProcess.ProfileDirectoryName,
+            ".lunapack",
+            "lifecycle-hook-history.jsonl"
+        );
+        var before = WorkspaceSnapshot.ReadProject(workspace.Path);
+        var hookHistory = await File.ReadAllBytesAsync(history);
+
+        var preview = await RunAsync(
+            workspace.Path,
+            "install",
+            "base",
+            "--dry-run",
+            "--format",
+            "json",
+            "--scripts",
+            "run"
+        );
+
+        using var document = JsonDocument.Parse(preview.StandardOutput);
+        var plan = document.RootElement.GetProperty("result");
+        await Assert.That(plan.GetProperty("outcome").GetString()).IsEqualTo("planned");
+        await Assert.That(plan.GetProperty("complete").GetBoolean()).IsTrue();
+        var packs = plan.GetProperty("packs");
+        await Assert.That(packs.GetArrayLength()).IsEqualTo(1);
+        var pack = packs[0];
+        await Assert.That(pack.GetProperty("id").GetString()).IsEqualTo("base");
+        await Assert.That(pack.GetProperty("change").GetString()).IsEqualTo("promote");
+        await Assert.That(pack.GetProperty("direct").GetBoolean()).IsTrue();
+        await Assert.That(pack.GetProperty("fromVersion").GetString()).IsEqualTo("1.0.0");
+        await Assert.That(pack.GetProperty("toVersion").GetString()).IsEqualTo("1.0.0");
+        foreach (var property in new[] { "files", "remappings", "sources", "hooks" })
+        {
+            await Assert.That(plan.GetProperty(property).GetArrayLength()).IsEqualTo(0);
+        }
+        await Assert
+            .That(WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(workspace.Path)))
+            .IsEqualTo(WorkspaceSnapshot.Format(before));
+        await Assert.That(await File.ReadAllBytesAsync(history)).IsEquivalentTo(hookHistory);
+
+        await RunAsync(workspace.Path, "install", "base", "--scripts", "run");
+
+        var promoted = WorkspaceSnapshot.ReadProject(workspace.Path);
+        await Assert.That(ReadState(workspace.Path).Configuration).Contains("id: base");
+        before.Remove("lunapack.yml");
+        promoted.Remove("lunapack.yml");
+        await Assert
+            .That(WorkspaceSnapshot.Format(promoted))
+            .IsEqualTo(WorkspaceSnapshot.Format(before));
+        await Assert.That(await File.ReadAllBytesAsync(history)).IsEquivalentTo(hookHistory);
+    }
+
     [Test]
     public async Task Install_WhenDependencyIsLocked_PromotesWithoutRenderingOrRunningHooks()
     {

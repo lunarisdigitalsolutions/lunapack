@@ -18,7 +18,10 @@ public sealed class CliOutputFormatOptionTests
     [Test]
     [Arguments("discover")]
     [Arguments("search")]
-    public async Task Scenario_JsonFormatForCatalogCommand_ResolvesCommand(string expected)
+    [Arguments("install")]
+    [Arguments("uninstall")]
+    [Arguments("update")]
+    public async Task Scenario_JsonFormatForOtherCommand_ResolvesCommand(string expected)
     {
         var args = new[] { expected, "--format=json" };
 

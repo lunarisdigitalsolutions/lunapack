@@ -1,3 +1,5 @@
+using Lunapack.Cli.Packs.Planning;
+
 namespace Lunapack.Cli.Packs;
 
 internal sealed record PackUpdateOptions
@@ -17,6 +19,8 @@ internal sealed record PackUpdateOptions
     public bool RemoveModified { get; init; }
 
     public bool AllowHiddenCharacters { get; init; }
+
+    public PackPlanTrace? Trace { get; init; }
 
     public bool HasRemappings => DirectoryRemappings.Count > 0 || FileRemappings.Count > 0;
 }

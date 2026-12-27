@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "command": "update",
+  "result": {
+    "mode": "dry-run",
+    "outcome": "planned",
+    "complete": true,
+    "packs": [
+      {
+        "id": "external",
+        "previousId": null,
+        "change": "unchanged",
+        "fromVersion": "1.0.0",
+        "toVersion": "1.0.0",
+        "direct": true
+      }
+    ],
+    "remappings": [],
+    "files": [],
+    "sources": [
+      {
+        "name": "upstream-mirror",
+        "type": "git",
+        "change": "add",
+        "packId": null,
+        "previousName": null,
+        "approvalRequired": true
+      }
+    ],
+    "policy": {
+      "enforcement": null,
+      "complete": true
+    },
+    "hooks": []
+  },
+  "findings": [],
+  "summary": {
+    "totalFindings": 0,
+    "bySeverity": {
+      "info": 0,
+      "warning": 0,
+      "error": 0
+    }
+  }
+}

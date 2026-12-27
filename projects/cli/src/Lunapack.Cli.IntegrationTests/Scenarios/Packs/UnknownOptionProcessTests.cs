@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
 
@@ -19,7 +19,8 @@ public sealed class UnknownOptionProcessTests
     );
 
     [Test]
-    [Arguments("install first --format json", "--format")]
+    [Arguments("install first --formatted json", "--formatted")]
+    [Arguments("install first --dry-run --format json --bogus", "--bogus")]
     [Arguments("install first --bogus", "--bogus")]
     [Arguments("install first --dryrun", "--dryrun")]
     [Arguments("install --bogus first second", "--bogus")]
@@ -39,10 +40,7 @@ public sealed class UnknownOptionProcessTests
     }
 
     [Test]
-    [Arguments("uninstall first --dry-run", "--dry-run")]
-    [Arguments("uninstall first -D", "-D")]
-    [Arguments("uninstall raw-link -D", "-D")]
-    [Arguments("uninstall raw-link --dry-run", "--dry-run")]
+    [Arguments("uninstall first --dryrun", "--dryrun")]
     [Arguments("uninstall first --bogus", "--bogus")]
     [Arguments("uninstall --bogus first second", "--bogus")]
     [Arguments("uninstall first --bogus second", "--bogus")]
@@ -53,6 +51,8 @@ public sealed class UnknownOptionProcessTests
     [Arguments("update first second --bogus", "--bogus")]
     [Arguments("update raw-link --bogus", "--bogus")]
     [Arguments("update --bogus", "--bogus")]
+    [Arguments("update --dry-run --format json --bogus", "--bogus")]
+    [Arguments("uninstall first --dry-run --format json --bogus", "--bogus")]
     public async Task InstalledRoots_WhenOptionIsUnknown_ChangesNothing(
         string command,
         string option
@@ -153,6 +153,8 @@ public sealed class UnknownOptionProcessTests
     [Arguments("update first second -sv --dry-run", "--skip-variable", "--dry-run")]
     [Arguments("uninstall raw-link -sv --no-variables", "--skip-variable", "--no-variables")]
     [Arguments("uninstall raw-link -p -nv", "--parameter", "-nv")]
+    [Arguments("uninstall raw-link -sv --dry-run", "--skip-variable", "--dry-run")]
+    [Arguments("uninstall first -p -D", "--parameter", "-D")]
     [Arguments("uninstall first -sv --workspace", "--skip-variable", "--workspace")]
     [Arguments("uninstall first -p --help", "--parameter", "--help")]
     public async Task InstalledRoots_WhenOptionValueIsAnOption_ChangesNothing(
@@ -298,15 +300,16 @@ public sealed class UnknownOptionProcessTests
         "update -sv --bogus",
         "Option '--skip-variable' requires a value, but found '--bogus'."
     )]
-    [Arguments(
-        "uninstall raw-link -sv --dry-run",
-        "Option '--skip-variable' requires a value, but found '--dry-run'."
-    )]
     [Arguments("update raw-link --dry-run", "--dry-run is not available for named link updates.")]
     [Arguments("update first raw-link -D", "--dry-run is not available for named link updates.")]
     [Arguments(
         "update first raw-link --remove-modified",
         "--remove-modified is not available for named link updates."
+    )]
+    [Arguments("uninstall raw-link -D", "--dry-run is not available for named link uninstalls.")]
+    [Arguments(
+        "uninstall first raw-link --dry-run",
+        "--dry-run is not available for named link uninstalls."
     )]
     public async Task InstalledRoots_WhenOptionCannotBeUsed_ChangesNothing(
         string command,
@@ -433,6 +436,101 @@ public sealed class UnknownOptionProcessTests
         await Assert.That(ReadProject(workspace.Path)).IsEqualTo(beforeUpdate);
     }
 
+    [Test]
+    [Arguments("uninstall first -D")]
+    [Arguments("uninstall --dry-run first second")]
+    public async Task Uninstall_WhenPackIsPreviewed_ShowsPlanWithoutProjectChanges(string command)
+    {
+        using var workspace = await CreateInstalledWorkspaceAsync();
+        var before = ReadProject(workspace.Path);
+
+        var preview = await RunAsync(workspace.Path, command);
+
+        await Assert
+            .That(preview.StandardOutput)
+            .Contains("Uninstall plan")
+            .And.Contains("first@1.0.0")
+            .And.Contains("Delete  first.txt");
+        await Assert.That(ReadProject(workspace.Path)).IsEqualTo(before);
+    }
+
+    [Test]
+    [Arguments("install third --format json", "--format json requires --dry-run.")]
+    [Arguments("update --format json", "--format json requires --dry-run.")]
+    [Arguments("uninstall first --format json", "--format json requires --dry-run.")]
+    [Arguments("install third fourth -D --format json", "supports one pack reference.")]
+    [Arguments("update first second -D --format json", "supports one pack reference.")]
+    [Arguments("uninstall first second -D --format json", "supports one pack reference.")]
+    [Arguments(
+        "install third -D --format json --prompt-parameters",
+        "--format json cannot be combined with --prompt-parameters"
+    )]
+    [Arguments(
+        "update -D --format json --prompt",
+        "--format json cannot be combined with --prompt"
+    )]
+    [Arguments(
+        "install raw-link -D --format json",
+        "--dry-run is not available for named link installs."
+    )]
+    [Arguments(
+        "update raw-link -D --format json",
+        "--dry-run is not available for named link updates."
+    )]
+    [Arguments(
+        "uninstall raw-link -D --format json",
+        "--dry-run is not available for named link uninstalls."
+    )]
+    [Arguments("install third -D --format=json --bogus", "'--bogus'")]
+    [Arguments("update first --format json -D -p bogus=", "bogus")]
+    [Arguments("uninstall Bad!Id -D --format json", "Invalid pack reference 'Bad!Id'.")]
+    public async Task Json_WhenUsageIsInvalid_WritesOnlyFailureEnvelope(
+        string command,
+        string error
+    )
+    {
+        using var workspace = await CreateInstalledWorkspaceAsync();
+        var before = ReadTree(workspace.Path);
+
+        var result = await CliProcess.InvokeAsync(workspace.Path, command.Split(' '));
+
+        await Assert.That(result.ExitCode).IsEqualTo(1).Because(result.StandardError);
+        // The redirected console escapes the line breaks that it adds to long messages.
+        await Assert
+            .That(result.StandardError.Replace("\\u000d", "").Replace("\\u000a", ""))
+            .Contains(error);
+        using var document = JsonDocument.Parse(result.StandardOutput);
+        await Assert
+            .That(document.RootElement.GetProperty("command").GetString())
+            .IsEqualTo(command.Split(' ')[0]);
+        await Assert
+            .That(document.RootElement.GetProperty("result").ValueKind)
+            .IsEqualTo(JsonValueKind.Null);
+        await Assert.That(ReadTree(workspace.Path)).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task Json_WhenProjectStateIsUnreadable_WritesOnlyFailureEnvelope()
+    {
+        using var workspace = await CreateInstalledWorkspaceAsync();
+        File.WriteAllText(Path.Combine(workspace.Path, "lunapack-lock.yml"), "packs: 1\n");
+
+        foreach (var command in new[] { "install third", "update", "uninstall first" })
+        {
+            var result = await CliProcess.InvokeAsync(
+                workspace.Path,
+                [.. command.Split(' '), "--dry-run", "--format", "json"]
+            );
+
+            await Assert.That(result.ExitCode).IsEqualTo(1);
+            await Assert.That(result.StandardError).Contains("error: ");
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            await Assert
+                .That(document.RootElement.GetProperty("result").ValueKind)
+                .IsEqualTo(JsonValueKind.Null);
+        }
+    }
+
     private static async Task AssertRejectedWithoutChangesAsync(
         string workspacePath,
         string command,
@@ -503,32 +601,9 @@ public sealed class UnknownOptionProcessTests
         return result;
     }
 
-    /// <summary>
-    /// Lists every directory and the hash of every file, including the user profile.
-    /// </summary>
-    private static string ReadTree(string workspacePath) => ReadTree(workspacePath, _ => true);
+    private static string ReadTree(string workspacePath) =>
+        WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadTree(workspacePath));
 
-    /// <summary>
-    /// Omits the user profile, where a dry run may write cache leases.
-    /// </summary>
     private static string ReadProject(string workspacePath) =>
-        ReadTree(workspacePath, path =>
-            !path.StartsWith(CliProcess.ProfileDirectoryName, StringComparison.Ordinal)
-        );
-
-    private static string ReadTree(string workspacePath, Func<string, bool> includes) =>
-        string.Join(
-            '\n',
-            Directory
-                .EnumerateFileSystemEntries(workspacePath, "*", SearchOption.AllDirectories)
-                .Select(path => Path.GetRelativePath(workspacePath, path))
-                .Where(includes)
-                .Order(StringComparer.Ordinal)
-                .Select(path => $"{path} {HashFile(Path.Combine(workspacePath, path))}")
-        );
-
-    private static string HashFile(string path) =>
-        Directory.Exists(path)
-            ? "directory"
-            : Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+        WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(workspacePath));
 }

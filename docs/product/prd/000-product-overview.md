@@ -16,13 +16,14 @@ security controls, automation, infrastructure guidance, and AI context.
 
 ## Current Boundary
 
-The MVP is a local CLI for discovering, installing, updating, auditing, and
-removing packs from local and Git sources. It provides reproducible resolved
-state and conservative file ownership so teams can write and evaluate first
-packs.
+The CLI discovers, installs, updates, audits, and removes packs from local, Git,
+and OCI sources. It can publish validated packs to configured OCI registries.
+It records resolved state and manages file ownership. Project policy supports
+reporting or blocking configured rules and scoped waivers; it is separate from
+lifecycle script trust.
 
-Hosted marketplaces, registry distribution, automatic migration, broader policy
-validation, and AI agents are product direction, not current MVP behavior.
+Hosted marketplaces, automatic migration, broader policy validation, and AI
+agents remain product direction.
 
 ## Principles
 

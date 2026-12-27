@@ -1,3 +1,5 @@
+# Proposal
+
 ## Why
 
 Unknown options after lifecycle remap options can be mistaken for mappings and
