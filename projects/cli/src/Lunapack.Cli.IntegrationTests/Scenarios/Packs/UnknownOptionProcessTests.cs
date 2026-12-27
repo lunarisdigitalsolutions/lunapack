@@ -6,9 +6,17 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
 public sealed class UnknownOptionProcessTests
 {
     private const string LinkName = "raw-link";
-    private const string ProfileDirectoryName = ".lunapack-test-profile";
     private const string TypographicDashHint =
         "Options start with '-' or '--', not with a typographic dash.";
+
+    private static readonly WorkspaceTemplate _registeredTemplate = new(
+        "registered packs and link",
+        BuildRegisteredAsync
+    );
+    private static readonly WorkspaceTemplate _installedTemplate = new(
+        "installed packs and link with updates",
+        BuildInstalledAsync
+    );
 
     [Test]
     [Arguments("install first --format json", "--format")]
@@ -384,28 +392,31 @@ public sealed class UnknownOptionProcessTests
         await Assert.That(ReadTree(workspacePath)).IsEqualTo(before);
     }
 
-    private static async Task<TestWorkspace> CreateWorkspaceAsync()
+    private static Task<TestWorkspace> CreateWorkspaceAsync() =>
+        _registeredTemplate.CreateWorkspaceAsync();
+
+    private static Task<TestWorkspace> CreateInstalledWorkspaceAsync() =>
+        _installedTemplate.CreateWorkspaceAsync();
+
+    private static async Task BuildRegisteredAsync(string workspacePath)
     {
-        var workspace = new TestWorkspace();
-        WritePack(workspace.Path, "first", "1.0.0");
-        WritePack(workspace.Path, "second", "1.0.0");
-        File.WriteAllText(Path.Combine(workspace.Path, "source", "raw.txt"), "version one");
-        await RunAsync(workspace.Path, "init");
-        await RunAsync(workspace.Path, "sources add local local source");
+        WritePack(workspacePath, "first", "1.0.0");
+        WritePack(workspacePath, "second", "1.0.0");
+        File.WriteAllText(Path.Combine(workspacePath, "source", "raw.txt"), "version one");
+        await RunAsync(workspacePath, "init");
+        await RunAsync(workspacePath, "sources add local local source");
         await RunAsync(
-            workspace.Path,
+            workspacePath,
             $"links add {LinkName} --source local --include raw.txt --target managed"
         );
-        return workspace;
     }
 
-    private static async Task<TestWorkspace> CreateInstalledWorkspaceAsync()
+    private static async Task BuildInstalledAsync(string workspacePath)
     {
-        var workspace = await CreateWorkspaceAsync();
-        await RunAsync(workspace.Path, "install first second");
-        await RunAsync(workspace.Path, $"install {LinkName}");
-        PublishUpdates(workspace.Path);
-        return workspace;
+        await _registeredTemplate.CopyToAsync(workspacePath);
+        await RunAsync(workspacePath, "install first second");
+        await RunAsync(workspacePath, $"install {LinkName}");
+        PublishUpdates(workspacePath);
     }
 
     private static void PublishUpdates(string workspacePath)
@@ -445,7 +456,7 @@ public sealed class UnknownOptionProcessTests
     /// </summary>
     private static string ReadProject(string workspacePath) =>
         ReadTree(workspacePath, path =>
-            !path.StartsWith(ProfileDirectoryName, StringComparison.Ordinal)
+            !path.StartsWith(CliProcess.ProfileDirectoryName, StringComparison.Ordinal)
         );
 
     private static string ReadTree(string workspacePath, Func<string, bool> includes) =>

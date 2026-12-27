@@ -958,19 +958,6 @@ public sealed class LinkProcessTests
             "--install"
         );
 
-    private static async Task InitializeLocalSourceAsync(string projectDirectory)
-    {
-        var initialized = await CliProcess.InvokeAsync(projectDirectory, "init");
-        var sourced = await CliProcess.InvokeAsync(
-            projectDirectory,
-            "sources",
-            "add",
-            "local",
-            "local",
-            "source"
-        );
-
-        await Assert.That(initialized.ExitCode).IsEqualTo(0);
-        await Assert.That(sourced.ExitCode).IsEqualTo(0);
-    }
+    private static Task InitializeLocalSourceAsync(string projectDirectory) =>
+        ProjectTemplates.WithLocalSource("local", "source").CopyToAsync(projectDirectory);
 }

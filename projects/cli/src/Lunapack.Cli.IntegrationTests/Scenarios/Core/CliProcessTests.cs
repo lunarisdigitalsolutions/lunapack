@@ -9,6 +9,11 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.Core;
 [Property("FileSystem", "Real")]
 public sealed class CliProcessTests
 {
+    private static readonly WorkspaceTemplate _gitPackSourceTemplate = new(
+        "Git pack source",
+        path => BuildGitPackSourceAsync(path, [])
+    );
+
     [Test]
     public async Task CoreWorkflow_WhenCommandsSucceed_GuidesEachNextTransition()
     {
@@ -2495,24 +2500,8 @@ public sealed class CliProcessTests
         await Assert.That(init.ExitCode).IsEqualTo(0);
     }
 
-    private static async Task InitializeAndAddSourceAsync(
-        string projectDirectory,
-        string sourcePath
-    )
-    {
-        var init = await CliProcess.InvokeAsync(projectDirectory, "init");
-        var source = await CliProcess.InvokeAsync(
-            projectDirectory,
-            "sources",
-            "add",
-            "local",
-            "local",
-            sourcePath
-        );
-
-        await Assert.That(init.ExitCode).IsEqualTo(0);
-        await Assert.That(source.ExitCode).IsEqualTo(0);
-    }
+    private static Task InitializeAndAddSourceAsync(string projectDirectory, string sourcePath) =>
+        ProjectTemplates.WithLocalSource("local", sourcePath).CopyToAsync(projectDirectory);
 
     private static void ConfigureRemapping(
         string projectDirectory,
@@ -2747,6 +2736,24 @@ public sealed class CliProcessTests
             Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(repositoryPath);
+        var source = new GitPackSource(repositoryPath);
+        if (additionalPacks.Length == 0)
+        {
+            await _gitPackSourceTemplate.CopyToAsync(repositoryPath);
+        }
+        else
+        {
+            await BuildGitPackSourceAsync(repositoryPath, additionalPacks);
+        }
+
+        return source;
+    }
+
+    private static async Task BuildGitPackSourceAsync(
+        string repositoryPath,
+        (string Directory, string Manifest, string? TemplateContents)[] additionalPacks
+    )
+    {
         var packDirectory = Directory
             .CreateDirectory(Path.Combine(repositoryPath, "packs", "example"))
             .FullName;
@@ -2781,8 +2788,6 @@ public sealed class CliProcessTests
             "-m",
             "Initial pack source"
         );
-
-        return new GitPackSource(repositoryPath);
     }
 
     private static void CreateGitPack(

@@ -70,15 +70,15 @@ public sealed class TemplateSurfaceProcessTests
 
     private static async Task<string> RenderManagedFileAsync(string template)
     {
-        using var workspace = new TestWorkspace();
+        using var workspace = await ProjectTemplates
+            .WithLocalSource("local", "source")
+            .CreateWorkspaceAsync();
         var pack = Directory.CreateDirectory(Path.Combine(workspace.Path, "source", "example"));
         File.WriteAllText(
             Path.Combine(pack.FullName, "pack.yml"),
             "id: example\nversion: 1.0.0\nlicense: MIT\nauthor: LunaPack Tests\nmanagedFiles:\n  - source: content.txt\n    target: rendered.txt\n    template: true\n"
         );
         File.WriteAllText(Path.Combine(pack.FullName, "content.txt"), template);
-        await RunAsync(workspace.Path, "init");
-        await RunAsync(workspace.Path, "sources", "add", "local", "local", "source");
         await RunAsync(workspace.Path, "install", "example");
         return await File.ReadAllTextAsync(Path.Combine(workspace.Path, "rendered.txt"));
     }

@@ -4,6 +4,8 @@ namespace Lunapack.Cli.IntegrationTests;
 
 internal static class CliProcess
 {
+    public const string ProfileDirectoryName = ".lunapack-test-profile";
+
     public static async Task<CliResult> InvokeAsync(
         string workingDirectory,
         params string[] arguments
@@ -26,7 +28,7 @@ internal static class CliProcess
         startInfo.Environment["NO_COLOR"] = "1";
         startInfo.Environment["LUNAPACK_USER_PROFILE"] = Path.Combine(
             workingDirectory,
-            ".lunapack-test-profile"
+            ProfileDirectoryName
         );
         if (environment is not null)
         {

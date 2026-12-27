@@ -355,23 +355,6 @@ public sealed class ExternalSourceCliProcessTests
         );
     }
 
-    private static async Task InitializeCatalogAsync(string workspacePath)
-    {
-        var initialization = await CliProcess.InvokeAsync(workspacePath, "init");
-        var source = await CliProcess.InvokeAsync(
-            workspacePath,
-            "sources",
-            "add",
-            "local",
-            "catalog",
-            "catalog"
-        );
-
-        if (initialization.ExitCode != 0 || source.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"Unable to initialize integration fixture: {initialization.StandardOutput}{source.StandardOutput}"
-            );
-        }
-    }
+    private static Task InitializeCatalogAsync(string workspacePath) =>
+        ProjectTemplates.WithLocalSource("catalog", "catalog").CopyToAsync(workspacePath);
 }
