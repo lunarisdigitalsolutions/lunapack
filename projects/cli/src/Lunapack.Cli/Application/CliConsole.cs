@@ -13,6 +13,10 @@ internal sealed class CliConsole(
 {
     public bool IsInteractive => ansiConsole.Profile.Capabilities.Interactive;
 
+    public bool CanPrompt =>
+        IsInteractive
+        && (!ReferenceEquals(ansiConsole, AnsiConsole.Console) || !Console.IsInputRedirected);
+
     public int Fail(string? message)
     {
         Error(message ?? "Command failed.");
