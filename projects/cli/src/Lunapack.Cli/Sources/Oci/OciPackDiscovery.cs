@@ -112,6 +112,7 @@ internal sealed class OciPackDiscovery(
         );
         if (result.HadFailures && result.Packs.Count == 0)
         {
+            RestoreFailurePhase(result.FailurePhase);
             return Failure<IReadOnlyList<CatalogPack>>(
                 $"OCI source '{source.Name}' could not provide any valid pack releases."
             );
@@ -250,11 +251,13 @@ internal sealed class OciPackDiscovery(
     {
         if (result.RedirectError is { } redirectError)
         {
+            RestoreFailurePhase(result.RedirectFailurePhase);
             return Failure<IReadOnlyList<CatalogPack>>(redirectError);
         }
 
         if (result.HadFailures && result.Packs.Count == 0)
         {
+            RestoreFailurePhase(result.FailurePhase);
             return Failure<IReadOnlyList<CatalogPack>>(
                 $"OCI source '{source.Name}' could not provide pack '{packId}'."
             );
@@ -305,6 +308,7 @@ internal sealed class OciPackDiscovery(
         );
         if (directPacks.Count == 0 || requireComplete)
         {
+            console.SourceProgress.SetPhase(SourcePhase.ListOciRepositories, total: null);
             return Failure<IReadOnlyList<CatalogPack>>(
                 directPacks.Count == 0
                     ? $"{enumerationError}; no requested OCI releases were found by direct lookup."
@@ -328,6 +332,7 @@ internal sealed class OciPackDiscovery(
 
         if (requireComplete)
         {
+            RestoreFailurePhase(result.FailurePhase);
             return Failure<IReadOnlyList<CatalogPack>>(
                 $"OCI source '{source.Name}' discovery is incomplete; some repositories or releases were unavailable."
             );
@@ -488,6 +493,7 @@ internal sealed class OciPackDiscovery(
     {
         var packs = new List<CatalogPack>();
         var hadFailures = false;
+        SourcePhase? failurePhase = null;
         foreach (var repository in repositories)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -506,9 +512,10 @@ internal sealed class OciPackDiscovery(
             );
             packs.AddRange(result.Packs);
             hadFailures |= result.HadFailures;
+            failurePhase ??= result.FailurePhase;
         }
 
-        return new DiscoveryResult(packs, hadFailures);
+        return new DiscoveryResult(packs, hadFailures, FailurePhase: failurePhase);
     }
 
     private async Task<DiscoveryResult> DiscoverRepositoryAsync(
@@ -550,7 +557,11 @@ internal sealed class OciPackDiscovery(
                     tags.Error ?? "Unable to list OCI tags."
                 )
             );
-            return new DiscoveryResult([], HadFailures: true);
+            return new DiscoveryResult(
+                [],
+                HadFailures: true,
+                FailurePhase: SourcePhase.ListOciTags
+            );
         }
 
         return await DiscoverReleaseTagsAsync(
@@ -579,6 +590,8 @@ internal sealed class OciPackDiscovery(
         var packs = new List<CatalogPack>();
         var hadFailures = false;
         string? redirectError = null;
+        SourcePhase? failurePhase = null;
+        SourcePhase? redirectFailurePhase = null;
         for (var index = 0; index < releaseTags.Count; index++)
         {
             console.SourceProgress.SetPhase(SourcePhase.ReadOciManifest, releaseTags.Count, index);
@@ -603,6 +616,8 @@ internal sealed class OciPackDiscovery(
 
                 hadFailures = true;
                 redirectError ??= redirected.Error;
+                redirectFailurePhase ??= console.SourceProgress.CurrentPhase;
+                failurePhase ??= console.SourceProgress.CurrentPhase;
                 console.Warning(redirected.Error!);
                 continue;
             }
@@ -629,6 +644,7 @@ internal sealed class OciPackDiscovery(
                 }
 
                 hadFailures = true;
+                failurePhase ??= console.SourceProgress.CurrentPhase;
                 console.Warning(
                     FormatRepositoryFailure(
                         source,
@@ -639,7 +655,13 @@ internal sealed class OciPackDiscovery(
             }
         }
 
-        return new DiscoveryResult(packs, hadFailures, redirectError);
+        return new DiscoveryResult(
+            packs,
+            hadFailures,
+            redirectError,
+            failurePhase,
+            redirectFailurePhase
+        );
     }
 
     private async Task<ManifestOperationResult<CatalogPack>> LoadListedRedirectAsync(
@@ -1025,6 +1047,14 @@ internal sealed class OciPackDiscovery(
         ManifestOperationErrorKind errorKind = ManifestOperationErrorKind.General
     ) => ManifestOperationResult<T>.Failure(message, errorKind);
 
+    private void RestoreFailurePhase(SourcePhase? phase)
+    {
+        if (phase is { } failurePhase)
+        {
+            console.SourceProgress.SetPhase(failurePhase, total: null);
+        }
+    }
+
     private sealed record DiscoveryContext(
         Uri Registry,
         string PartitionId,
@@ -1036,7 +1066,9 @@ internal sealed class OciPackDiscovery(
     private sealed record DiscoveryResult(
         List<CatalogPack> Packs,
         bool HadFailures,
-        string? RedirectError = null
+        string? RedirectError = null,
+        SourcePhase? FailurePhase = null,
+        SourcePhase? RedirectFailurePhase = null
     );
 
     private sealed record ReleaseTag(string Tag, NuGetVersion Version, bool IsRedirected);

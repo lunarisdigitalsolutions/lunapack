@@ -33,6 +33,138 @@ public sealed partial class OciPackPublisherTests
         : "/project/checkout";
 
     [Test]
+    [Arguments(false, "List OCI tags")]
+    [Arguments(true, "Read OCI manifest")]
+    public async Task Discovery_WhenFailurePrecedesSuccessfulRelease_ReportsFailurePhase(
+        bool failManifest,
+        string expectedPhase
+    )
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient { ReturnPublishedRepositories = true };
+        var source = CreateSource();
+        await PublishPackVersionAsync(fileSystem, registry, source, "1.0.0");
+        registry.SeedManifest("team/packs/aaa", "1.0.0", "sha256:missing");
+        registry.FindTagListFailure = repository =>
+            !failManifest && repository.EndsWith("/aaa", StringComparison.Ordinal)
+                ? new(OciRegistryFailureKind.AuthorizationDenied, "denied")
+                : null;
+        registry.FindFetchFailure = (repository, _) =>
+            failManifest && repository.EndsWith("/aaa", StringComparison.Ordinal)
+                ? new(OciRegistryFailureKind.AuthorizationDenied, "denied")
+                : null;
+        using var output = new StringWriter();
+        using var progress = new SourceProgressReporter(output, TimeProvider.System);
+        var console = new CliConsole(
+            TestConsole.CreateAnsiConsole(),
+            CliLogLevel.Info,
+            sourceProgress: progress
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            console,
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+
+        var result = await packSource.BrowseForUpdatesAsync(
+            _projectDirectory,
+            source,
+            0,
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["backend"] = null },
+            requireComplete: true
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("discovery is incomplete");
+        await Assert
+            .That(output.ToString())
+            .Contains($"Source private: {expectedPhase} did not complete.");
+    }
+
+    [Test]
+    public async Task Discovery_WhenFailedTagPrecedesSuccessfulTag_ReportsManifestPhase()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient { ReturnPublishedRepositories = true };
+        var source = CreateSource();
+        await PublishPackVersionAsync(fileSystem, registry, source, "1.0.0");
+        registry.SeedManifest("team/packs/backend", "2.0.0", "sha256:missing");
+        registry.FindFetchFailure = (_, reference) =>
+            string.Equals(reference, "2.0.0", StringComparison.Ordinal)
+                ? new(OciRegistryFailureKind.AuthorizationDenied, "denied")
+                : null;
+        using var output = new StringWriter();
+        using var progress = new SourceProgressReporter(output, TimeProvider.System);
+        var console = new CliConsole(
+            TestConsole.CreateAnsiConsole(),
+            CliLogLevel.Info,
+            sourceProgress: progress
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            console,
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+
+        var result = await packSource.BrowseForUpdatesAsync(
+            _projectDirectory,
+            source,
+            0,
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["backend"] = null },
+            requireComplete: true
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(output.ToString())
+            .Contains("Source private: Read OCI manifest did not complete.");
+    }
+
+    [Test]
+    public async Task Discovery_WhenCatalogDeniedAndDirectLookupSucceeds_ReportsCatalogPhase()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient();
+        var source = CreateSource();
+        await PublishPackVersionAsync(fileSystem, registry, source, "1.0.0");
+        registry.DenyRepositoryEnumeration = true;
+        using var output = new StringWriter();
+        using var progress = new SourceProgressReporter(output, TimeProvider.System);
+        var console = new CliConsole(
+            TestConsole.CreateAnsiConsole(),
+            CliLogLevel.Info,
+            sourceProgress: progress
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            console,
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+
+        var result = await packSource.BrowseForUpdatesAsync(
+            _projectDirectory,
+            source,
+            0,
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["backend"] = null },
+            requireComplete: true
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(output.ToString())
+            .Contains("Source private: List OCI repositories did not complete.");
+    }
+
+    [Test]
     public async Task OciSource_WhenProviderIsSlow_ReportsPublishingDiscoveryAndDownload()
     {
         var fileSystem = CreateFileSystem();

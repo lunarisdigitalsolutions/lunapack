@@ -21,6 +21,17 @@ internal sealed class SourceProgressReporter(
 
     public static SourceProgressReporter Disabled { get; } = new(null, TimeProvider.System);
 
+    public SourcePhase? CurrentPhase
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current.Value?.Phase;
+            }
+        }
+    }
+
     public Task<ManifestOperationResult<T>> TrackAsync<T>(
         string? configuredAlias,
         SourcePhase phase,
