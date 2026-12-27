@@ -369,21 +369,23 @@ Actions](../advanced/publish-private-packs.md).
   managed files below a directory and updates lock ownership. If files were
   moved manually, it can rebind ownership when only the targets exist.
   `--save-remap` also records the move as a reusable project mapping.
-- `install`, `update`, and `uninstall` accept `--format json` with `--dry-run` for
-  one pack, and `update` also for all packs. See
+- After v1.13.0, `install`, `update`, and `uninstall` accept `--format json`
+  with `--dry-run` for one pack, and `update` also for all packs. In v1.13.0,
+  only `install` and `update` support `--dry-run`, and lifecycle commands do
+  not support `--format`. See
   [Read a plan as JSON](commands/lifecycle.md#read-a-plan-as-json).
 - `luna audit [--strict] [--fail-fast] [--format text|json]`: Reports resolved packs, dependencies,
   external alias mappings, fingerprints, refs, commits, source and target
   paths, ownership, digests, and drift or local-modification status. It also
   reports hidden Unicode in existing managed targets without changing files or
   state. `--strict` instead reports the locked integrity status for every pack- and link-managed
-  target. It returns `0` when every target matches, `2` for one or more missing
-  or modified targets, and `1` for invalid usage or unreadable project or target
-  state, including unsafe or filesystem-aliased lock paths. `--fail-fast`
+  target. It returns `0` when every target matches and there are no unwaived
+  blocking policy findings, `2` for missing or modified targets or an unwaived
+  blocking policy finding, and `1` for invalid usage or unreadable project or
+  target state, including unsafe or filesystem-aliased lock paths. `--fail-fast`
   requires `--strict` and stops after the first integrity violation. Without
-  `--strict`, findings remain report-only.
-  `--format json` works with and without `--strict` and does not change the exit
-  code.
+  `--strict`, findings remain report-only. In v1.13.0, `--strict` requires text
+  output; later versions support strict JSON without changing the exit codes.
 - `luna hooks history [--limit <count>]`: Shows recent local lifecycle script
   attempts newest first. It is read-only, displays 20 entries by default, and
   accepts limits from 1 through 100.
@@ -391,7 +393,9 @@ Actions](../advanced/publish-private-packs.md).
 ## Machine-readable command output
 
 The lifecycle plan and strict audit JSON contracts described below are newer
-than published v1.13.0. That release rejects those combinations. See the
+than published v1.13.0. Do not pass `--format` to lifecycle commands in that
+release: Luna can treat it as a pack reference and change state before
+reporting an error. See the
 [v1.13.0 automation matrix](../automation.md#command-matrix-for-v1130) before
 using this reference with a pinned release.
 

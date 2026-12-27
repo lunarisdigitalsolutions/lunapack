@@ -82,9 +82,11 @@ for the complete boundary.
 
 ## Choose lifecycle behavior
 
-Use `--scripts skip` when the job does not require lifecycle scripts. Use
-`--scripts run` only after reviewing the exact source and hook arguments; hooks
-run with the job's filesystem, process, network, and credential access.
+Use `--scripts skip` when the job does not require lifecycle scripts and project
+policy permits that mode. Use `--scripts run` only after reviewing the exact
+source and hook arguments; hooks run with the job's filesystem, process,
+network, and credential access. Neither option overrides blocking project
+policy, and `--scripts run` does not override persisted script denial.
 `--scripts prompt` is the default and can require interactive consent, so do
 not rely on it in unattended jobs.
 
@@ -99,15 +101,17 @@ manual steps elsewhere. This option does not change script behavior.
 | `discover`, `search` | `--format json`; `0` includes empty results, failures are nonzero. | Catalog loading can access configured sources. |
 | `validate <pack>` | `--format json`; `0` for valid, nonzero for invalid or failed validation. | The separate `pack validate` has no `--format`. |
 | `audit` | `--format json` is report-only; findings alone do not fail it. | `--strict --format json` is rejected in v1.13.0. |
-| `audit --strict` | Text only: `0` clean, `2` drift or missing targets, `1` invalid usage or unreadable state. | `--fail-fast` requires `--strict`. |
+| `audit --strict` | Text only: `0` clean, `2` missing or modified targets or an unwaived blocking policy finding, `1` invalid usage or unreadable state. | `--fail-fast` requires `--strict`. |
 | `outdated` | `--format json`; `0` for a completed check, nonzero for failure. | `--offline` avoids remote checks; `remoteRefsChecked` is `false`, so it is not proof of freshness. |
-| `install`, `update`, `uninstall` | Text output, including dry runs; `0` success, nonzero failure. | v1.13.0 rejects `--format`; link previews are unsupported. |
+| `install`, `update` | Text output, including `--dry-run`; `0` success, nonzero failure. | `--format` and link previews are unsupported. |
+| `uninstall` | Text output; `0` success, nonzero failure. | `--dry-run` and `--format` are unsupported. Do not pass them: uninstall can change state before reporting an error. |
 | `sbom` | Raw standards-based JSON, not the diagnostic envelope; `0` success, nonzero failure. | Reads lock state without remote access or rehashing files. |
 
-JSON commands write the document to stdout and diagnostics to stderr. Keep the
-streams separate: never merge stderr into JSON or assume an error has a usable
-result. Check the process exit code and `schemaVersion` before consuming a
-result; validation can produce `result: null` on failure. See the
+Commands using `--format json` write the envelope to stdout and diagnostics to
+stderr. Keep the streams separate: never merge stderr into JSON or assume an
+error has a usable result. Check the process exit code and `schemaVersion`
+before consuming an envelope result; validation can produce `result: null`
+on failure. SBOM documents use their own format and version fields. See the
 [machine-readable contract](cli/commands.md#machine-readable-command-output)
 for fields, compatibility and command-specific errors. Protect diagnostic logs
 and output artifacts: paths and source details can be sensitive.
@@ -132,10 +136,11 @@ Ordinary audit findings are not a substitute for this gate.
 
 ## Later CLI changes
 
-After v1.13.0, strict audit JSON ([#148](https://github.com/lunarisdigitalsolutions/lunapack/issues/148))
-and lifecycle dry-run JSON ([#149](https://github.com/lunarisdigitalsolutions/lunapack/issues/149))
-were implemented on the development line. Check the release notes and installed
-help before relying on them. Their contracts and restrictions are documented in
+After v1.13.0, strict audit JSON ([#148](https://github.com/lunarisdigitalsolutions/lunapack/issues/148)),
+uninstall previews, and lifecycle dry-run JSON
+([#149](https://github.com/lunarisdigitalsolutions/lunapack/issues/149)) were
+implemented on the development line. Check the release notes and installed help
+before relying on them. Their contracts and restrictions are documented in
 [strict audit JSON](advanced/audit-and-recover.md#read-strict-findings-as-json)
 and [lifecycle plans](cli/commands/lifecycle.md#read-a-plan-as-json).
 In particular, update previews requiring a new source need `--accept-sources`;
