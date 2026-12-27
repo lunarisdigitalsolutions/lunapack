@@ -56,6 +56,8 @@ internal sealed class UpdatePackCommandHandler(
         AddConfigurationOptions(command, configurationOptions);
         command.RejectOptionsAsValues(
             directoryOption: null,
+            configurationOptions.RemapDirectory,
+            configurationOptions.RemapFile,
             configurationOptions.Parameter,
             configurationOptions.SkipVariable,
             scriptsOption

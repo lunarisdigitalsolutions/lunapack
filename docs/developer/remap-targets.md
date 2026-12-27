@@ -31,6 +31,9 @@ luna install docs-madr-template --remap-file docs/adr/template.md=docs/adr/_temp
 
 Command-line mappings take precedence over project mappings of the same type.
 `--destination` cannot be combined with either remapping option.
+For install and update, prefix a mapping source that starts with a dash with
+`./`, for example `--remap-file ./--name.txt=renamed.txt` or
+`--remap-directory ./--docs=docs`.
 
 Add `--save-remap` to merge the command-line mappings into `lunapack.yml` after
 a successful installation:

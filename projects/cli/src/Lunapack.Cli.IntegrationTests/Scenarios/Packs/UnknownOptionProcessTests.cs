@@ -60,6 +60,63 @@ public sealed class UnknownOptionProcessTests
     }
 
     [Test]
+    [Arguments("install first --remap-file --bogus=x", "--remap-file", false)]
+    [Arguments("install first --remap-directory --bogus=x", "--remap-directory", false)]
+    [Arguments("update first --remap-file --bogus=x", "--remap-file", true)]
+    [Arguments("update first --remap-directory --bogus=x", "--remap-directory", true)]
+    public async Task Remap_WhenValueIsUnknownOption_ChangesNothing(
+        string command,
+        string option,
+        bool installed
+    )
+    {
+        using var workspace = installed
+            ? await CreateInstalledWorkspaceAsync()
+            : await CreateWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(
+            workspace.Path,
+            command,
+            $"Option '{option}' requires a value, but found '--bogus=x'."
+        );
+    }
+
+    [Test]
+    [Arguments("--remap-file", "--file.txt", "./--file.txt=renamed.txt", "renamed.txt")]
+    [Arguments("--remap-directory", "--dir/file.txt", "./--dir=renamed", "renamed/file.txt")]
+    public async Task Remap_WhenSourceStartsWithDash_EscapedPathWorks(
+        string option,
+        string target,
+        string mapping,
+        string expected
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        WriteDashTargetPack(workspace.Path, "1.0.0", target);
+
+        await RunAsync(workspace.Path, $"install first {option} {mapping}");
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, expected)))
+            .IsEqualTo("1.0.0");
+
+        WriteDashTargetPack(workspace.Path, "2.0.0", target);
+        await RunAsync(workspace.Path, $"update first {option} {mapping}");
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, expected)))
+            .IsEqualTo("2.0.0");
+    }
+
+    private static void WriteDashTargetPack(string workspacePath, string version, string target)
+    {
+        var directory = Path.Combine(workspacePath, "source", "first");
+        File.WriteAllText(
+            Path.Combine(directory, "pack.yml"),
+            $"id: first\nversion: {version}\nlicense: MIT\nauthor: LunaPack Tests\nmanagedFiles:\n  - source: content.txt\n    target: {target}\n"
+        );
+        File.WriteAllText(Path.Combine(directory, "content.txt"), version);
+    }
+
+    [Test]
     [Arguments("install raw-link -sv --dry-run", "--skip-variable", "--dry-run")]
     [Arguments("install raw-link -sv -D", "--skip-variable", "-D")]
     [Arguments("install raw-link -p --dry-run", "--parameter", "--dry-run")]

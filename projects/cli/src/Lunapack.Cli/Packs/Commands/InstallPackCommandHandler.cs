@@ -65,6 +65,8 @@ internal sealed class InstallPackCommandHandler(
         };
         command.RejectOptionsAsValues(
             directoryOption: destinationOption,
+            remapDirectoryOption,
+            remapFileOption,
             parameterOption,
             skipVariableOption,
             scriptsOption

@@ -168,11 +168,7 @@ public sealed class UnknownOptionValidationTests
             .Where(command => !IsExempt(command.Path));
         foreach (var (path, command) in commands)
         {
-            Option[] options =
-            [
-                .. command.Options,
-                .. root.Options.Where(option => option.Recursive),
-            ];
+            var options = OptionsInScope(root, path);
             var names = options
                 .SelectMany(option => option.Aliases.Append(option.Name))
                 .Where(name => name.StartsWith('-'))
@@ -195,6 +191,31 @@ public sealed class UnknownOptionValidationTests
                         )
                         .Because(string.Join(' ', path));
                 }
+
+                // Workspace and log level are resolved before the command tree is parsed.
+                // Trust source names are arbitrary configured names, including dash-prefixed ones.
+                if (
+                    string.Equals(option.Name, "--workspace", StringComparison.Ordinal)
+                    || string.Equals(option.Name, "--log-level", StringComparison.Ordinal)
+                    || (
+                        string.Join(' ', path).StartsWith("trust ", StringComparison.Ordinal)
+                        && string.Equals(option.Name, "--source", StringComparison.Ordinal)
+                    )
+                )
+                {
+                    continue;
+                }
+
+                var unknown = root.Parse([.. path, "value", option.Name, "--bogus=x"]);
+                await Assert
+                    .That(unknown.Errors.Select(error => error.Message))
+                    .Contains(message =>
+                        message.StartsWith(
+                            $"Option '{option.Name}' requires a ",
+                            StringComparison.Ordinal
+                        ) && message.Contains("'--bogus=x'", StringComparison.Ordinal)
+                    )
+                    .Because($"{string.Join(' ', path)} {option.Name}");
             }
         }
 
@@ -205,6 +226,27 @@ public sealed class UnknownOptionValidationTests
         // because the CLI resolves --workspace before it parses the command.
         await Assert.That(checkedOptions).Contains("uninstall --workspace");
         await Assert.That(checkedOptions).Contains("trust pack --source");
+        await Assert.That(checkedOptions).Contains("install --remap-file");
+        await Assert.That(checkedOptions).Contains("update --remap-directory");
+    }
+
+    private static Option[] OptionsInScope(Command root, string[] path)
+    {
+        var ancestors = new List<Command>();
+        var command = root;
+        foreach (var segment in path)
+        {
+            ancestors.Add(command);
+            command = command.Subcommands.Single(child =>
+                string.Equals(child.Name, segment, StringComparison.Ordinal)
+            );
+        }
+
+        return
+        [
+            .. command.Options,
+            .. ancestors.SelectMany(parent => parent.Options.Where(option => option.Recursive)),
+        ];
     }
 
     private static RootCommand CreateRootCommand()
