@@ -392,7 +392,7 @@ internal sealed class PackUpdateService(
             nextRequestedRoots,
             update.NextRequestedRoot,
             [outcome],
-            dryRun,
+            dryRun ? UpdateStep.Preview : UpdateStep.Apply,
             scriptMode,
             skipInstructions,
             acceptSources,
@@ -565,7 +565,7 @@ internal sealed class PackUpdateService(
             nextRequestedRoots,
             nextRequestedRoot,
             [outcome],
-            dryRun: true,
+            dryRun ? UpdateStep.Preview : UpdateStep.Check,
             scriptMode,
             skipInstructions,
             acceptSources,
@@ -578,7 +578,7 @@ internal sealed class PackUpdateService(
             return preview;
         }
 
-        if (preview.FileChangePlan?.Actions.Count == 0)
+        if (IsUnchanged(preview.FileChangePlan))
         {
             return UpdateResult.Success(
                 [outcome with { IsCurrent = true }],
@@ -754,7 +754,7 @@ internal sealed class PackUpdateService(
             nextRequestedRoots,
             nextRequestedRoots[0],
             outcomes,
-            dryRun,
+            dryRun ? UpdateStep.Preview : UpdateStep.Apply,
             scriptMode,
             skipInstructions,
             acceptSources,
@@ -924,7 +924,7 @@ internal sealed class PackUpdateService(
             nextRequestedRoots,
             externalRefreshRoots[0],
             [.. outcomes, .. externalOutcomes],
-            dryRun: true,
+            dryRun ? UpdateStep.Preview : UpdateStep.Check,
             scriptMode,
             skipInstructions,
             acceptSources,
@@ -937,7 +937,7 @@ internal sealed class PackUpdateService(
             return preview;
         }
 
-        if (versionUpdateCount == 0 && preview.FileChangePlan?.Actions.Count == 0)
+        if (versionUpdateCount == 0 && IsUnchanged(preview.FileChangePlan))
         {
             return UpdateResult.Success([], dryRun ? preview.FileChangePlan : null);
         }
@@ -952,12 +952,19 @@ internal sealed class PackUpdateService(
             : null;
     }
 
+    /// <summary>
+    /// A proposed source changes the project even when all its files are the same as before. A
+    /// check without a plan stopped at such a source.
+    /// </summary>
+    private static bool IsUnchanged(PackUpdatePlan? plan) =>
+        plan is { Actions.Count: 0, ExternalSources: null or { Proposed.Count: 0 } };
+
     private async Task<UpdateResult> ApplyAsync(
         string projectDirectory,
         IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
         ProjectConfiguration.RequestedPack updateRequestRoot,
         IReadOnlyList<UpdateOutcome> outcomes,
-        bool dryRun,
+        UpdateStep step,
         ScriptExecutionMode scriptMode,
         bool skipInstructions,
         bool acceptSources,
@@ -1010,16 +1017,21 @@ internal sealed class PackUpdateService(
             updateRequest = updateRequest with { ParameterValues = promptedValues };
         }
 
-        if (dryRun)
+        if (step is not UpdateStep.Apply)
         {
-            var plannedUpdate = await packLifecycleService.DryRunUpdateAsync(
-                projectDirectory,
-                selectedRequestedRoots,
-                updateRequest
-            );
-            return plannedUpdate.Value is { } updatePlan
-                ? UpdateResult.Success(outcomes, updatePlan, proposedSourceSwitch)
-                : UpdateResult.Failure(plannedUpdate.Error ?? "Unable to plan pack update.");
+            var plannedUpdate =
+                step is UpdateStep.Check
+                    ? await packLifecycleService.CheckUpdateAsync(
+                        projectDirectory,
+                        selectedRequestedRoots,
+                        updateRequest
+                    )
+                    : await packLifecycleService.DryRunUpdateAsync(
+                        projectDirectory,
+                        selectedRequestedRoots,
+                        updateRequest
+                    );
+            return CreatePlannedResult(plannedUpdate, outcomes, proposedSourceSwitch);
         }
 
         PackUpdatePlan? appliedPlan = null;
@@ -1034,6 +1046,18 @@ internal sealed class PackUpdateService(
             ? UpdateResult.Success(outcomes, appliedPlan)
             : UpdateResult.LifecycleFailure();
     }
+
+    private static UpdateResult CreatePlannedResult(
+        ManifestOperationResult<PackUpdatePlan> plannedUpdate,
+        IReadOnlyList<UpdateOutcome> outcomes,
+        LockedSourceUpdateSelector.SourceSwitch? proposedSourceSwitch
+    ) =>
+        plannedUpdate.Value is { } updatePlan
+            ? UpdateResult.Success(outcomes, updatePlan, proposedSourceSwitch)
+        // There is something to apply, and applying it asks for the approval.
+        : plannedUpdate.ErrorKind == ManifestOperationErrorKind.ExternalSourceApprovalRequired
+            ? UpdateResult.Success(outcomes)
+        : UpdateResult.Failure(plannedUpdate.Error ?? "Unable to plan pack update.");
 
     private static PackInstallationRequest ConfigureUpdateRequest(
         PackInstallationRequest request,
@@ -1086,6 +1110,18 @@ internal sealed class PackUpdateService(
             options.SaveRemapping,
             options.AllowHiddenCharacters
         );
+
+    private enum UpdateStep
+    {
+        /// <summary>Change the project. Only this step asks for source approval.</summary>
+        Apply,
+
+        /// <summary>Plan the changes for a dry run.</summary>
+        Preview,
+
+        /// <summary>Find out before a real update whether there is anything to apply.</summary>
+        Check,
+    }
 
     internal sealed record UpdateResult(
         IReadOnlyList<UpdateOutcome> Outcomes,

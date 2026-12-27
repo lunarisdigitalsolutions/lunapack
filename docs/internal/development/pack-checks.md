@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Seven checks protect the maintained packs under `projects/packs`, in addition
+Nine checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -79,6 +79,13 @@ write to. The existing-repository test creates each of them before the install,
 when the composite writes to it. See
 [Share files between packs](../../developer/packs/explanation/shared-files.md)
 for the pattern that packs follow.
+
+`existingFiles` lists further files for one composite. The
+existing-repository test creates each of them from the fixture with the same
+path. Use it for a file that the packs keep when it exists, such as
+`.github/dependabot.yml`, and for a file next to the ones that they install,
+such as another workflow. Do not list a file that a pack copies without
+`skip-if-exists`: the install stops on it by design.
 
 ### Known failures
 
@@ -323,11 +330,173 @@ most of it in the case that installs the Node.js packages. Without
 `LUNA_CLI` or `pwsh` the cases that need them are skipped locally and fail in
 CI.
 
+## Coding agent test
+
+`scripts/packs/tests/agent-basics.test.mjs` installs `agent-instructions` and
+`agent-mcp-config` and checks what they write:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/agent-basics.test.mjs
+```
+
+- **ADR-0128 for every release.** One assertion reads every release under
+  `projects/packs`. A managed file with the target `AGENTS.md`, `.mcp.json`,
+  or `.vscode/mcp.json` must use a merge, and only `agent-instructions` may
+  have the target `CLAUDE.md` or `.github/copilot-instructions.md`. A
+  managed folder counts with every file in it. A second case gives the same
+  check releases that break the rule, so that it cannot pass by reading
+  nothing.
+- **Each pack alone.** Each pack installs into an empty folder and
+  uninstalls. A second install must end with 1 and `already installed`, and
+  with a parameter with `is not declared by the resolved pack graph`. The
+  test then compares every file, `lunapack.yml`, and the lock file. A second
+  case starts with an `AGENTS.md` that has a title and the section of
+  another pack, a `CLAUDE.md`, a Copilot file, and two MCP files with a
+  server, installs without a parameter, and checks that their content
+  stays, that the title stays the only one, and that all comes back after
+  the uninstall.
+- **The title.** A plain install into an empty folder adds no title and the
+  comment for MD041 once. An install with `title` adds exactly one title,
+  as the first line, and no comment.
+- **Every parameter combination.** `agent-instructions` is installed for
+  every choice of `claudeImport`, `copilotPointer`, and `rootTasks`, without
+  a title, with a title, and with an empty title. `AGENTS.md` must name the
+  task scripts only when the pack installs them. `agent-mcp-config` is
+  installed for every choice of `formats`, and each file must be exactly
+  the documented root key with an empty list.
+- **Rules in one file.** `CLAUDE.md` must add the line `@AGENTS.md` and no
+  other text, the Copilot file two lines with a link to `AGENTS.md`, and
+  neither may repeat a line of `AGENTS.md`.
+- **Documented stops.** An `AGENTS.md` with rules of the project must stop
+  the uninstall. An MCP file with a comment, and one with a byte order
+  mark, must stop the install. None may change a file. A merge into a file
+  that has the key may change only white space.
+- **With the three foundations.** Both packs install with the foundations
+  at the `core` tier in two orders: before them into an empty repository,
+  and after them, without a title parameter, into a repository whose files
+  have content and a title. `lint.ps1` must pass on the new files without a
+  title, on the files that had content before, and on a new file with a
+  title. It must fail on a second title and on a misspelled word in the
+  Copilot file. After the uninstall of the two packs, every other file is
+  as it was.
+- **`.vscode/mcp.json` and `.gitignore`.** In both orders,
+  `git check-ignore` must report `.vscode/mcp.json` as ignored and
+  `.mcp.json` as not ignored, and the line `!.vscode/mcp.json` at the end
+  of `.gitignore` must end that. This pins what the pack page says about
+  `repository-gitignore@1.0.0`. Change the case and the page when a new
+  version of that pack excepts the file.
+
+No released pack other than `agent-instructions` adds a section to
+`AGENTS.md` yet. The loops that install such packs therefore run nothing,
+and the section of another pack in the fixture stands in for them. The
+first released pack with a section takes part without a change to the test.
+
+The test needs the Luna CLI, PowerShell 7, Git, and the npm registry. It
+installs Node.js packages once. A repository without a foundation gets only
+the releases that the two packs can reach as its catalog, not all of them.
+It takes about half a minute in CI on Linux and one to one and a half
+minutes on Windows, where files and processes are slower. Most of it is the
+case with the foundations.
+Without `LUNA_CLI` it is skipped locally, and without `pwsh` the case with
+the foundations is skipped locally. In CI, each of them missing fails the
+run.
+
+## Repository starter test
+
+`scripts/packs/tests/starter-repository.test.mjs` is the acceptance test of
+`starter-repository`. It installs the starter once into an empty Git
+repository and checks that the result works without a further step:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/starter-repository.test.mjs
+```
+
+It runs two cases: the default tier with Dependabot and without a code
+owner, and the `advanced` tier with Renovate and `defaultOwner`. Each case
+checks, in this order:
+
+- **Files.** The files of the tier, the update tool, and the code owner are
+  there, and the files of the other tier, the other tool, and the packs that
+  the starter leaves out are not. Every JSON and YAML file can be read.
+  `.mcp.json` has an empty server list. `README.md` and `AGENTS.md` have the
+  project name as their one title, and the README sections are in the order
+  of the packs.
+- **Instructions.** The install prints the instruction of the starter, and
+  not those of the parts that the starter references.
+- **Ruleset and gate.** The one required status check in the ruleset file is
+  the name of the job in `required-check.yml`. The ruleset requires a review
+  by a code owner exactly when the `CODEOWNERS` file is installed.
+- **Settings scripts.** `apply-ruleset.ps1` and `sync-labels.ps1` run without
+  `-Apply` against the stand-in for the GitHub CLI of the
+  [governance test](#github-governance-test). Each must end with 1, report a
+  dry run, and make no call that changes something. The ruleset script must
+  not warn that no workflow has the required job. The test never passes
+  `-Apply`.
+- **Packages and Git.** `npm install` works and enables the hooks. After
+  `git add --all`, Git ignores only `node_modules/`, `.husky/_/`, and
+  `.tools/`, and tracks every installed file and `package-lock.json`.
+- **Root tasks.** `init.ps1`, `format.ps1`, `lint.ps1`, and `test.ps1` end
+  with 0, and the format task changes no file.
+- **Commits.** A commit with a message that is not conventional is rejected.
+  A conventional one passes the secret scan, lint-staged, and Commitlint, and
+  leaves a clean working folder.
+- **Update titles.** The titles that the selected update tool gives its pull
+  requests pass the installed commit rules.
+- **Workflow steps.** The first commit becomes `origin/main`, and a branch
+  adds a second commit, as in a first pull request. The test then reads
+  every file in `.github/workflows/` and runs each step that has a command,
+  with the shell and the environment of the step: `npm ci`, the format check
+  of the changed files, the dependency scan, the secret scan of the history,
+  and the workflow check. Each must end with 0. The list comes from the
+  installed files, so the test runs the steps of a workflow that a later
+  version adds without a change. A step with a condition or a value that the
+  test cannot read fails the test. One command is not run and is named in
+  `notLocal` with the reason: the script of the gate job, which asks GitHub
+  for the checks of a commit. The counts of the workflow check must match
+  the installed files.
+
+Two more tests are in the same file:
+
+- **Code owners.** For each tier, an install without `defaultOwner` writes
+  no `CODEOWNERS` file and leaves `require_code_owner_review` false, and an
+  install with it writes the file and sets the rule to true. An install that
+  passes `requireCodeOwnerReview` stops, because the starter sets the value.
+- **Licence check.** The starter leaves `github-license-check-workflow` out,
+  because the licence check reports three packages of the installed tools.
+  The test pins this state. At `core`, `license-check.ps1` must end with 1
+  and name exactly the packages in `licenceFindings`. The test then adds the
+  exception entries from the JSON block of the pack page, and the script
+  must end with 0. Last, it installs the workflow pack and runs the workflow
+  steps again. When a new version of a tool changes the list, correct
+  `licenceFindings` and the pack page together. When the check passes
+  without an exception, a new version of the starter can include the
+  workflow.
+  The setup of the stand-in is in
+  `scripts/packs/tests/support/github-stub.mjs`, which the governance test uses
+  as well. The [composite fixture tests](#composite-fixture-tests) cover what
+  this test leaves out: the other tiers and update tools, a repository that
+  already has the files, the second install, and the uninstall.
+
+A part that makes a check fail here is corrected in the part, with a new
+version. The starter adds no file to hide it, and the test gets no list of
+accepted findings.
+
+The test needs the Luna CLI, PowerShell 7, Git, the npm registry, and the
+releases of Gitleaks, actionlint, and zizmor on GitHub. The first case
+downloads the three tools with the scripts of the packs, and the later ones
+get a copy. Each case installs its Node.js packages, because the tiers have
+different ones. The last run took about five minutes on Windows. Without
+`LUNA_CLI` or `pwsh` the cases are skipped locally and fail in CI.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all seven checks. The
+The `PR: Packs` and `Packs: Validate` workflows run all nine checks. The
 catalog check is a separate job. The fixture tests, the task script tests, the
 foundation commit test, the documentation foundation test, the security
-foundation test, and the GitHub governance test run in the `Validate packs`
+foundation test, the GitHub governance test, the coding agent test, and the
+repository starter test run in the `Validate packs`
 job, after pack validation. The fixture tests, the three foundation tests,
-and the governance test use the CLI built from the same commit.
+the governance test, the coding agent test, and the starter test use the CLI
+built from the same commit.

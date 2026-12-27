@@ -182,6 +182,11 @@ const sidebars = {
             'packs/reference/packs/index',
             {
               type: 'category',
+              label: 'Starters',
+              items: ['packs/reference/packs/starter-repository']
+            },
+            {
+              type: 'category',
               label: 'Repository foundation',
               items: [
                 'packs/reference/packs/foundation-repository',
@@ -240,6 +245,14 @@ const sidebars = {
                 'packs/reference/packs/github-format-check',
                 'packs/reference/packs/github-workflow-hygiene',
                 'packs/reference/packs/github-required-check'
+              ]
+            },
+            {
+              type: 'category',
+              label: 'Coding agents',
+              items: [
+                'packs/reference/packs/agent-instructions',
+                'packs/reference/packs/agent-mcp-config'
               ]
             }
           ]
