@@ -1655,9 +1655,13 @@ public sealed partial class OciPackPublisherTests
 
         public Func<string, OciRegistryFailure?>? FindBlobPushFailure { get; set; }
 
+        public Func<string, OciRegistryFailure?>? FindBlobFetchFailure { get; set; }
+
         public Func<string, OciRegistryFailure?>? FindTagListFailure { get; set; }
 
-        public Action? BeforeFetchBlob { get; init; }
+        public Action? BeforeFetchBlob { get; set; }
+
+        public Action? BeforeFetchManifest { get; set; }
 
         public int RequestCalls { get; private set; }
 
@@ -1791,6 +1795,7 @@ public sealed partial class OciPackPublisherTests
             CancellationToken cancellationToken
         )
         {
+            BeforeFetchManifest?.Invoke();
             RequestCalls++;
             if (FindFetchFailure?.Invoke(repository, reference) is { } fetchFailure)
             {
@@ -1831,6 +1836,11 @@ public sealed partial class OciPackPublisherTests
             BeforeFetchBlob?.Invoke();
             RequestCalls++;
             FetchedBlobCount++;
+            if (FindBlobFetchFailure?.Invoke(repository) is { } fetchFailure)
+            {
+                return Task.FromResult(OciRegistryResult<OciBlobTransfer>.Failed(fetchFailure));
+            }
+
             if (
                 !_blobs.TryGetValue($"{repository}:{descriptor.Digest}", out var bytes)
                 || bytes.LongLength > maximumBytes

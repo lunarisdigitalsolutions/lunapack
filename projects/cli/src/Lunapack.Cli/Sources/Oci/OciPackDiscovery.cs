@@ -23,7 +23,8 @@ internal sealed class OciPackDiscovery(
 {
     private readonly OciPackRedirectStore _redirectStore = new(
         registryClient,
-        credentialCoordinator
+        credentialCoordinator,
+        console.SourceProgress
     );
 
     public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseAsync(
