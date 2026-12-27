@@ -10,7 +10,6 @@ using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
 
 namespace Lunapack.Cli.UnitTests.Sources.Oci;
 
-[NotInParallel]
 public sealed class OciSourceCredentialCoordinatorTests
 {
     private static readonly string _projectDirectory = OperatingSystem.IsWindows()
@@ -55,6 +54,8 @@ public sealed class OciSourceCredentialCoordinatorTests
     }
 
     [Test]
+    // Changes environment variables of the test process, which other tests read or inherit.
+    [NotInParallel]
     public async Task ExecuteAsync_WhenLegacyEnvironmentVariablesAreSet_IgnoresThem()
     {
         using var environment = new OciCredentialEnvironment(

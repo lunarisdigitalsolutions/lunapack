@@ -214,13 +214,13 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
         }
     }
 
-    private static TemplateContext CreateContext(
+    private static PackTemplateContext CreateContext(
         ResolvedPackParameters parameters,
         ManagedFileTemplateContext? managedFileContext,
         ICollection<ManagedFileTemplateDiagnostic>? diagnostics
     )
     {
-        var context = new TemplateContext(StringComparer.Ordinal) { StrictVariables = true };
+        var context = new PackTemplateContext { StrictVariables = true };
         var globals = new ScriptObject(StringComparer.Ordinal);
         foreach (var (name, value) in parameters.Values)
         {

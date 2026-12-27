@@ -21,7 +21,6 @@ using Lunapack.Cli.UnitTests.TestSupport;
 
 namespace Lunapack.Cli.UnitTests.Sources.Oci;
 
-[NotInParallel]
 public sealed partial class OciPackPublisherTests
 {
     private static readonly string _projectDirectory = OperatingSystem.IsWindows()

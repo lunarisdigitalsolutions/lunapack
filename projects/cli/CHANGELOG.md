@@ -91,6 +91,15 @@ Update this section before creating a release tag.
   not `<name>=<value>` and a `--skip-variable` that is not a variable name.
   Before, they ignored them and changed the link. Well-formed values are still
   ignored for links.
+- Pack templates now render built-in values in the released `luna` binaries.
+  Before, the members of dates and time spans, for example `{{ date.now.year }}`
+  or `{{ (timespan.from_days 5).days }}`, and `key` and `value` in a loop over an
+  object rendered as empty text without an error. `date.parse`, `string.slice`,
+  `string.index_of`, `object.has_key`, and `object.has_value` failed with "The
+  function ... was not found", and `timespan.zero` was missing. All releases since
+  1.0.0 are affected, on every platform. Files that were rendered with an empty
+  value stay as they are until Luna renders them again, for example when it
+  updates the pack to a newer version.
 
 ## Version 1.13.0 - 2026-12-24
 

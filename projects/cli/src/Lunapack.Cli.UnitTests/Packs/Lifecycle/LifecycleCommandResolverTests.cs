@@ -6,6 +6,7 @@ using Lunapack.Cli.Sources;
 
 namespace Lunapack.Cli.UnitTests.Packs.Lifecycle;
 
+// Changes PATH of the test process, which other tests need to start processes.
 [NotInParallel]
 public sealed class LifecycleCommandResolverTests
 {
