@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Seven checks protect the maintained packs under `projects/packs`, in addition
+Eight checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -323,11 +323,54 @@ most of it in the case that installs the Node.js packages. Without
 `LUNA_CLI` or `pwsh` the cases that need them are skipped locally and fail in
 CI.
 
+## Coding agent test
+
+`scripts/packs/tests/agent-basics.test.mjs` installs `agent-instructions` and
+`agent-mcp-config` and checks what they write:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/agent-basics.test.mjs
+```
+
+- **Each pack alone.** Each pack installs into an empty folder, installs a
+  second time without a change to any file, and uninstalls. A second case
+  starts with an `AGENTS.md` that has the section of another pack, a
+  `CLAUDE.md`, a Copilot file, and two MCP files with a server, and checks
+  that their content stays and comes back after the uninstall.
+- **Every parameter combination.** `agent-instructions` is installed for
+  every choice of `claudeImport`, `copilotPointer`, and `rootTasks`, with a
+  default, a custom, and an empty title. `AGENTS.md` must name the task
+  scripts only when the pack installs them. `agent-mcp-config` is installed
+  for every choice of `formats`, and each file must be exactly the
+  documented root key with an empty list.
+- **Rules in one file.** `CLAUDE.md` must add the line `@AGENTS.md` and no
+  other text, the Copilot file two lines with a link to `AGENTS.md`, and
+  neither may repeat a line of `AGENTS.md`.
+- **Documented stops.** An `AGENTS.md` with rules of the project must stop
+  the uninstall, and an MCP file with a comment must stop the install.
+  Neither may change a file.
+- **With the three foundations.** Both packs install with the foundations
+  at the `core` tier in two orders: before them into an empty repository,
+  and after them into a repository that has the files. `lint.ps1` must pass
+  on the new files and on the files that had content before, and must fail
+  on a misspelled word in the Copilot file. After the uninstall of the two
+  packs, every other file is as it was. Every released pack that adds a
+  section to `AGENTS.md` takes part without a change to the test.
+
+The test needs the Luna CLI, PowerShell 7, Git, and the npm registry. It
+installs Node.js packages once and takes about one and a half minutes on
+Windows. Without `LUNA_CLI` it is skipped locally, and without `pwsh` the
+case with the foundations is skipped locally. In CI, each of them missing
+fails the run.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all seven checks. The
+The `PR: Packs` and `Packs: Validate` workflows run all eight checks. The
 catalog check is a separate job. The fixture tests, the task script tests, the
 foundation commit test, the documentation foundation test, the security
-foundation test, and the GitHub governance test run in the `Validate packs`
+foundation test, the GitHub governance test, and the coding agent test run in
+the `Validate packs`
 job, after pack validation. The fixture tests, the three foundation tests,
-and the governance test use the CLI built from the same commit.
+the governance test, and the coding agent test use the CLI built from the
+same commit.
