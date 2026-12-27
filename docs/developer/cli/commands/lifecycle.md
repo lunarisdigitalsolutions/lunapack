@@ -51,6 +51,10 @@ install does. Without an interactive terminal, it fails unless you pass
 luna uninstall <pack-reference>... [options]
 ```
 
+Uninstall previews were added after v1.13.0. Do not pass `--dry-run` or
+`--format` to `uninstall` on v1.13.0: Luna can start removing a pack before
+reporting the unsupported argument as an error.
+
 Key options include `--dry-run`, `--format`, `--parameter`, `--no-variables`,
 `--skip-variable`, `--scripts`, and `--skip-instructions`.
 
@@ -90,6 +94,10 @@ a preview. A preview also fails when the resulting `lunapack.yml` or
 Approval to add a new external source is required when you apply the change.
 
 ## Read a plan as JSON
+
+This contract is newer than the published v1.13.0 release. That release does
+not support `--format` on lifecycle commands and may treat it as a pack
+reference. Check your installed version and help first.
 
 `luna install`, `luna update`, and `luna uninstall` accept `--format json`
 together with `--dry-run`. A script can then check what the command would do
