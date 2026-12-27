@@ -19,6 +19,10 @@ Update this section before creating a release tag.
 
 ### Security
 
+- The `luna update` source-switch confirmation now warns that content will come
+  from a different source, trust does not transfer between distinct trust
+  identities, and the selected source may already be trusted. It continues to
+  default to no.
 - `luna update` now asks for approval before it adds an external Git source that
   a pack or one of its dependencies newly requires, as `luna install` does.
   Before, it added the source and installed its files without asking. Without an
