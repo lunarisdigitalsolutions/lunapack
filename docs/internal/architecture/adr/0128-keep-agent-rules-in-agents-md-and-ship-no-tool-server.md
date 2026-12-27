@@ -50,9 +50,13 @@ source and still reaches a tool that does not read `AGENTS.md`.
 - A pack writes a rule for agents into `AGENTS.md`, as a marked section of
   its own. No pack writes a rule into `CLAUDE.md` or
   `.github/copilot-instructions.md`.
-- `agent-instructions` owns the title of `AGENTS.md` and the sections with
-  the import and the pointer. Each of the two tool files is a parameter,
-  on by default.
+- `agent-instructions` owns the sections with the import and the pointer.
+  Each of the two tool files is a parameter, on by default.
+- `agent-instructions` adds a title to `AGENTS.md` only when it gets the
+  parameter `title`, as `repository-readme` does for `README.md`. A plain
+  install adds none, so a file that has a title never gets a second one.
+- A pack adds to `AGENTS.md`, `.mcp.json`, and `.vscode/mcp.json` with a
+  merge, never with a copy.
 - A section names a command only when the pack depends on the pack that
   installs it. `agent-instructions` names the root task scripts with
   `rootTasks=true` and then depends on `repository-tasks`.
@@ -81,7 +85,11 @@ on the pack page", because an install must not start code of a third party.
 
 ### Confirmation
 
-`scripts/packs/tests/agent-basics.test.mjs` checks that the tool files add
+`scripts/packs/tests/agent-basics.test.mjs` checks every release under
+`projects/packs`: a managed file with the target `AGENTS.md`, `.mcp.json`,
+or `.vscode/mcp.json` uses a merge, and no pack other than
+`agent-instructions` has the target `CLAUDE.md` or
+`.github/copilot-instructions.md`. It also checks that the tool files add
 only the import and the pointer and repeat no line of `AGENTS.md`, that the
 installed server lists are empty, and that existing servers stay. See
 [Maintained pack checks](../../development/pack-checks.md#coding-agent-test).
@@ -110,7 +118,7 @@ installed server lists are empty, and that existing servers stay. See
 ## More Information
 
 The facts about the tools were checked against the vendor documentation on
-25 December 2026. The pack pages name the sources. Look at this decision
+25 and 27 December 2026. The pack pages name the sources. Look at this decision
 again when GitHub Copilot reads `AGENTS.md` in every feature, or when
 Claude Code reads it next to a `CLAUDE.md` by default: the matching
 parameter then gets the default `false` in a new version of the pack.

@@ -8,6 +8,8 @@
 // - Both install together with the three foundations in two orders. The
 //   installed Markdown passes the checks of the documentation foundation, for
 //   new files and for files that had content before.
+// - No release in the catalog copies over a shared agent file, and no other
+//   pack writes into CLAUDE.md or the Copilot file (ADR-0128).
 //
 // Set LUNA_CLI to the Luna executable. The checks need PowerShell 7 (pwsh).
 // Without them the tests are skipped locally and fail in CI. The test
@@ -27,12 +29,12 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { loadConfig } from '../generate-catalog.mjs'
-import { latestReleases, readCatalog } from '../lib/catalog.mjs'
+import { latestReleases, readCatalog, resolveGraph } from '../lib/catalog.mjs'
 
 const testFolder = dirname(fileURLToPath(import.meta.url))
 const catalogFolder = loadConfig().catalogFolder
@@ -92,8 +94,16 @@ function write(repository, path, content) {
 const read = (repository, path) => readFileSync(join(repository, path), 'utf8')
 const json = (repository, path) => JSON.parse(read(repository, path))
 
+// The releases that an install of the two packs can reach. A repository
+// without a foundation gets only these, which keeps the copy small.
+const ownReleases = [instructions, mcpConfig].flatMap((id) => {
+  const root = releases.find((release) => release.id === id)
+  return root ? resolveGraph(releases, root) : []
+})
+
 // A folder with a Luna project and the catalog as its source. With "git" it
-// is a Git repository as well, which the checks of the foundations need.
+// is a Git repository as well, which the checks of the foundations need, and
+// the source is the whole catalog.
 function createRepository({ existing = new Map(), withGit = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'luna-agent-basics-'))
   temporaryFolders.push(root)
@@ -115,7 +125,17 @@ function createRepository({ existing = new Map(), withGit = false } = {}) {
     )
   }
   // A local source must be inside the project.
-  cpSync(catalogFolder, join(repository, catalogCopy), { recursive: true })
+  if (withGit) {
+    cpSync(catalogFolder, join(repository, catalogCopy), { recursive: true })
+  } else {
+    for (const release of ownReleases) {
+      cpSync(
+        release.folder,
+        join(repository, catalogCopy, release.id, release.version),
+        { recursive: true }
+      )
+    }
+  }
   for (const [path, content] of existing) {
     write(repository, path, content)
   }
@@ -179,14 +199,38 @@ function snapshot(repository, folder = '') {
   return files
 }
 
-// A second install must not change a file or the lock file, whatever its
-// exit code.
-function installAgainWithoutChange(repository, runLuna, pack, parameters = []) {
+// Luna refuses to install a pack a second time: it ends with 1 and says
+// "already installed". With a parameter it ends with 1 as well, with another
+// message, so a parameter cannot be changed by a second install. The last
+// two assertions prove separately that nothing on disk changed: no file of
+// the repository, not the project file, and not the lock file.
+function assertSecondInstallRefused(
+  repository,
+  runLuna,
+  pack,
+  parameters = []
+) {
   const files = [...snapshot(repository)]
-  const lock = read(repository, 'lunapack-lock.yml')
-  runLuna(...installArguments(pack, parameters))
+  const state = ['lunapack.yml', 'lunapack-lock.yml'].map((path) =>
+    read(repository, path)
+  )
+  const plain = runLuna(...installArguments(pack, []))
+  assert.equal(plain.exitCode, 1, plain.output)
+  assert.match(plain.output, new RegExp(`Pack '${pack}' is already installed`))
+  if (parameters.length > 0) {
+    const name = parameters[0].split('=')[0]
+    const result = runLuna(...installArguments(pack, parameters))
+    assert.equal(result.exitCode, 1, result.output)
+    assert.match(
+      result.output,
+      new RegExp(`Parameter '${name}' is not declared by the resolved pack`)
+    )
+  }
   assert.deepEqual([...snapshot(repository)], files)
-  assert.equal(read(repository, 'lunapack-lock.yml'), lock)
+  assert.deepEqual(
+    ['lunapack.yml', 'lunapack-lock.yml'].map((path) => read(repository, path)),
+    state
+  )
 }
 
 // The lines of a Markdown file that an agent reads as text: not empty and
@@ -200,6 +244,8 @@ const textLines = (content) =>
 const count = (content, pattern) => content.split(pattern).length - 1
 const headings = (content) =>
   content.split('\n').filter((line) => /^# /.test(line))
+// The comment that lets a file without a title pass markdownlint.
+const noTitleComment = '<!-- markdownlint-disable MD041 -->'
 
 const markers = {
   [agentsFile]: 'Lunapack agent instructions',
@@ -245,6 +291,12 @@ function assertPointersOnly(files, { own = new Map() } = {}) {
 
 // What a repository has before the packs come: instructions with the section
 // of another pack, notes for Claude Code, and instructions for Copilot.
+//
+// No released pack other than agent-instructions adds a section to AGENTS.md
+// yet, so "otherAgentsPacks" below is empty and its loops install nothing.
+// This section is the explicit stand-in for such a pack: every case that
+// starts from existing files must keep it, byte for byte. The loops stay, so
+// that the first released pack with a section takes part without a change.
 const foreignSection = [
   '<!-- BEGIN Other pack rules -->',
   '',
@@ -314,6 +366,117 @@ const otherAgentsPacks = latestReleases(releases)
   )
   .map((release) => release.id)
 
+// ADR-0128 for a list of releases: the shared agent files are merged and
+// never copied, and only agent-instructions writes into the two files that
+// hold the import and the pointer. Returns one line for each violation. A
+// managed folder counts with every file that it holds.
+const mergedOnly = [agentsFile, portableFile, vscodeFile]
+const pointerFiles = [claudeFile, copilotFile]
+const normalize = (target) =>
+  target
+    .replaceAll('\\', '/')
+    .replace(/^(\.\/)+/, '')
+    .replace(/\/+$/, '')
+function sourceFiles(folder) {
+  if (!existsSync(folder)) {
+    return []
+  }
+  return readdirSync(folder, { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      relative(folder, join(entry.parentPath, entry.name)).split(sep).join('/')
+    )
+}
+function agentFileTargets(release) {
+  return release.managedFiles.flatMap((file) => {
+    const target = normalize(file.target)
+    const targets = file.directory
+      ? sourceFiles(join(release.folder, file.directory)).map((path) =>
+          normalize(`${target}/${path}`)
+        )
+      : [target]
+    return targets
+      .filter((path) => [...mergedOnly, ...pointerFiles].includes(path))
+      .map((path) => ({ path, strategy: file.strategy }))
+  })
+}
+function agentFileViolations(list) {
+  const violations = []
+  for (const release of list) {
+    const name = `${release.id}@${release.version}`
+    for (const { path, strategy } of agentFileTargets(release)) {
+      if (strategy.type !== 'merge') {
+        violations.push(`${name} writes ${path} with ${strategy.type}`)
+      }
+      if (pointerFiles.includes(path) && release.id !== instructions) {
+        violations.push(`${name} writes ${path}`)
+      }
+    }
+  }
+  return violations
+}
+
+describe('ADR-0128 for every release in the catalog', () => {
+  it('merges the shared agent files and leaves the pointers alone', () => {
+    // The check reads the five targets of the two packs, so it is not empty.
+    const seen = releases.flatMap((release) =>
+      agentFileTargets(release).map(({ path }) => `${release.id}: ${path}`)
+    )
+    for (const expected of [
+      `${instructions}: ${agentsFile}`,
+      `${instructions}: ${claudeFile}`,
+      `${instructions}: ${copilotFile}`,
+      `${mcpConfig}: ${portableFile}`,
+      `${mcpConfig}: ${vscodeFile}`
+    ]) {
+      assert.ok(seen.includes(expected), `The check did not see ${expected}.`)
+    }
+    assert.deepEqual(agentFileViolations(releases), [])
+  })
+
+  it('reports a copy and a foreign writer', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'luna-agent-basics-'))
+    temporaryFolders.push(folder)
+    write(folder, 'files/.vscode/mcp.json', '{}\n')
+    const file = (target, type, extra = {}) => ({
+      target,
+      directory: null,
+      strategy: { type, method: null },
+      ...extra
+    })
+    const release = (id, managedFiles) => ({
+      id,
+      version: '1.0.0',
+      folder,
+      managedFiles
+    })
+    assert.deepEqual(
+      agentFileViolations([
+        release('example-copies', [
+          file('AGENTS.md', 'copy'),
+          file('./.mcp.json', 'skip-if-exists'),
+          file('.', 'copy', { directory: 'files' }),
+          file('docs/AGENTS.md', 'copy')
+        ]),
+        release('example-rules', [
+          file('AGENTS.md', 'merge'),
+          file('CLAUDE.md', 'merge'),
+          file('.github\\copilot-instructions.md', 'merge')
+        ]),
+        release(instructions, [file('CLAUDE.md', 'copy')])
+      ]),
+      [
+        'example-copies@1.0.0 writes AGENTS.md with copy',
+        'example-copies@1.0.0 writes .mcp.json with skip-if-exists',
+        'example-copies@1.0.0 writes .vscode/mcp.json with copy',
+        'example-rules@1.0.0 writes CLAUDE.md',
+        'example-rules@1.0.0 writes .github/copilot-instructions.md',
+        `${instructions}@1.0.0 writes CLAUDE.md with copy`
+      ]
+    )
+  })
+})
+
 describe('requirements', () => {
   it('has the Luna CLI and PowerShell in CI', () => {
     if (process.env.CI) {
@@ -345,19 +508,22 @@ describe('agent-instructions', () => {
     for (const path of installed.keys()) {
       assertSection(installed.get(path), path)
     }
-    // The title is the first line that is not a comment.
-    assert.equal(
+    // A plain install adds no title. The comment for markdownlint stands in
+    // for it, once.
+    assert.deepEqual(headings(installed.get(agentsFile)), [])
+    assert.equal(count(installed.get(agentsFile), noTitleComment), 1)
+    assert.match(
       textLines(installed.get(agentsFile))[0],
-      '# Agent instructions'
+      /^This file tells coding agents/
     )
-    assert.deepEqual(headings(installed.get(agentsFile)), [
-      '# Agent instructions'
-    ])
     assert.doesNotMatch(installed.get(agentsFile), /\.ps1/)
     assert.doesNotMatch(installed.get(agentsFile), /\{\{|\}\}/)
     assertPointersOnly(installed)
 
-    installAgainWithoutChange(repository, runLuna, instructions)
+    // Also with a title: it cannot be added after the install.
+    assertSecondInstallRefused(repository, runLuna, instructions, [
+      'title=Rules for agents'
+    ])
 
     uninstall(runLuna, instructions)
     // Luna keeps the file of a removed section, without the section.
@@ -369,11 +535,24 @@ describe('agent-instructions', () => {
     assert.doesNotMatch(read(repository, 'lunapack.yml'), /agent-instructions/)
   })
 
+  it('adds exactly one title when it gets one', { skip }, () => {
+    const { repository, runLuna } = createRepository()
+    install(runLuna, instructions, ['title=Rules for agents'])
+    const agents = read(repository, agentsFile)
+    assert.deepEqual(headings(agents), ['# Rules for agents'])
+    // The title is the first line that is not a comment.
+    assert.equal(textLines(agents)[0], '# Rules for agents')
+    assert.equal(count(agents, noTitleComment), 0)
+  })
+
+  // A plain install, without a parameter: the file has a title, and the
+  // pack must not add a second one.
   it('keeps the content of files that are already there', { skip }, () => {
     const existing = existingInstructions()
     const { repository, runLuna } = createRepository({ existing })
     const before = snapshot(repository)
-    const parameters = ['title=']
+    assert.deepEqual(headings(before.get(agentsFile)), ['# Agents'])
+    const parameters = []
     install(runLuna, instructions, parameters)
     const installed = snapshot(repository)
     assert.deepEqual([...installed.keys()], [...before.keys()])
@@ -387,16 +566,16 @@ describe('agent-instructions', () => {
     assert.deepEqual(headings(installed.get(agentsFile)), ['# Agents'])
     assertPointersOnly(installed, { own: existing })
 
-    installAgainWithoutChange(repository, runLuna, instructions, parameters)
+    assertSecondInstallRefused(repository, runLuna, instructions, parameters)
 
     uninstall(runLuna, instructions)
     assert.deepEqual([...snapshot(repository)], [...before])
   })
 
   // Every choice of the two pointer files and the task scripts, each with
-  // one of the three kinds of title.
+  // one of the three kinds of title: none, a title, and an empty value.
   const titles = [
-    [[], '# Agent instructions'],
+    [[], null],
     [['title=Rules for agents'], '# Rules for agents'],
     [['title='], null]
   ]
@@ -430,6 +609,7 @@ describe('agent-instructions', () => {
         const agents = installed.get(agentsFile)
         assertSection(agents, agentsFile)
         assert.deepEqual(headings(agents), title ? [title] : [], label)
+        assert.equal(count(agents, noTitleComment), title ? 0 : 1, label)
         assert.doesNotMatch(agents, /\{\{|\}\}/, label)
         assert.doesNotMatch(agents, /\n\n\n/, `${label}: two empty lines.`)
         assertPointersOnly(installed)
@@ -476,7 +656,7 @@ describe('agent-mcp-config', () => {
     assert.deepEqual([...installed.keys()], [portableFile])
     assert.equal(installed.get(portableFile), '{\n  "mcpServers": {}\n}\n')
 
-    installAgainWithoutChange(repository, runLuna, mcpConfig)
+    assertSecondInstallRefused(repository, runLuna, mcpConfig)
 
     // The file is the list of servers of the project, so it stays.
     uninstall(runLuna, mcpConfig)
@@ -516,7 +696,7 @@ describe('agent-mcp-config', () => {
     // Luna writes the file again, with two spaces.
     assert.match(read(repository, portableFile), /^\{\r?\n {2}"mcpServers"/)
 
-    installAgainWithoutChange(repository, runLuna, mcpConfig, bothFormats)
+    assertSecondInstallRefused(repository, runLuna, mcpConfig, bothFormats)
 
     // A server that is added after the install does not stop the uninstall.
     const withSecond = structuredClone(portableServer)
@@ -553,6 +733,41 @@ describe('agent-mcp-config', () => {
   })
 })
 
+// Known limits of the JSON merge that the pack page names.
+describe('agent-mcp-config and the JSON merge', () => {
+  it(
+    'stops on a file with a byte order mark and changes nothing',
+    { skip },
+    () => {
+      const content = `\uFEFF${JSON.stringify(portableServer, null, 2)}\n`
+      const existing = new Map([[portableFile, content]])
+      const { repository, runLuna } = createRepository({ existing })
+      const before = snapshot(repository)
+      const result = runLuna(...installArguments(mcpConfig, []))
+      assert.equal(result.exitCode, 1, result.output)
+      assert.match(result.output, /JSON merge requires valid UTF-8 JSON/)
+      // The message names the first byte of the mark, and no file.
+      assert.match(result.output, /'0xEF' is an invalid start/)
+      assert.deepEqual([...snapshot(repository)], [...before])
+      assert.doesNotMatch(read(repository, 'lunapack.yml'), /agent-mcp-config/)
+    }
+  )
+
+  // Luna writes a merged file with the line ending of the system and
+  // without a final line break, also when the key was there. The values
+  // stay, and only white space differs from the file that a formatter
+  // writes.
+  it('changes only white space when the key is there', { skip }, () => {
+    const content = `${JSON.stringify(portableServer, null, 2)}\n`
+    const existing = new Map([[portableFile, content]])
+    const { repository, runLuna } = createRepository({ existing })
+    install(runLuna, mcpConfig)
+    const merged = read(repository, portableFile)
+    assert.deepEqual(JSON.parse(merged), portableServer)
+    assert.equal(`${merged.replaceAll('\r\n', '\n').trimEnd()}\n`, content)
+  })
+})
+
 describe('both packs with the three foundations', () => {
   const foundations = [
     ['foundation-repository', []],
@@ -577,6 +792,29 @@ describe('both packs with the three foundations', () => {
       '-File',
       join(repository, script)
     ])
+
+  // "git check-ignore" ends with 0 for an ignored path and with 1 for a path
+  // that Git would add.
+  const isIgnored = (repository, path) => {
+    const result = run(repository, 'git', ['check-ignore', '--quiet', path])
+    assert.ok([0, 1].includes(result.exitCode), result.output)
+    return result.exitCode === 0
+  }
+  // repository-gitignore@1.0.0 ignores ".vscode/*" and excepts five files,
+  // not mcp.json. The pack page tells the reader to add one line at the end
+  // of .gitignore. This pins both: the file is ignored next to the
+  // foundation, and the documented line is enough.
+  const documentedLine = '!.vscode/mcp.json'
+  function assertVscodeFileNeedsTheDocumentedLine(repository) {
+    const gitignore = read(repository, '.gitignore')
+    assert.match(gitignore, /^\.vscode\/\*$/m)
+    assert.ok(!gitignore.includes(documentedLine))
+    assert.equal(isIgnored(repository, portableFile), false)
+    assert.equal(isIgnored(repository, vscodeFile), true)
+    write(repository, '.gitignore', `${gitignore}${documentedLine}\n`)
+    assert.equal(isIgnored(repository, vscodeFile), false)
+    write(repository, '.gitignore', gitignore)
+  }
 
   it(
     'install in two orders, pass the checks, and uninstall',
@@ -617,10 +855,13 @@ describe('both packs with the three foundations', () => {
       }
       const withoutPacks = snapshot(second.repository)
       install(second.runLuna, mcpConfig, bothFormats)
-      // The task scripts are there, so AGENTS.md names them.
-      install(second.runLuna, instructions, ['title=', 'rootTasks=true'])
+      // The task scripts are there, so AGENTS.md names them. No title: the
+      // file has one, and it stays the only one.
+      install(second.runLuna, instructions, ['rootTasks=true'])
       const secondInstalled = snapshot(second.repository)
       assert.match(secondInstalled.get(agentsFile), /`\.\/lint\.ps1`/)
+      assert.deepEqual(headings(secondInstalled.get(agentsFile)), ['# Agents'])
+      assert.deepEqual(headings(firstInstalled.get(agentsFile)), [])
       for (const path of [agentsFile, claudeFile, copilotFile]) {
         assertSection(secondInstalled.get(path), path)
         assert.ok(secondInstalled.get(path).startsWith(existing.get(path)))
@@ -636,9 +877,15 @@ describe('both packs with the three foundations', () => {
         }
       }
 
-      // The checks of the documentation foundation accept the new files, and
-      // the files of the second order, which had content before. On Windows,
-      // npm is a command file that only a shell can start.
+      // In both orders, Git ignores .vscode/mcp.json until the documented
+      // line is in .gitignore.
+      assertVscodeFileNeedsTheDocumentedLine(first.repository)
+      assertVscodeFileNeedsTheDocumentedLine(second.repository)
+
+      // The checks of the documentation foundation accept the new files,
+      // which have no title, and the files of the second order, which had
+      // content and a title before. On Windows, npm is a command file that
+      // only a shell can start.
       let result = run(
         first.repository,
         'npm install --no-audit --no-fund',
@@ -658,8 +905,26 @@ describe('both packs with the three foundations', () => {
           secondInstalled.get(path)
         )
       }
+      // A new file that got its title from the parameter.
+      const titled = createRepository()
+      install(titled.runLuna, instructions, ['title=Rules for agents'])
+      const withTitle = read(titled.repository, agentsFile)
+      assert.deepEqual(headings(withTitle), ['# Rules for agents'])
+      write(first.repository, `with-title/${agentsFile}`, withTitle)
       result = pwsh(first.repository, 'lint.ps1')
       assert.equal(result.exitCode, 0, result.output)
+      assert.match(result.output, /lint: 3 step\(s\) succeeded/)
+      // The check would have seen a second title: the same file with the
+      // title once more fails.
+      write(
+        first.repository,
+        `with-title/${agentsFile}`,
+        `${withTitle}\n# Second title\n`
+      )
+      result = pwsh(first.repository, 'lint.ps1')
+      assert.equal(result.exitCode, 1, result.output)
+      assert.match(result.output, /with-title.*MD025/s)
+      rmSync(join(first.repository, 'with-title'), { recursive: true })
       rmSync(join(first.repository, 'had-content'), { recursive: true })
       // The checks read the files that they pass: a misspelled word in the
       // Copilot file fails.

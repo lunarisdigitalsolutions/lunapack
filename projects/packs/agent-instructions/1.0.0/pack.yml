@@ -8,9 +8,8 @@ parameters:
   title:
     type: string
     required: false
-    default: Agent instructions
     displayName: Title
-    description: Title of AGENTS.md. Set it to an empty value when AGENTS.md already has a title.
+    description: Title of AGENTS.md. Pass it when the pack creates the file. Leave it empty when AGENTS.md already has a title.
   claudeImport:
     type: bool
     required: false

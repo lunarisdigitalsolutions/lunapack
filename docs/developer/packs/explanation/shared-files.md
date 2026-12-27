@@ -139,8 +139,9 @@ the pack that owns one copies it with `skip-if-exists`.
 A pack with rules for one technology adds its own section to `AGENTS.md`,
 and never to `CLAUDE.md` or `.github/copilot-instructions.md`: those two
 files hold only the import and the pointer to `AGENTS.md`. The section of
-`agent-instructions` brings the title of the file, so a pack that needs the
-title above its section is installed after it.
+`agent-instructions` brings the title of the file when it gets the
+parameter `title`, so a pack that needs the title above its section is
+installed after it. No other pack adds a title to `AGENTS.md`.
 
 `agent-mcp-config` merges the key with the server list into `.mcp.json` and
 `.vscode/mcp.json`. A pack that adds a server merges one entry under that

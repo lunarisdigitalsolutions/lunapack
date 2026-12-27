@@ -333,36 +333,67 @@ $env:LUNA_CLI = 'C:\path\to\luna.exe'
 node --test scripts/packs/tests/agent-basics.test.mjs
 ```
 
-- **Each pack alone.** Each pack installs into an empty folder, installs a
-  second time without a change to any file, and uninstalls. A second case
-  starts with an `AGENTS.md` that has the section of another pack, a
-  `CLAUDE.md`, a Copilot file, and two MCP files with a server, and checks
-  that their content stays and comes back after the uninstall.
+- **ADR-0128 for every release.** One assertion reads every release under
+  `projects/packs`. A managed file with the target `AGENTS.md`, `.mcp.json`,
+  or `.vscode/mcp.json` must use a merge, and only `agent-instructions` may
+  have the target `CLAUDE.md` or `.github/copilot-instructions.md`. A
+  managed folder counts with every file in it. A second case gives the same
+  check releases that break the rule, so that it cannot pass by reading
+  nothing.
+- **Each pack alone.** Each pack installs into an empty folder and
+  uninstalls. A second install must end with 1 and `already installed`, and
+  with a parameter with `is not declared by the resolved pack graph`. The
+  test then compares every file, `lunapack.yml`, and the lock file. A second
+  case starts with an `AGENTS.md` that has a title and the section of
+  another pack, a `CLAUDE.md`, a Copilot file, and two MCP files with a
+  server, installs without a parameter, and checks that their content
+  stays, that the title stays the only one, and that all comes back after
+  the uninstall.
+- **The title.** A plain install into an empty folder adds no title and the
+  comment for MD041 once. An install with `title` adds exactly one title,
+  as the first line, and no comment.
 - **Every parameter combination.** `agent-instructions` is installed for
-  every choice of `claudeImport`, `copilotPointer`, and `rootTasks`, with a
-  default, a custom, and an empty title. `AGENTS.md` must name the task
-  scripts only when the pack installs them. `agent-mcp-config` is installed
-  for every choice of `formats`, and each file must be exactly the
-  documented root key with an empty list.
+  every choice of `claudeImport`, `copilotPointer`, and `rootTasks`, without
+  a title, with a title, and with an empty title. `AGENTS.md` must name the
+  task scripts only when the pack installs them. `agent-mcp-config` is
+  installed for every choice of `formats`, and each file must be exactly
+  the documented root key with an empty list.
 - **Rules in one file.** `CLAUDE.md` must add the line `@AGENTS.md` and no
   other text, the Copilot file two lines with a link to `AGENTS.md`, and
   neither may repeat a line of `AGENTS.md`.
 - **Documented stops.** An `AGENTS.md` with rules of the project must stop
-  the uninstall, and an MCP file with a comment must stop the install.
-  Neither may change a file.
+  the uninstall. An MCP file with a comment, and one with a byte order
+  mark, must stop the install. None may change a file. A merge into a file
+  that has the key may change only white space.
 - **With the three foundations.** Both packs install with the foundations
   at the `core` tier in two orders: before them into an empty repository,
-  and after them into a repository that has the files. `lint.ps1` must pass
-  on the new files and on the files that had content before, and must fail
-  on a misspelled word in the Copilot file. After the uninstall of the two
-  packs, every other file is as it was. Every released pack that adds a
-  section to `AGENTS.md` takes part without a change to the test.
+  and after them, without a title parameter, into a repository whose files
+  have content and a title. `lint.ps1` must pass on the new files without a
+  title, on the files that had content before, and on a new file with a
+  title. It must fail on a second title and on a misspelled word in the
+  Copilot file. After the uninstall of the two packs, every other file is
+  as it was.
+- **`.vscode/mcp.json` and `.gitignore`.** In both orders,
+  `git check-ignore` must report `.vscode/mcp.json` as ignored and
+  `.mcp.json` as not ignored, and the line `!.vscode/mcp.json` at the end
+  of `.gitignore` must end that. This pins what the pack page says about
+  `repository-gitignore@1.0.0`. Change the case and the page when a new
+  version of that pack excepts the file.
+
+No released pack other than `agent-instructions` adds a section to
+`AGENTS.md` yet. The loops that install such packs therefore run nothing,
+and the section of another pack in the fixture stands in for them. The
+first released pack with a section takes part without a change to the test.
 
 The test needs the Luna CLI, PowerShell 7, Git, and the npm registry. It
-installs Node.js packages once and takes about one and a half minutes on
-Windows. Without `LUNA_CLI` it is skipped locally, and without `pwsh` the
-case with the foundations is skipped locally. In CI, each of them missing
-fails the run.
+installs Node.js packages once. A repository without a foundation gets only
+the releases that the two packs can reach as its catalog, not all of them.
+It takes about half a minute in CI on Linux and one to one and a half
+minutes on Windows, where files and processes are slower. Most of it is the
+case with the foundations.
+Without `LUNA_CLI` it is skipped locally, and without `pwsh` the case with
+the foundations is skipped locally. In CI, each of them missing fails the
+run.
 
 ## Continuous integration
 

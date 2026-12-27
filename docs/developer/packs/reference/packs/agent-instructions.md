@@ -16,7 +16,7 @@ must hold belongs in a permission setting, a hook, or a check.
 
 | File                              | Adds                                                             |
 | --------------------------------- | ---------------------------------------------------------------- |
-| `AGENTS.md`                       | A section with a title and general rules for coding agents.      |
+| `AGENTS.md`                       | A section with general rules for coding agents.                  |
 | `CLAUDE.md`                       | A section with the one line `@AGENTS.md`.                        |
 | `.github/copilot-instructions.md` | A section with two sentences that tell Copilot to read the file. |
 
@@ -24,7 +24,8 @@ Each section is between an HTML comment that starts with `BEGIN Lunapack
 agent instructions` and one that starts with `END Lunapack agent
 instructions`. The sections in `CLAUDE.md` and in the Copilot file also have
 a comment that turns off the markdownlint rule MD041, because a file that
-holds only an import has no heading.
+holds only an import has no heading. The section in `AGENTS.md` has this
+comment only when you pass no title.
 
 The section in `AGENTS.md` has about 50 lines:
 
@@ -47,18 +48,36 @@ them in every session.
 
 ## Parameters
 
-| Parameter        | Type   | Required | Default              | Effect                                                                                          |
-| ---------------- | ------ | -------- | -------------------- | ----------------------------------------------------------------------------------------------- |
-| `title`          | string | No       | `Agent instructions` | Adds `# <title>` as the first line of the section. An empty value adds no title.                |
-| `claudeImport`   | bool   | No       | `true`               | Adds the section to `CLAUDE.md`.                                                                |
-| `copilotPointer` | bool   | No       | `true`               | Adds the section to `.github/copilot-instructions.md`.                                          |
-| `rootTasks`      | bool   | No       | `false`              | Names `./init.ps1`, `./format.ps1`, `./lint.ps1`, and `./test.ps1`, and installs these scripts. |
+| Parameter        | Type   | Required | Default | Effect                                                                                          |
+| ---------------- | ------ | -------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `title`          | string | No       | None    | Adds `# <title>` as the first line of the section. Without it, the section has no title.        |
+| `claudeImport`   | bool   | No       | `true`  | Adds the section to `CLAUDE.md`.                                                                |
+| `copilotPointer` | bool   | No       | `true`  | Adds the section to `.github/copilot-instructions.md`.                                          |
+| `rootTasks`      | bool   | No       | `false` | Names `./init.ps1`, `./format.ps1`, `./lint.ps1`, and `./test.ps1`, and installs these scripts. |
 
-When `AGENTS.md` already has a title, install without one:
+### When to pass a title
+
+A plain install adds no title. That is right for an `AGENTS.md` that is
+already there and has a title: the file keeps its one title.
+
+Pass `title` when the pack creates `AGENTS.md`, so that the new file starts
+with a title:
 
 ```powershell
-luna install agent-instructions@1.0.0 -p title=
+luna install agent-instructions@1.0.0 -p title="Agent instructions"
 ```
+
+Decide at the install. Luna does not install a pack a second time, so a
+parameter cannot be added later. To give the file a title after the
+install, write it by hand as the first line of `AGENTS.md`, above the
+section.
+
+A new `AGENTS.md` without a title still passes markdownlint, because the
+section then has a comment that turns off the rule MD041. A composite pack
+that includes this pack can set the title for you. No released composite
+does that yet.
+
+### `rootTasks`
 
 Without `rootTasks`, the section tells the agent to read `README.md` and to
 use the commands that it names. With `rootTasks=true`, the pack depends on
@@ -77,9 +96,18 @@ way. See [Share files between packs](../../explanation/shared-files.md).
 An existing `CLAUDE.md` keeps its notes and gets the import. An existing
 Copilot file keeps its instructions and gets the pointer.
 
+"Keeps its content" is about the text. Luna writes a file that it merges
+with LF line endings, so an existing file with CRLF line endings has LF
+afterwards.
+
+When your `CLAUDE.md` already has a line `@AGENTS.md`, install with
+`-p claudeImport=false`. The pack does not look for an import that is
+there, and would add a second one.
+
 ## Which tools read which file
 
-Checked against the vendor documentation on 25 December 2026.
+Checked against the vendor documentation on 25 December 2026. A statement
+with its own date was checked on that date.
 
 | Tool                                                                                | Reads `AGENTS.md` on its own                                                           |
 | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -104,7 +132,11 @@ Checked against the vendor documentation on 25 December 2026.
 - **GitHub Copilot.** `.github/copilot-instructions.md` has no import. The
   pointer is a sentence, so it helps only where Copilot can open a file of
   the repository. Where Copilot reads both files, the pointer adds two
-  sentences and repeats no rule. See
+  sentences and repeats no rule. GitHub also lists `CLAUDE.md` among the
+  agent instruction files of the Copilot cloud agent, Copilot CLI, and
+  Copilot code review on GitHub.com, next to `AGENTS.md`. The page names no
+  import syntax, so expect these three to read the line `@AGENTS.md` as
+  plain text (checked on 27 December 2026). See
   [Support for different types of custom instructions](https://docs.github.com/en/copilot/reference/custom-instructions-support).
 - **OpenAI Codex.** Codex reads `AGENTS.md` from the root of the project
   down to the working folder. See
@@ -115,10 +147,17 @@ Turn a file off when your team does not need it, for example
 
 ## Known limits
 
-- **Title and install order.** Luna adds a section at the end of a file. The
-  title is the first line only when the pack creates `AGENTS.md`, or when
-  the file is empty. When another pack added a section first, install with
-  `-p title=` and write the title yourself.
+- **Title and install order.** Luna adds a section at the end of a file. A
+  title that you pass is the first line only when the pack creates
+  `AGENTS.md`, or when the file is empty. When the file has content, for
+  example the section of another pack, pass no title and write it yourself.
+  A title that you pass for a file that has one gives the file two, and
+  markdownlint reports MD025.
+- **Line endings.** A file with CRLF line endings has LF line endings after
+  the install.
+- **An import that is already there.** The pack adds `@AGENTS.md` to a
+  `CLAUDE.md` that already has the line. Install with
+  `-p claudeImport=false` in that case.
 - **`rootTasks` and the README.** `repository-tasks` adds its section to
   `README.md`. In a repository without a README, install the pack that
   writes the README title first, for example
@@ -135,8 +174,11 @@ Turn a file off when your team does not need it, for example
 
 `luna uninstall agent-instructions` removes the three sections and keeps the
 rest of each file. A file that had only the section stays, and is empty.
-Delete an empty `CLAUDE.md`: while it exists, Claude Code reads it in place
-of `AGENTS.md`.
+Delete an empty `CLAUDE.md`. The Claude Code documentation says that a
+`CLAUDE.md` in the working folder or above it counts, and that Claude Code
+then reads the `CLAUDE.md` files and not `AGENTS.md`. It does not say what
+happens when the file is empty (checked on 27 December 2026). Without the
+file, the question does not come up.
 
 You are meant to add your rules to `AGENTS.md`, so expect uninstall to stop
 with `Managed target 'AGENTS.md' has changed`. Luna then changes no file. To

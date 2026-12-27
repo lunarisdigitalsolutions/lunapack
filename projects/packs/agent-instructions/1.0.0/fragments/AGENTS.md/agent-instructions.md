@@ -1,6 +1,8 @@
 <!-- BEGIN Lunapack agent instructions -->
 {{ if title != "" }}
 # {{ title }}
+{{ else }}
+<!-- markdownlint-disable MD041 -->
 {{ end }}
 This file tells coding agents how to work in this repository. It is the one
 place for these rules. A file for a single tool, such as `CLAUDE.md`, only
