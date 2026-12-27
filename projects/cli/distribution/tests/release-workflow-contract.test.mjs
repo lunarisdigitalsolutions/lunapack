@@ -681,6 +681,37 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
   )
 })
 
+test('Scenario_CliBuild_ProcessTestsRunAgainstPublishedBinary', () => {
+  assert.match(
+    buildAction,
+    /native-test-project-paths: projects\/cli\/src\/Lunapack\.Cli\.IntegrationTests\/Lunapack\.Cli\.IntegrationTests\.csproj\r?\n/
+  )
+  assert.match(
+    buildAction,
+    /published-cli-path: projects\/cli\/src\/Lunapack\.Cli\/bin\/Release\/net11\.0\/\$\{\{ inputs\.runtime-identifier \}\}\/publish\/luna\$\{\{ startsWith\(inputs\.runtime-identifier, 'win-'\) && '\.exe' \|\| '' \}\}/
+  )
+  assert.ok(
+    dotnetBuildAction.indexOf('- name: Publish runtime-specific project') <
+      dotnetBuildAction.indexOf('- name: Run tests')
+  )
+  assert.match(
+    dotnetBuildAction,
+    /Resolve-Path -LiteralPath \$env:PUBLISHED_CLI_PATH/
+  )
+  assert.match(
+    dotnetBuildAction,
+    /\$env:LUNAPACK_TEST_CLI_PATH = \$target\.Phase -eq 'native'/
+  )
+  assert.match(dotnetBuildAction, /'\/\*\/\*\/\*\/\*\[Category=NativeBuild\]'/)
+
+  // The filter must select at least the template tests, or the phase proves nothing.
+  const templateTests = readFileSync(
+    'projects/cli/src/Lunapack.Cli.IntegrationTests/Scenarios/Packs/TemplateSurfaceProcessTests.cs',
+    'utf8'
+  )
+  assert.match(templateTests, /\[Category\("NativeBuild"\)\]/)
+})
+
 test('Scenario_ReleaseAction_ThirdPartyActionsUseCommitPins', () => {
   const externalActions = releaseActions.flatMap((action) => [
     ...action.matchAll(

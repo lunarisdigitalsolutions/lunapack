@@ -29,6 +29,14 @@ inputs:
     description: Optional newline-separated projects whose IsolatedProcess tests run individually after the full solution's other tests.
     required: false
     default: ''
+  published-cli-path:
+    description: Optional path, relative to the workspace, of the published CLI executable that process tests run.
+    required: false
+    default: ''
+  native-test-project-paths:
+    description: Optional newline-separated projects whose NativeBuild tests run against the published CLI after the full solution's tests.
+    required: false
+    default: ''
   should-run-tests:
     description: Whether to run the solution's tests with coverage.
     required: false
@@ -117,6 +125,8 @@ runs:
         TEST_BUILD_CONFIGURATION: ${{ inputs.test-build-configuration }}
         TEST_PROJECT_PATHS: ${{ inputs.test-project-paths }}
         ISOLATED_TEST_PROJECT_PATHS: ${{ inputs.isolated-test-project-paths }}
+        NATIVE_TEST_PROJECT_PATHS: ${{ inputs.native-test-project-paths }}
+        PUBLISHED_CLI_PATH: ${{ inputs.published-cli-path }}
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $false
@@ -125,6 +135,11 @@ runs:
             ForEach-Object { $_.Trim() } |
             Where-Object { $_ }
         )
+        $nativeProjectPaths = @()
+        $publishedCliPath = ''
+        if ($env:PUBLISHED_CLI_PATH) {
+          $publishedCliPath = (Resolve-Path -LiteralPath $env:PUBLISHED_CLI_PATH).Path
+        }
         $targets = @(
           $phase = 'main'
           $projectArguments = @()
@@ -145,6 +160,13 @@ runs:
               Phase = $phase
               TreeNodeFilter = $solutionFilter
             }
+            if ($publishedCliPath) {
+              $nativeProjectPaths = @(
+                $env:NATIVE_TEST_PROJECT_PATHS -split '\r?\n' |
+                  ForEach-Object { $_.Trim() } |
+                  Where-Object { $_ }
+              )
+            }
             $phase = 'isolated'
             $projectArguments = @('--no-build')
             $projectFilter = '/*/*/*/*[Category=IsolatedProcess]'
@@ -155,6 +177,14 @@ runs:
               Name = [System.IO.Path]::GetFileNameWithoutExtension($projectPath)
               Phase = $phase
               TreeNodeFilter = $projectFilter
+            }
+          }
+          foreach ($projectPath in $nativeProjectPaths) {
+            [PSCustomObject]@{
+              Arguments = @('--project', $projectPath, '--no-build')
+              Name = [System.IO.Path]::GetFileNameWithoutExtension($projectPath)
+              Phase = 'native'
+              TreeNodeFilter = '/*/*/*/*[Category=NativeBuild]'
             }
           }
         )
@@ -180,11 +210,13 @@ runs:
             '--diagnostic-output-directory'
             $phaseResultsDirectory
             '--report-trx'
-            '--coverage'
-            '--coverage-output'
-            'coverage.cobertura.xml'
-            '--coverage-output-format'
-            'cobertura'
+            if ($target.Phase -ne 'native') {
+              '--coverage'
+              '--coverage-output'
+              'coverage.cobertura.xml'
+              '--coverage-output-format'
+              'cobertura'
+            }
             '--output'
             'Detailed'
             '--'
@@ -197,6 +229,8 @@ runs:
             # OS guards can skip every selected case. An empty selection still exits with code 8.
             $testArguments += @('--ignore-exit-code', '9')
           }
+          # Process tests run the managed build unless this variable names an executable.
+          $env:LUNAPACK_TEST_CLI_PATH = $target.Phase -eq 'native' ? $publishedCliPath : $null
           if ($target.TreeNodeFilter) {
             # Quoting the filter at the call site prevents PowerShell's native glob expansion on Unix.
             dotnet @testArguments --treenode-filter "$($target.TreeNodeFilter)"
