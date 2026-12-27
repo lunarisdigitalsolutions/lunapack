@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, and the coding agent packs.
+description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, and the repository starter.
 
 runs:
   using: composite
@@ -180,3 +180,12 @@ runs:
       env:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/agent-basics.test.mjs
+
+    # The starter test downloads Gitleaks, actionlint, and zizmor itself, with
+    # the scripts of the installed packs. The scripts that change GitHub
+    # settings run as a dry run against a stand-in for the GitHub CLI.
+    - name: Test the repository starter
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/starter-repository.test.mjs

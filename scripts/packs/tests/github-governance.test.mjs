@@ -22,7 +22,6 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   appendFileSync,
-  chmodSync,
   copyFileSync,
   cpSync,
   existsSync,
@@ -35,7 +34,7 @@ import {
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -43,6 +42,11 @@ import { loadConfig } from '../generate-catalog.mjs'
 import { latestReleases, readCatalog, resolveGraph } from '../lib/catalog.mjs'
 import { validate } from '../lib/json-schema-subset.mjs'
 import { parseYaml } from '../lib/yaml-subset.mjs'
+import {
+  changingCalls,
+  createGhStub,
+  stubRepositoryName
+} from './support/github-stub.mjs'
 
 const testFolder = dirname(fileURLToPath(import.meta.url))
 const catalogFolder = loadConfig().catalogFolder
@@ -1559,43 +1563,10 @@ describe('the workflows', () => {
 })
 
 describe('the scripts that change GitHub settings', () => {
-  const stubSource = join(testFolder, 'fixtures', 'github', 'gh')
-  const repositoryName = 'example-org/example'
+  const repositoryName = stubRepositoryName
 
   // A folder with the stand-in for gh, first on the PATH.
-  function createStub(state) {
-    const folder = temporaryFolder('gh')
-    copyFileSync(stubSource, join(folder, 'gh'))
-    chmodSync(join(folder, 'gh'), 0o755)
-    // On Windows, PowerShell starts this script for the command "gh".
-    writeFileSync(
-      join(folder, 'gh.ps1'),
-      "& node (Join-Path $PSScriptRoot 'gh') @args\nexit $LASTEXITCODE\n"
-    )
-    writeFileSync(
-      join(folder, 'state.json'),
-      JSON.stringify({
-        signedIn: true,
-        admin: true,
-        canWriteLabels: true,
-        repository: repositoryName,
-        rulesets: [],
-        labels: [],
-        ...state
-      })
-    )
-    writeFileSync(join(folder, 'calls.jsonl'), '')
-    return {
-      env: { PATH: `${folder}${delimiter}${process.env.PATH}` },
-      state: () => JSON.parse(readFileSync(join(folder, 'state.json'), 'utf8')),
-      calls: () =>
-        readFileSync(join(folder, 'calls.jsonl'), 'utf8')
-          .split('\n')
-          .filter(Boolean)
-          .map((line) => JSON.parse(line)),
-      reset: () => writeFileSync(join(folder, 'calls.jsonl'), '')
-    }
-  }
+  const createStub = (state) => createGhStub(temporaryFolder('gh'), state)
 
   // Values of -Repository that must not become part of a command or of an
   // API address.
@@ -1614,13 +1585,7 @@ describe('the scripts that change GitHub settings', () => {
   ]
 
   // The calls that would change something on GitHub.
-  const changes = (calls) =>
-    calls.filter(
-      (args) =>
-        (args[0] === 'api' && args[args.indexOf('--method') + 1] !== 'GET') ||
-        (args[0] === 'label' && args[1] !== 'list') ||
-        !['api', 'label', 'auth', 'repo'].includes(args[0])
-    )
+  const changes = changingCalls
 
   function createProject(pack, parameters = []) {
     const { repository, runLuna } = createRepository()

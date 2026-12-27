@@ -182,6 +182,11 @@ const sidebars = {
             'packs/reference/packs/index',
             {
               type: 'category',
+              label: 'Starters',
+              items: ['packs/reference/packs/starter-repository']
+            },
+            {
+              type: 'category',
               label: 'Repository foundation',
               items: [
                 'packs/reference/packs/foundation-repository',

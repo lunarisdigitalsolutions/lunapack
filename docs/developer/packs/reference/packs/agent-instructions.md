@@ -74,8 +74,9 @@ section.
 
 A new `AGENTS.md` without a title still passes markdownlint, because the
 section then has a comment that turns off the rule MD041. A composite pack
-that includes this pack can set the title for you. No released composite
-does that yet.
+that includes this pack can set the title for you.
+[`starter-repository`](starter-repository.md) passes the project name on as
+the title.
 
 ### `rootTasks`
 
