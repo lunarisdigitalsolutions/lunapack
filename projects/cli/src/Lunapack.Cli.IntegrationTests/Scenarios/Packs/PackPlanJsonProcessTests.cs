@@ -40,6 +40,52 @@ public sealed class PackPlanJsonProcessTests
         AssertPlanAsync(name);
 
     [Test]
+    public async Task Update_WhenSourceSwitchHasAFileConflict_KeepsTheSwitchInTheRejectedPlan()
+    {
+        using var scenario = await PackPlanScenario.CreateAsync("update-source-switch");
+        var directory = scenario.Workspace.Path;
+        File.AppendAllText(
+            Path.Combine(directory, "second", "base", "pack.yml"),
+            "  - source: base.txt\n    target: occupied.txt\n"
+        );
+        File.WriteAllText(Path.Combine(directory, "occupied.txt"), "written by the user");
+        var before = WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(directory));
+
+        var json = await CliProcess.InvokeAsync(
+            directory,
+            [.. scenario.Command, "--dry-run", "--format", "json", .. scenario.Consent]
+        );
+
+        await Assert.That(json.ExitCode).IsEqualTo(1).Because(json.StandardError);
+        using var document = JsonDocument.Parse(json.StandardOutput);
+        var plan = document.RootElement.GetProperty("result");
+        await Assert.That(plan.GetProperty("outcome").GetString()).IsEqualTo("rejected");
+        var findings = document
+            .RootElement.GetProperty("findings")
+            .EnumerateArray()
+            .Select(finding =>
+                $"{finding.GetProperty("code").GetString()} ({finding.GetProperty("disposition").GetString()})"
+            );
+        await Assert
+            .That(findings)
+            .IsEquivalentTo([
+                "plan.conflict.unmanaged-target (blocking)",
+                "plan.source.switch-confirmation-required (report-only)",
+            ]);
+        var sources = plan.GetProperty("sources");
+        await Assert.That(sources.GetArrayLength()).IsEqualTo(1);
+        var source = sources[0];
+        await Assert.That(source.GetProperty("change").GetString()).IsEqualTo("switch");
+        await Assert.That(source.GetProperty("packId").GetString()).IsEqualTo("base");
+        await Assert.That(source.GetProperty("name").GetString()).IsEqualTo("second");
+        await Assert.That(source.GetProperty("previousName").GetString()).IsEqualTo("local");
+        await Assert.That(source.GetProperty("approvalRequired").GetBoolean()).IsTrue();
+        await Assert
+            .That(WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(directory)))
+            .IsEqualTo(before);
+    }
+
+    [Test]
     [NotInParallel(nameof(GitProcess))]
     [Arguments("install-external-source")]
     [Arguments("update-known-source")]

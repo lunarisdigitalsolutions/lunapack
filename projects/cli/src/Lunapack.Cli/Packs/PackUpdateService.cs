@@ -397,7 +397,7 @@ internal sealed class PackUpdateService(
             }
         }
 
-        return await ApplyAsync(
+        var result = await ApplyAsync(
             projectDirectory,
             nextRequestedRoots,
             update.NextRequestedRoot,
@@ -408,9 +408,9 @@ internal sealed class PackUpdateService(
             acceptSources,
             promptParameters,
             options,
-            update.SourceSwitch,
             cancellationToken: cancellationToken
         );
+        return result with { ProposedSourceSwitch = dryRun ? update.SourceSwitch : null };
     }
 
     private static UpdateOutcome CreateNamedOutcome(
@@ -1012,7 +1012,6 @@ internal sealed class PackUpdateService(
         bool acceptSources,
         PackParameterPromptCallback? promptParameters,
         PackUpdateOptions options,
-        LockedSourceUpdateSelector.SourceSwitch? proposedSourceSwitch = null,
         Func<PackUpdatePlan, bool>? savesState = null,
         CancellationToken cancellationToken = default
     )
@@ -1080,7 +1079,7 @@ internal sealed class PackUpdateService(
             }
 
             return plannedUpdate.Value is { } updatePlan
-                ? UpdateResult.Success(outcomes, updatePlan, proposedSourceSwitch)
+                ? UpdateResult.Success(outcomes, updatePlan)
                 : UpdateResult.FailureFrom(plannedUpdate, "Unable to plan pack update.");
         }
 
