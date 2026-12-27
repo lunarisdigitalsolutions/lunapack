@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Text;
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Cache.PackContent;
@@ -607,35 +609,33 @@ public sealed class GitSourceTransportTests
     public async Task Materializer_WhenGitPackSelected_UsesShallowFilteredSparseCheckout()
     {
         var fileSystem = new MockFileSystem();
-        var processRunner = new CapturingGitProcessRunner(fileSystem);
-        var source = CreateSource() with { Ref = "main", Path = "packs" };
-        var provenance = new GitSourceProvenance
+        using var output = new StringWriter();
+        using var clock = new ProgressClock();
+        using var progress = new SourceProgressReporter(output, clock);
+        var processRunner = new CapturingGitProcessRunner(fileSystem)
         {
-            Url = source.Url,
-            Ref = source.Ref,
-            Path = source.Path,
-            ResolvedCommit = Commit,
-        };
-        var graph = new ResolvedPackGraph([
-            new DiscoveredPack(
-                "source",
-                "packs/example",
-                new PackManifest
+            BeforeCommand = arguments =>
+            {
+                if (
+                    arguments.Contains("fetch", StringComparer.Ordinal)
+                    || arguments.Contains("checkout", StringComparer.Ordinal)
+                )
                 {
-                    Id = "example",
-                    Version = "1.0.0",
-                    Author = "Example",
-                    License = "MIT",
-                },
-                provenance,
-                "packs/example"
-            ),
-        ]);
+                    clock.Advance(TimeSpan.FromSeconds(2));
+                }
+            },
+        };
+        var source = CreateSource() with { Ref = "main", Path = "packs" };
+        var graph = CreateRootGraph(source, packPath: "packs/example");
         var configuration = new ProjectConfiguration { Sources = [source] };
         var materializer = new GitPackMaterializer(
             fileSystem,
             processRunner,
-            TestConsole.Create(),
+            new CliConsole(
+                TestConsole.CreateAnsiConsole(),
+                CliLogLevel.Info,
+                sourceProgress: progress
+            ),
             TestGitTransportPolicy.Create(fileSystem),
             new NoOpOperationSnapshotSecurity()
         );
@@ -644,6 +644,12 @@ public sealed class GitSourceTransportTests
         await using var materialization = result.RequireValue();
 
         await Assert.That(result.IsSuccess).IsTrue();
+        await Assert
+            .That(output.ToString())
+            .Contains($"Source {source.Name}: Fetch Git content (2s)");
+        await Assert
+            .That(output.ToString())
+            .Contains($"Source {source.Name}: Check out Git content (3s)");
         await Assert
             .That(
                 processRunner.Arguments.Any(arguments =>
@@ -2013,6 +2019,8 @@ public sealed class GitSourceTransportTests
         bool failCheckout = false
     ) : IGitProcessRunner
     {
+        public Action<IReadOnlyList<string>>? BeforeCommand { get; init; }
+
         public List<IReadOnlyList<string>> Arguments { get; } = [];
 
         public List<GitProcessCall> Calls { get; } = [];
@@ -2042,6 +2050,7 @@ public sealed class GitSourceTransportTests
         )
         {
             cancellationToken.ThrowIfCancellationRequested();
+            BeforeCommand?.Invoke(arguments);
             Arguments.Add(arguments);
             if (arguments.Contains("checkout", StringComparer.Ordinal))
             {

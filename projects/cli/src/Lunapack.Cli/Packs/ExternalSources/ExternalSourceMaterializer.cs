@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache;
@@ -51,12 +52,18 @@ internal sealed class ExternalSourceMaterializer(
             var roots = new List<(string PackId, ExternalContentRoot Root)>();
             foreach (var group in plan.Groups)
             {
-                var materializedGroup = await MaterializeGroupAsync(
-                    projectDirectory,
-                    group,
-                    workspacePath,
-                    materialized,
-                    effectiveResourceLimits,
+                var materializedGroup = await console.SourceProgress.TrackAsync(
+                    group.WorkspaceSourceName,
+                    SourcePhase.ResolveGitRef,
+                    () =>
+                        MaterializeGroupAsync(
+                            projectDirectory,
+                            group,
+                            workspacePath,
+                            materialized,
+                            effectiveResourceLimits,
+                            cancellationToken
+                        ),
                     cancellationToken
                 );
                 if (materializedGroup.Value is not { } groupContent)
@@ -197,6 +204,7 @@ internal sealed class ExternalSourceMaterializer(
     )
     {
         console.Debug($"Materializing external source '{group.WorkspaceSourceName}'.");
+        console.SourceProgress.SetPhase(SourcePhase.FetchGitContent);
         var timeout = TimeSpan.FromSeconds(group.Source.TimeoutSeconds ?? DefaultTimeoutSeconds);
         var preparationError = await PrepareWorkspaceAsync(
             group,
@@ -228,6 +236,7 @@ internal sealed class ExternalSourceMaterializer(
             );
         }
 
+        console.SourceProgress.SetPhase(SourcePhase.CheckoutGitContent);
         var checkout = await processRunner.RunAsync(
             ["-C", workspace, "checkout", "--quiet", "--detach", "FETCH_HEAD"],
             timeout,
@@ -242,6 +251,7 @@ internal sealed class ExternalSourceMaterializer(
             );
         }
 
+        console.SourceProgress.SetPhase(SourcePhase.ValidateGitContent);
         var root = GetContentRoot(workspace, group.Source.Path);
         if (!fileSystem.Directory.Exists(root))
         {
@@ -361,6 +371,7 @@ internal sealed class ExternalSourceMaterializer(
         CancellationToken cancellationToken
     )
     {
+        console.SourceProgress.SetPhase(SourcePhase.ListGitFiles);
         var enumeration = await EnumerateSnapshotAsync(
             group,
             resolvedCommit,
@@ -378,6 +389,7 @@ internal sealed class ExternalSourceMaterializer(
             );
         }
 
+        console.SourceProgress.SetPhase(SourcePhase.FetchGitContent);
         var fetch = await FetchBlobsAsync(
             group,
             workspace,
@@ -391,6 +403,7 @@ internal sealed class ExternalSourceMaterializer(
             return fetch;
         }
 
+        console.SourceProgress.SetPhase(SourcePhase.ValidateGitContent);
         var sizes = await EnumerateSnapshotAsync(
             group,
             resolvedCommit,

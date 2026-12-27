@@ -426,6 +426,9 @@ sources or receives partial OCI release discovery, it fails with
 An unsupported format is an error, writes no command data to standard output,
 and keeps the process unsuccessful.
 
+Long diagnostic messages are not wrapped by the redirected diagnostic console.
+Control characters within messages, including line breaks, are shown as escapes.
+
 Every JSON object contains an integer `schemaVersion` of `1`, a `command` value
 that names the command, and `result`. For example, these are result shapes:
 
@@ -637,7 +640,8 @@ only to packs.
 the first reference. They exit with code `1` and change nothing when:
 
 - an option is unknown;
-- the value of `--destination`, `--parameter`, `--skip-variable`, or `--scripts`
+- the value of `--destination`, `--parameter`, `--skip-variable`, `--scripts`,
+  `--remap-file`, or `--remap-directory`
   starts with `-` or a typographic dash, as in `--destination --dry-run`,
   `-d=-D`, or `-d -1`. For a directory with such a name, put `./` before it:
   `--destination ./--dry-run`;
@@ -653,8 +657,8 @@ the first reference. They exit with code `1` and change nothing when:
   for `update`.
 
 The part of a `--parameter` value after `=` may start with a dash, as in
-`--parameter level=-1`. The source of a remapping may start with a dash too, so
-`--remap-file --name=value` is a remapping and not an unknown option.
+`--parameter level=-1`. To remap a source that starts with a dash, prefix it
+with `./`, for example `--remap-file ./--name=value`.
 
 For links, `install` and `update` ignore well-formed `--parameter` and
 `--skip-variable` values and `--no-variables`, and `install` ignores

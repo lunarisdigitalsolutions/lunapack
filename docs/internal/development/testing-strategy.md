@@ -39,18 +39,60 @@ behavior.
 
 ### Process tests and parallelism
 
-Keep TUnit's per-runner parallelism for independent tests. Use
+Tests run in parallel unless they share state. Integration tests run one test
+for each core, because every test starts CLI and Git processes. Use
 `--parallel-constraint-report` to see which constraints leave slots idle before
-changing how tests run. Integration scenarios that use real Git share the
-`GitProcess` exclusion key, so their process trees and cache operations run one
-at a time while unrelated scenarios can run alongside them. Use unkeyed
-`[NotInParallel]` when a fixture mutates process-wide settings or needs an
-uncontended startup within its test project. This attribute does not prevent
+changing how tests run.
+
+Do not serialize a test only because it uses Git. Give it its own repositories
+and workspace. Use `[NotInParallel]` only for state that you can name in a
+comment, and use a key when only some tests share that state. Without a key, the
+test runs alone. That is right for a test that changes environment variables of
+the test process or needs an uncontended startup. The attribute does not prevent
 other test projects from running at the same time. Mark a case
 `[Category("IsolatedProcess")]` as well when its process timing contract
 requires isolation from the other test projects in CI. The CLI build action
 lists the projects with these cases so it can schedule them after the
 concurrent batch.
+
+A test must not assume that a process starts quickly. When a time limit is the
+contract, make sure that the process has started before you judge the result.
+
+### Process test fixtures
+
+- `WorkspaceTemplate` builds a fixture directory once for each test session and
+  gives every test its own copy. Use it when several cases need the same state,
+  and `ProjectTemplates` for an initialized project with a local source. Keep the
+  real commands in a test that verifies those commands.
+- A copy never contains a CLI profile. The first command in the copy creates one.
+  A template that contains its own path or a link fails with an explanation,
+  because its copies would be wrong. Add a source with a relative path.
+- `GitProcess` runs Git for fixtures without the configuration of the machine. It
+  sets a fixed identity and default branch, and disables hooks, signing,
+  credential helpers, and background maintenance. Git processes that the CLI
+  starts keep the configuration of the machine, as they do for a user.
+- The Git link cache belongs to the user and is shared by all tests. Its entries
+  are keyed by repository URL. Tests that search it by commit need a unique
+  commit, for example through the commit message.
+
+### Managed and native CLI
+
+Process tests start the managed `luna.dll` next to the tests. Set
+`LUNAPACK_TEST_CLI_PATH` to the absolute path of an executable to test that one
+instead, for example the native build of `./build.ps1`:
+
+```powershell
+./build.ps1
+$env:LUNAPACK_TEST_CLI_PATH = "$PWD/publish/luna.exe"
+./test.ps1 int
+Remove-Item Env:LUNAPACK_TEST_CLI_PATH
+```
+
+The end of the test log states which CLI ran. Every process test must pass with
+both builds. Trimming can remove code that is only reached by reflection, also in
+a dependency that suppresses the warning, so a managed run does not prove that
+the released binary works. Mark a test `[Category("NativeBuild")]` when it only
+proves something with the native binary.
 
 Give subprocesses an isolated workspace and CLI profile. The integration
 harness closes stdin and gives each command one minute to exit and close its
@@ -139,7 +181,8 @@ npx prettier --check "**/*.{json,css,scss,html,yml,yaml,md}"
 Cobertura root attributes report line and branch rates independently. Treat
 both as evidence: line coverage shows executed statements, while branch
 coverage shows exercised decisions. Reports use Microsoft Code Coverage's
-default instrumentation settings.
+default instrumentation settings. CI collects coverage on Linux x64 only, so code
+that runs only on Windows or macOS appears as uncovered.
 
 Review uncovered code by risk. State mutation, rollback, ownership, path
 confinement, trust authorization, process invocation, and external-source
@@ -152,20 +195,27 @@ that assert implementation details.
 
 The CLI action keeps Release validation separate from Debug instrumentation
 ([ADR-0061](../architecture/adr/0061-separate-release-builds-from-instrumented-tests.md)).
-Microsoft.Testing.Platform builds the Debug solution once, runs up to three
-test projects concurrently
+Linux x64 collects coverage from the Debug build and the managed CLI, and then
+runs the `NativeBuild` tests against its published binary. The other platforms
+run the Release tests without coverage, and their process tests start the
+published binary
+([ADR-0131](../architecture/adr/0131-test-the-native-binary-and-collect-coverage-on-one-platform.md)).
+
+Microsoft.Testing.Platform runs up to three test projects concurrently
 ([ADR-0117](../architecture/adr/0117-isolate-timing-sensitive-cli-tests.md)),
 then runs the `IsolatedProcess` cases from Unit and Security sequentially
 using the same build. CI keeps each phase's TRX and Cobertura files separate
 and applies a 15-minute timeout to each test host. The main batch requires
 each host to run at least one test. An isolated batch can report only
-platform skips, but a filter that selects no tests still fails the job.
+platform skips, but a filter that selects no tests still fails the job. The whole
+build step has a limit of 40 minutes.
 
 When a test fails, the other projects and phases can still finish. The job
 summary shows the runner exit code, test host errors or missing reports, and
 collapsible details for failed tests from the available reports. Download the
-`test-host-*` artifact for raw TRX and runner diagnostics. Successful runs also
-include the combined ReportGenerator coverage report. TUnit supplies Microsoft
+`test-host-*` artifact for raw TRX and runner diagnostics. CI also keeps it when
+the build step times out or the job is canceled. Successful Linux x64 runs include
+the combined ReportGenerator coverage report. TUnit supplies Microsoft
 code coverage and emits Cobertura reports directly; Coverlet is incompatible
 with TUnit's Microsoft.Testing.Platform runner.
 

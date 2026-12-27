@@ -29,6 +29,8 @@ internal sealed record PackInstallationRequest(
 
     public bool UseProjectVariables { get; init; } = true;
 
+    public bool PromptParameters { get; init; }
+
     public bool AcceptSources { get; init; }
 
     public ScriptExecutionMode ScriptMode { get; init; } = ScriptExecutionMode.Prompt;

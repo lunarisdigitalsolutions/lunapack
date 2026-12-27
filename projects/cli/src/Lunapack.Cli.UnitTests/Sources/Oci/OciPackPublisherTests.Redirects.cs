@@ -2,6 +2,7 @@ using System.IO.Abstractions.TestingHelpers;
 using System.Text;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs;
@@ -20,6 +21,98 @@ public sealed partial class OciPackPublisherTests
     private const string OldRepository = "team/packs/old";
     private const string NewRepository = "team/packs/new";
     private const string RedirectTag = "lunapack-redirect-1.0.0";
+
+    [Test]
+    [Arguments(false, "Read OCI manifest")]
+    [Arguments(true, "Download OCI content")]
+    public async Task ResolveRedirect_WhenRequestFails_ReportsItsPhase(bool failBlob, string phase)
+    {
+        var registry = new FakeOciRegistryClient();
+        await PublishAsync(registry, "old", "1.0.0");
+        await PublishAsync(registry, "new", "1.0.0", "old");
+        registry.FindFetchFailure = (_, reference) =>
+            !failBlob && string.Equals(reference, RedirectTag, StringComparison.Ordinal)
+                ? new(OciRegistryFailureKind.AuthorizationDenied, "denied")
+                : null;
+        registry.FindBlobFetchFailure = _ =>
+            failBlob ? new(OciRegistryFailureKind.AuthorizationDenied, "denied") : null;
+        using var output = new StringWriter();
+        using var progress = new SourceProgressReporter(output, TimeProvider.System);
+        var console = new CliConsole(
+            TestConsole.CreateAnsiConsole(),
+            CliLogLevel.Info,
+            sourceProgress: progress
+        );
+        using var packSource = new OciPackSource(
+            CreateFileSystem(),
+            console,
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+
+        var result = await packSource.ResolveCandidatesAsync(
+            _projectDirectory,
+            CreateSource(),
+            0,
+            "old",
+            "1.0.0"
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(output.ToString()).Contains($"Source private: {phase} did not complete.");
+    }
+
+    [Test]
+    public async Task RedirectReads_WhenSlow_ReportEachRequestWithoutUnrelatedCounts()
+    {
+        var registry = new FakeOciRegistryClient();
+        await PublishAsync(registry, "old", "1.0.0");
+        await PublishAsync(registry, "new", "1.0.0", "old");
+        using var output = new StringWriter();
+        using var clock = new ProgressClock();
+        using var progress = new SourceProgressReporter(output, clock);
+        registry.BeforeFetchManifest = () => clock.Advance(TimeSpan.FromSeconds(2));
+        registry.BeforeFetchBlob = () => clock.Advance(TimeSpan.FromSeconds(2));
+        using var coordinator = CreateCoordinator();
+        var store = new OciPackRedirectStore(registry, coordinator, progress);
+        var source = CreateSource();
+        var location = new OciPackRedirectStore.Location(new Uri(source.Url), "partition");
+
+        var result = await progress.TrackAsync("private", SourcePhase.ListOciTags, async () =>
+        {
+            progress.SetPhase(SourcePhase.ListOciTags, total: 9, completed: 7);
+            var first = await store.ReadAsync(
+                _projectDirectory,
+                source,
+                location,
+                "old",
+                "1.0.0",
+                CancellationToken.None
+            );
+            if (!first.IsSuccess)
+            {
+                return first;
+            }
+
+            return await store.ReadAsync(
+                _projectDirectory,
+                source,
+                location,
+                "old",
+                "1.0.0",
+                CancellationToken.None
+            );
+        });
+
+        await Assert.That(result.IsSuccess).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(output.ToString()).Contains("Read OCI manifest (2s)");
+        await Assert.That(output.ToString()).Contains("Download OCI content (4s)");
+        await Assert.That(output.ToString()).Contains("Read OCI manifest (6s)");
+        await Assert.That(output.ToString()).Contains("Download OCI content (8s)");
+        await Assert.That(output.ToString()).DoesNotContain("7/9");
+    }
 
     [Test]
     public async Task Publish_WhenPackReplacesRelease_AddsRedirectAndKeepsOldRelease()

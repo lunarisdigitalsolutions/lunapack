@@ -17,11 +17,14 @@ internal static class PackPlanCommandExtensions
         Option<bool> dryRunOption,
         Option<bool>[] promptOptions,
         CliConsole console,
-        Func<ParseResult, PackPlanJsonOutput?, CancellationToken, Task<int>> execute
+        Func<ParseResult, PackPlanJsonOutput?, CancellationToken, Task<int>> execute,
+        Option? directoryOption,
+        params Option[] dashlessOptions
     )
     {
         var formatOption = CliOutputFormatOption.Create();
         command.Options.Add(formatOption);
+        command.RejectOptionsAsValues(directoryOption, [.. dashlessOptions, formatOption]);
         command.SetAction(
             async (parseResult, cancellationToken) =>
             {

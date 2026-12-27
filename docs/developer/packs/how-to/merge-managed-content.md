@@ -9,6 +9,8 @@ Run these authoring commands against a synthetic pack created with
 
 Only merge strategies may share one target. Add the selector with
 `--strategy merge:<method>` and test it against representative consumer content.
+In `pack.yml`, write the strategy as a mapping with separate `type` and `method`
+fields, as shown below; the colon-separated form is only for the CLI option.
 
 [Share files between packs](../explanation/shared-files.md) says which method
 to use for which file, and what to do when no merge method fits.
@@ -40,7 +42,9 @@ lines that do not already occur:
 managedFiles:
   - source: fragments/.gitignore/example-ignore.gitignore
     target: .gitignore
-    strategy: merge:lines
+    strategy:
+      type: merge
+      method: lines
 ```
 
 Comparison is ordinal and includes whitespace and casing, so `build/`,
@@ -66,8 +70,9 @@ dotnet format --verify-no-changes
 managedFiles:
   - source: fragments/Directory.Build.targets/example-formatting.targets
     target: Directory.Build.targets
-    strategy: merge
-    method: section
+    strategy:
+      type: merge
+      method: section
 ```
 
 When neither marker exists, Luna appends the complete source section. When each
@@ -88,8 +93,9 @@ objects or both be arrays:
 managedFiles:
   - source: fragments/settings.json/example-settings.json
     target: .vscode/settings.json
-    strategy: merge
-    method: json
+    strategy:
+      type: merge
+      method: json
 ```
 
 Luna merges objects recursively, appends array values that are not deeply equal

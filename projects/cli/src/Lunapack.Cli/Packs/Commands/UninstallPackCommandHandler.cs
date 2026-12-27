@@ -68,12 +68,6 @@ internal sealed class UninstallPackCommandHandler(
             scriptsOption,
             skipInstructionsOption,
         };
-        command.RejectOptionsAsValues(
-            directoryOption: null,
-            parameterOption,
-            skipVariableOption,
-            scriptsOption
-        );
         var options = (
             PackReferences: packReferenceArgument,
             DryRun: dryRunOption,
@@ -96,7 +90,11 @@ internal sealed class UninstallPackCommandHandler(
                     options,
                     json,
                     cancellationToken
-                )
+                ),
+            directoryOption: null,
+            parameterOption,
+            skipVariableOption,
+            scriptsOption
         );
 
         return command;
@@ -256,13 +254,11 @@ internal sealed class UninstallPackCommandHandler(
         }
 
         TimeSpan? managedFileChangesDuration = null;
-        var exitCode = await console.RunWithStatusAsync($"Uninstalling {reference.Id}...", () =>
-            packLifecycleService.UninstallAsync(
-                workspaceDirectory,
-                hookRequest,
-                duration => managedFileChangesDuration = duration,
-                cancellationToken
-            )
+        var exitCode = await packLifecycleService.UninstallAsync(
+            workspaceDirectory,
+            hookRequest,
+            duration => managedFileChangesDuration = duration,
+            cancellationToken
         );
         if (exitCode != 0)
         {

@@ -1,13 +1,71 @@
+using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Packs;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Policy;
 using Lunapack.Cli.Project;
+using Lunapack.Cli.Sources.Git;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
 
 namespace Lunapack.Cli.UnitTests.Packs.Commands;
 
 public sealed class PackUpdateCommandTests
 {
+    [Test]
+    [Arguments("dotnet")]
+    [Arguments("--prompt")]
+    public async Task Update_WhenSourceBrowseIsCancelled_ReportsGuidanceAndPreservesState(
+        string argument
+    )
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var error = new StringWriter();
+        var prompter = new TestPackUpdatePrompter([true]);
+        using var workspace = new TestWorkspace(
+            prompter,
+            gitProcessRunner: new CancellingGitRunner(cancellation)
+        );
+        var sourcePath = CreateVersionedPackSource(workspace.Path, "dotnet", "1.0.0", "2.0.0");
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await workspace.Application.RunAsync(["install", "dotnet@1.0.0"], workspace.Path);
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+        var saved = await workspace.StateStore.SaveAsync(
+            workspace.Path,
+            state with
+            {
+                Configuration = state.Configuration with
+                {
+                    Sources =
+                    [
+                        .. state.Configuration.Sources,
+                        new ProjectConfiguration.GitSource
+                        {
+                            Name = "remote",
+                            Url = "https://example.test/packs.git",
+                            Ref = "main",
+                        },
+                    ],
+                },
+            }
+        );
+        await Assert.That(saved.IsSuccess).IsTrue();
+        var before = await ReadStateAsync(workspace.Path);
+
+        await workspace.Application.RunAsync(
+            ["update", argument],
+            workspace.Path,
+            commandError: error,
+            cancellationToken: cancellation.Token
+        );
+
+        await Assert
+            .That(error.ToString())
+            .Contains(
+                "Source remote: Resolve Git ref was cancelled. Check repository access and the configured ref before retrying."
+            );
+        await Assert.That(prompter.PromptedIds).IsEmpty();
+        await Assert.That(await ReadStateAsync(workspace.Path)).IsEqualTo(before);
+    }
+
     [Test]
     public async Task CachePromptedParameters_WhenPromptRepeated_ReusesFirstAnswer()
     {
@@ -926,6 +984,23 @@ public sealed class PackUpdateCommandTests
                 Path.Combine(projectDirectory, ProjectStateStore.LockFileName)
             )
         );
+
+    private sealed class CancellingGitRunner(CancellationTokenSource cancellation)
+        : IGitProcessRunner
+    {
+        public Task<ManifestOperationResult<GitProcessOutput>> RunAsync(
+            IReadOnlyList<string> arguments,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        )
+        {
+            cancellation.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(
+                ManifestOperationResult<GitProcessOutput>.Failure("Git ref unavailable.")
+            );
+        }
+    }
 
     private sealed class TestPackUpdatePrompter(IEnumerable<bool> responses) : IPackUpdatePrompter
     {

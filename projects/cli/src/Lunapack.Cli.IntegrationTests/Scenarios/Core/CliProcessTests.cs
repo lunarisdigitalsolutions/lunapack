@@ -10,6 +10,11 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.Core;
 [Property("FileSystem", "Real")]
 public sealed class CliProcessTests
 {
+    private static readonly WorkspaceTemplate _gitPackSourceTemplate = new(
+        "Git pack source",
+        path => BuildGitPackSourceAsync(path, [])
+    );
+
     [Test]
     public async Task UpdatePrompt_WhenInputRedirected_FailsBeforeCheckingUpdates()
     {
@@ -224,7 +229,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task SourcesList_WhenSourcesConfigured_OutputsTypesAndProperties()
     {
         using var workspace = new TestWorkspace();
@@ -270,7 +274,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task GitPack_WhenConfiguredUrlHasTrailingSlash_InstallsSuccessfully()
     {
         using var workspace = new TestWorkspace();
@@ -337,8 +340,8 @@ public sealed class CliProcessTests
         using var workspace = new TestWorkspace();
         var scriptCommand = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
         var scriptArguments = OperatingSystem.IsWindows()
-            ? "        - /c\n        - 'echo ran>hook-ran.txt & echo # changed>>lunapack.yml & ping -n 10 127.0.0.1 > nul'"
-            : "        - -c\n        - 'printf ran > hook-ran.txt; printf \"\\n# changed\\n\" >> lunapack.yml; sleep 10'";
+            ? "        - /c\n        - 'echo ran>hook-ran.txt & echo # changed>>lunapack.yml & ping -n 60 127.0.0.1 > nul'"
+            : "        - -c\n        - 'printf ran > hook-ran.txt; printf \"\\n# changed\\n\" >> lunapack.yml; sleep 60'";
         var sourcePath = CreateInstructionPackSource(
             workspace.Path,
             "example",
@@ -346,22 +349,49 @@ public sealed class CliProcessTests
             new Dictionary<string, string>(StringComparer.Ordinal)
         );
         await InitializeAndAddSourceAsync(workspace.Path, sourcePath);
-        var configurationPath = Path.Combine(workspace.Path, "lunapack.yml");
-        var lockPath = Path.Combine(workspace.Path, "lunapack-lock.yml");
+
+        // The limit includes the start of the script process, which can take longer on a busy
+        // machine. Only an attempt that stops a script that already changed files is conclusive.
+        foreach (var timeoutSeconds in new[] { 1, 5, 20 })
+        {
+            await AssertHookTimeoutRestoresProjectAsync(workspace.Path, timeoutSeconds);
+            if (File.Exists(Path.Combine(workspace.Path, "hook-ran.txt")))
+            {
+                return;
+            }
+        }
+
+        Assert.Fail("The hook did not start within 20 seconds.");
+    }
+
+    private static async Task AssertHookTimeoutRestoresProjectAsync(
+        string projectDirectory,
+        int timeoutSeconds
+    )
+    {
+        var configurationPath = Path.Combine(projectDirectory, "lunapack.yml");
+        var lockPath = Path.Combine(projectDirectory, "lunapack-lock.yml");
         var configuration = File.ReadAllText(configurationPath);
-        File.WriteAllText(
-            configurationPath,
-            configuration.Replace(
-                "  sources: []",
-                "  sources: []\n  scripts:\n    timeoutSeconds: 1",
-                StringComparison.Ordinal
+        var initialConfiguration = configuration.Contains(
+            "timeoutSeconds:",
+            StringComparison.Ordinal
+        )
+            ? Regex.Replace(
+                configuration,
+                "timeoutSeconds: [0-9]+",
+                $"timeoutSeconds: {timeoutSeconds}",
+                RegexOptions.NonBacktracking
             )
-        );
-        var initialConfiguration = File.ReadAllText(configurationPath);
+            : configuration.Replace(
+                "  sources: []",
+                $"  sources: []\n  scripts:\n    timeoutSeconds: {timeoutSeconds}",
+                StringComparison.Ordinal
+            );
+        File.WriteAllText(configurationPath, initialConfiguration);
         var initialLock = File.ReadAllText(lockPath);
 
         var install = await CliProcess.InvokeAsync(
-            workspace.Path,
+            projectDirectory,
             "install",
             "example",
             "--scripts",
@@ -380,10 +410,9 @@ public sealed class CliProcessTests
         await Assert.That(install.ExitCode).IsEqualTo(1);
         await Assert
             .That(outputTail)
-            .Contains("exceeded its 1-second timeout")
+            .Contains($"exceeded its {timeoutSeconds}-second timeout")
             .Because($"output tail: {outputTail}");
-        await Assert.That(File.Exists(Path.Combine(workspace.Path, "hook-ran.txt"))).IsTrue();
-        await Assert.That(File.Exists(Path.Combine(workspace.Path, ".pack"))).IsFalse();
+        await Assert.That(File.Exists(Path.Combine(projectDirectory, ".pack"))).IsFalse();
         await Assert.That(File.ReadAllText(configurationPath)).IsEqualTo(initialConfiguration);
         await Assert.That(File.ReadAllText(lockPath)).IsEqualTo(initialLock);
     }
@@ -945,7 +974,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task PackLifecycle_WhenGitSourceUsesDefaultBranch_InstallsAndLocksProvenance()
     {
         using var workspace = new TestWorkspace();
@@ -983,7 +1011,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task PackLifecycle_WhenGitSourceUsesExplicitCommit_InstallsPinnedContent()
     {
         using var workspace = new TestWorkspace();
@@ -1034,7 +1061,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task PackLifecycle_WhenGitSourceUsesExplicitBranch_InstallsBranchContent()
     {
         using var workspace = new TestWorkspace();
@@ -1084,7 +1110,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Discover_WhenGitSourceContainsInvalidManifest_ExcludesInvalidCandidate()
     {
         using var workspace = new TestWorkspace();
@@ -1130,7 +1155,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Discover_WhenGitDefaultBranchAdvances_RefreshesCachedCatalog()
     {
         using var workspace = new TestWorkspace();
@@ -1205,7 +1229,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Discover_WhenLegacyGitCacheExists_MigratesToUserProfile()
     {
         using var workspace = new TestWorkspace();
@@ -1277,7 +1300,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task PackLifecycle_WhenGitCompositeSelected_InstallsDependenciesAndLocksProvenance()
     {
         using var workspace = new TestWorkspace();
@@ -1323,7 +1345,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task PackLifecycle_WhenLocalAndGitPacksTie_UsesEarlierConfiguredSource()
     {
         using var workspace = new TestWorkspace();
@@ -1366,7 +1387,6 @@ public sealed class CliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task PackLifecycle_WhenGitSourceAdvances_UpdatesInstalledRelease()
     {
         using var workspace = new TestWorkspace();
@@ -2616,24 +2636,8 @@ public sealed class CliProcessTests
         await Assert.That(init.ExitCode).IsEqualTo(0);
     }
 
-    private static async Task InitializeAndAddSourceAsync(
-        string projectDirectory,
-        string sourcePath
-    )
-    {
-        var init = await CliProcess.InvokeAsync(projectDirectory, "init");
-        var source = await CliProcess.InvokeAsync(
-            projectDirectory,
-            "sources",
-            "add",
-            "local",
-            "local",
-            sourcePath
-        );
-
-        await Assert.That(init.ExitCode).IsEqualTo(0);
-        await Assert.That(source.ExitCode).IsEqualTo(0);
-    }
+    private static Task InitializeAndAddSourceAsync(string projectDirectory, string sourcePath) =>
+        ProjectTemplates.WithLocalSource("local", sourcePath).CopyToAsync(projectDirectory);
 
     private static void ConfigureRemapping(
         string projectDirectory,
@@ -2868,6 +2872,24 @@ public sealed class CliProcessTests
             Guid.NewGuid().ToString("N")
         );
         Directory.CreateDirectory(repositoryPath);
+        var source = new GitPackSource(repositoryPath);
+        if (additionalPacks.Length == 0)
+        {
+            await _gitPackSourceTemplate.CopyToAsync(repositoryPath);
+        }
+        else
+        {
+            await BuildGitPackSourceAsync(repositoryPath, additionalPacks);
+        }
+
+        return source;
+    }
+
+    private static async Task BuildGitPackSourceAsync(
+        string repositoryPath,
+        (string Directory, string Manifest, string? TemplateContents)[] additionalPacks
+    )
+    {
         var packDirectory = Directory
             .CreateDirectory(Path.Combine(repositoryPath, "packs", "example"))
             .FullName;
@@ -2902,8 +2924,6 @@ public sealed class CliProcessTests
             "-m",
             "Initial pack source"
         );
-
-        return new GitPackSource(repositoryPath);
     }
 
     private static void CreateGitPack(

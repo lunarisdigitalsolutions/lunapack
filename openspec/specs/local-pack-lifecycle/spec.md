@@ -767,8 +767,9 @@ are not structurally equal to an existing destination element.
 ### Requirement: Select a cataloged version for installation
 
 LunaPack SHALL accept one or more `luna install <pack-id>` or `luna install
-<pack-id>@<version>` references. It SHALL resolve root pack candidates from the
-configured source catalog. Without an explicit version, LunaPack SHALL select
+<pack-id>@<version>` references. For packs that are not already installed,
+it SHALL resolve root pack candidates from the configured source catalog.
+Without an explicit version, LunaPack SHALL select
 the highest available semantic version according to Semantic Versioning
 precedence. With an explicit version, LunaPack SHALL select that available
 version. When candidates have equal version precedence, LunaPack SHALL select
@@ -2164,9 +2165,23 @@ and SHALL NOT change project files, project state, or user state.
 
 `luna install`, `luna update`, and `luna uninstall` SHALL reject a
 `--destination`, `--parameter`, `--skip-variable`, or `--scripts` value that
-starts with `-` or a typographic dash before they process the first reference. A
-remapping source and the part of a parameter value after `=` MAY start with a
-dash.
+starts with `-` or a typographic dash before they process the first reference.
+`luna install` and `luna update` SHALL also reject such values for
+`--remap-file` and `--remap-directory`. A remapping source that starts with a
+dash remains available with a `./` prefix. The part of a parameter value after
+`=` MAY start with a dash.
+
+#### Scenario: Reject an unknown option as a remapping
+
+- **WHEN** a user runs install or update with `--remap-file --bogus=x` or
+  `--remap-directory --bogus=x`
+- **THEN** LunaPack reports the missing value, returns exit code `1`, and changes nothing
+
+#### Scenario: Accept an escaped remapping source
+
+- **WHEN** a user remaps a source starting with a dash using `./`, such as
+  `--remap-file ./--name.txt=renamed.txt`
+- **THEN** LunaPack applies the mapping to the source named `--name.txt`
 
 #### Scenario: Reject a destination that starts with a dash
 
@@ -2308,6 +2323,48 @@ reference SHALL produce one plan for all installed packs.
 - **WHEN** a JSON dry run needs a required parameter that has no value
 - **THEN** the plan is rejected, and standard error names the `--parameter`
   option to pass
+
+### Requirement: Promote an installed dependency to a requested pack
+
+LunaPack SHALL add a compatible installed dependency to `lunapack.yml` as a
+requested root at its locked release. LunaPack SHALL validate project policy,
+the recorded source and release, and direct installability. Promotion SHALL
+preserve the lock, managed targets and ownership, and local edits without
+rendering files, approving external sources, or running hooks.
+
+#### Scenario: Promote the locked release
+
+- **WHEN** `luna install <pack-id>` names a directly installable dependency
+  already in the lock
+- **THEN** LunaPack adds the root using the locked destination and release
+  even if a newer release is available
+- **AND** it records a version pin only if an exact version was requested
+
+#### Scenario: Preview a promotion
+
+- **WHEN** the same request includes `--dry-run`
+- **THEN** LunaPack reports the locked release and the proposed addition
+  without writing files or state, prompting for parameters, or running hooks
+
+#### Scenario: Reject an incompatible promotion
+
+- **WHEN** the request specifies a different version or destination, or
+  supplies parameter, variable, adoption, or remapping options
+- **THEN** LunaPack rejects the request before mutation and identifies how
+  to request the installed dependency as it is
+
+#### Scenario: Reject a dependency whose recorded release cannot be installed directly
+
+- **WHEN** policy blocks the promotion, the recorded source or release cannot
+  be verified, or the release is not directly installable
+- **THEN** LunaPack reports the reason and leaves the workspace unchanged
+
+#### Scenario: Uninstall one of the roots after promotion
+
+- **WHEN** either the promoted dependency or its original dependent root is
+  uninstalled
+- **THEN** LunaPack keeps the dependency and its files while another
+  requested root still requires it
 
 ### Requirement: Update confirmation requires interactive input
 

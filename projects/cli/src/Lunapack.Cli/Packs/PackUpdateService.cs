@@ -123,16 +123,13 @@ internal sealed class PackUpdateService(
             return UpdateResult.Failure(otherVersion);
         }
 
-        selectedUpdateIds = selectedUpdateIds
-            ?.Select(id =>
-                PackRenameMigrator.Translate(new PackReference(id, null), state.Renames).Id
-            )
-            .ToHashSet(StringComparer.Ordinal);
+        selectedUpdateIds = TranslateSelectedUpdateIds(state, selectedUpdateIds);
         var catalog = await BrowseUpdateCatalogAsync(
             projectDirectory,
             state,
             packReference,
-            selectedUpdateIds
+            selectedUpdateIds,
+            cancellationToken
         );
         if (catalog.Value is not { } catalogPacks)
         {
@@ -169,6 +166,16 @@ internal sealed class PackUpdateService(
                 cancellationToken
             );
     }
+
+    private static HashSet<string>? TranslateSelectedUpdateIds(
+        ProjectState state,
+        IReadOnlySet<string>? selectedUpdateIds
+    ) =>
+        selectedUpdateIds
+            ?.Select(id =>
+                PackRenameMigrator.Translate(new PackReference(id, null), state.Renames).Id
+            )
+            .ToHashSet(StringComparer.Ordinal);
 
     private Task<ManifestOperationResult<ProjectState>> MigrateRenamesAsync(
         string projectDirectory,
@@ -220,7 +227,8 @@ internal sealed class PackUpdateService(
         string projectDirectory,
         ProjectState state,
         PackReference? packReference,
-        IReadOnlySet<string>? selectedUpdateIds
+        IReadOnlySet<string>? selectedUpdateIds,
+        CancellationToken cancellationToken
     )
     {
         if (_sourceIgnoreService is not null && packReference?.Version is null)
@@ -257,7 +265,8 @@ internal sealed class PackUpdateService(
             projectDirectory,
             state.Configuration,
             requestedPacks,
-            state.EffectiveResourceLimits
+            state.EffectiveResourceLimits,
+            cancellationToken: cancellationToken
         );
     }
 

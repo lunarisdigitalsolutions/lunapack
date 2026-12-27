@@ -8,7 +8,11 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
 {
     private const string ApprovalError = "External source approval was declined.";
     private const string FetchMessage = "Materializing external source";
-    private const string ProfileDirectoryName = ".lunapack-test-profile";
+
+    private static readonly WorkspaceTemplate _repositoryTemplate = new(
+        "external source repository",
+        BuildRepositoryAsync
+    );
 
     [Test]
     [Arguments("update external")]
@@ -42,7 +46,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Arguments("update")]
     [Arguments("update external other")]
     [Arguments("update other external")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenNewVersionAddsSourceWithoutApproval_ChangesNothing(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -60,7 +63,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external other", "external 0.9.0, other 0.9.0")]
     [Arguments("update other external", "external 0.9.0, other 1.0.0")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenPinnedPackNeedsApproval_KeepsOnlyEarlierUpdates(
         string command,
         string expectedPacks
@@ -93,7 +95,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Arguments("update old")]
     [Arguments("update new")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenReplacementAddsSourceWithoutApproval_ChangesNothing(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -121,7 +122,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update root")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenNewTransitiveDependencyHasSource_ChangesNothing(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -143,7 +143,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update root")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenDependencyAddsSourceWithoutApproval_ChangesNothing(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -163,7 +162,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenSourceIsApproved_AsksAgainOnlyForAnotherSource(string command)
     {
         using var repository = await CreateRepositoryAsync();
@@ -191,7 +189,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenChangedSourceKeepsItsName_RequiresExplicitConfiguration()
     {
         using var repository = await CreateRepositoryAsync();
@@ -232,7 +229,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Update_WhenInstalledVersionChangesSource_RequiresAndRecordsApproval(
         string command
     )
@@ -257,7 +253,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external")]
     [Arguments("update")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Preview_WhenNewVersionAddsSource_MatchesInstallAndGrantsNothing(
         string command
     )
@@ -289,7 +284,6 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     [Test]
     [Arguments("update external --dry-run")]
     [Arguments("install external --dry-run")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Preview_WhenSourceIsNotApproved_FetchesIntoRemovedTemporaryFolder(
         string command
     )
@@ -457,18 +451,19 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
     /// <summary>
     /// Creates a repository with the branches main, same (equal content), and next.
     /// </summary>
-    private static async Task<TestWorkspace> CreateRepositoryAsync()
+    private static Task<TestWorkspace> CreateRepositoryAsync() =>
+        _repositoryTemplate.CreateWorkspaceAsync();
+
+    private static async Task BuildRepositoryAsync(string repositoryPath)
     {
-        var repository = new TestWorkspace();
-        var contentPath = Path.Combine(repository.Path, "external.txt");
+        var contentPath = Path.Combine(repositoryPath, "external.txt");
         File.WriteAllText(contentPath, "content");
-        await GitProcess.InvokeAsync(repository.Path, "init", "--quiet", "--initial-branch=main");
-        await CommitAllAsync(repository.Path);
-        await GitProcess.InvokeAsync(repository.Path, "branch", "same");
-        await GitProcess.InvokeAsync(repository.Path, "checkout", "--quiet", "-b", "next");
+        await GitProcess.InvokeAsync(repositoryPath, "init", "--quiet", "--initial-branch=main");
+        await CommitAllAsync(repositoryPath);
+        await GitProcess.InvokeAsync(repositoryPath, "branch", "same");
+        await GitProcess.InvokeAsync(repositoryPath, "checkout", "--quiet", "-b", "next");
         File.WriteAllText(contentPath, "next content");
-        await CommitAllAsync(repository.Path);
-        return repository;
+        await CommitAllAsync(repositoryPath);
     }
 
     private static async Task<string> ReadCommitAsync(string repositoryPath, string branch) =>
@@ -490,14 +485,8 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
         );
     }
 
-    private static async Task<TestWorkspace> CreateWorkspaceAsync()
-    {
-        var workspace = new TestWorkspace();
-        Directory.CreateDirectory(Path.Combine(workspace.Path, "catalog"));
-        await RunAsync(workspace.Path, "init");
-        await RunAsync(workspace.Path, "sources add local catalog catalog");
-        return workspace;
-    }
+    private static Task<TestWorkspace> CreateWorkspaceAsync() =>
+        ProjectTemplates.WithLocalSource("catalog", "catalog").CreateWorkspaceAsync();
 
     private static void WritePack(
         string workspacePath,
@@ -598,7 +587,9 @@ public sealed class ExternalSourceUpdateApprovalProcessTests
             Directory
                 .EnumerateFileSystemEntries(workspacePath, "*", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(workspacePath, path))
-                .Where(path => !path.StartsWith(ProfileDirectoryName, StringComparison.Ordinal))
+                .Where(path =>
+                    !path.StartsWith(CliProcess.ProfileDirectoryName, StringComparison.Ordinal)
+                )
                 .Order(StringComparer.Ordinal)
                 .Select(path => $"{path} {HashFile(Path.Combine(workspacePath, path))}")
         );

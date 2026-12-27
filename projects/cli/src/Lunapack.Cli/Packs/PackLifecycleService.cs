@@ -103,19 +103,37 @@ internal sealed class PackLifecycleService(
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
-        trace?.State = loadedState.Value;
-        if (loadedState.Value is not { } state || !AreSourcesAllowed(state))
-        {
-            return loadedState;
-        }
+        return loadedState.Value is { } state
+            ? await MigrateStateAsync(
+                projectDirectory,
+                state,
+                requireRegistryChecks,
+                warnUnavailable,
+                requestedRoots,
+                trace
+            )
+            : loadedState;
+    }
 
-        var migration = await _renameMigrator.MigrateAsync(
-            projectDirectory,
-            state,
-            requireRegistryChecks,
-            warnUnavailable,
-            requestedRoots
-        );
+    private async Task<ManifestOperationResult<ProjectState>> MigrateStateAsync(
+        string projectDirectory,
+        ProjectState state,
+        bool requireRegistryChecks = false,
+        bool warnUnavailable = false,
+        IReadOnlyList<ProjectConfiguration.RequestedPack>? requestedRoots = null,
+        PackPlanTrace? trace = null
+    )
+    {
+        trace?.State = state;
+        var migration = AreSourcesAllowed(state)
+            ? await _renameMigrator.MigrateAsync(
+                projectDirectory,
+                state,
+                requireRegistryChecks,
+                warnUnavailable,
+                requestedRoots
+            )
+            : ManifestOperationResult<ProjectState>.Success(state);
         trace?.State = migration.Value ?? state;
         return migration;
     }
@@ -168,7 +186,25 @@ internal sealed class PackLifecycleService(
             installationRequest,
             ExternalSourceConsentMode.Require
         );
-        if (preparation.Value is not { } preparedInstallation)
+        if (preparation.Value is PreparedInstall.DependencyPromotion promotion)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var saved = await projectStateStore.SaveConfigurationAsync(
+                projectDirectory,
+                promotion.State
+            );
+            if (!saved.IsSuccess)
+            {
+                return _console.Fail(saved.Error);
+            }
+
+            _console.Info(
+                $"Added installed dependency '{promotion.SelectedRelease.Id}' as a requested pack."
+            );
+            return 0;
+        }
+
+        if (preparation.Value is not PreparedPackInstallation preparedInstallation)
         {
             return _console.Fail(preparation.Error);
         }
@@ -235,7 +271,18 @@ internal sealed class PackLifecycleService(
             installationRequest,
             ExternalSourceConsentMode.Preview
         );
-        if (preparation.Value is not { } preparedInstallation)
+        if (preparation.Value is PreparedInstall.DependencyPromotion promotion)
+        {
+            return ManifestOperationResult<PackInstallDryRunResult>.Success(
+                new PackInstallDryRunResult(
+                    promotion.SelectedRelease,
+                    new PackUpdatePlan([]),
+                    IsDependencyPromotion: true
+                )
+            );
+        }
+
+        if (preparation.Value is not PreparedPackInstallation preparedInstallation)
         {
             return ManifestOperationResult<PackInstallDryRunResult>.FailureFrom(
                 preparation,
@@ -243,6 +290,21 @@ internal sealed class PackLifecycleService(
             );
         }
 
+        return await PreviewPreparedInstallAsync(
+            projectDirectory,
+            installationRequest,
+            preparedInstallation
+        );
+    }
+
+    private async Task<
+        ManifestOperationResult<PackInstallDryRunResult>
+    > PreviewPreparedInstallAsync(
+        string projectDirectory,
+        PackInstallationRequest installationRequest,
+        PreparedPackInstallation preparedInstallation
+    )
+    {
         installationRequest.Trace?.UpdatePlan = preparedInstallation.UpdatePlan;
         WriteManagedFileTemplateDiagnostics(preparedInstallation.InstallationPlan);
 
@@ -313,9 +375,17 @@ internal sealed class PackLifecycleService(
     )
     {
         var savedState = await projectStateStore.LoadAsync(projectDirectory);
-        if (savedState.Value is { } saved && IsRequestedRoot(saved, packReference))
+        if (savedState.Value is { } saved)
         {
-            return ManifestOperationResult<bool>.Success(true);
+            if (IsRequestedRoot(saved, packReference))
+            {
+                return ManifestOperationResult<bool>.Success(true);
+            }
+
+            if (FindLockedPack(saved, packReference) is not null)
+            {
+                return ManifestOperationResult<bool>.Success(false);
+            }
         }
 
         var loadedState = await LoadMigratedStateAsync(projectDirectory);
@@ -868,10 +938,22 @@ internal sealed class PackLifecycleService(
         PackParameterPromptCallback promptParameters
     )
     {
-        var loadedState = await LoadMigratedStateAsync(
-            projectDirectory,
-            trace: installationRequest.Trace
-        );
+        var savedState = await projectStateStore.LoadAsync(projectDirectory);
+        if (
+            savedState.Value is { } saved
+            && FindLockedDependency(saved, installationRequest.PackReference) is not null
+        )
+        {
+            // The lock does not record previous parameter inputs. Keep the explicit inputs for
+            // promotion validation and do not prompt for values that would require rendering.
+            return ManifestOperationResult<
+                IReadOnlyDictionary<string, IReadOnlyList<string>>
+            >.Success(installationRequest.GetParameterValues());
+        }
+
+        var loadedState = savedState.Value is { } current
+            ? await MigrateStateAsync(projectDirectory, current, trace: installationRequest.Trace)
+            : savedState;
         if (loadedState.Value is not { } state)
         {
             return ManifestOperationResult<
@@ -1281,19 +1363,40 @@ internal sealed class PackLifecycleService(
         }
     }
 
-    private async Task<ManifestOperationResult<PreparedPackInstallation>> PrepareInstallationAsync(
+    private async Task<ManifestOperationResult<PreparedInstall>> PrepareInstallationAsync(
         string projectDirectory,
         PackInstallationRequest installationRequest,
         ExternalSourceConsentMode consentMode
     )
     {
+        var loadedState = await projectStateStore.LoadAsync(projectDirectory);
+        if (loadedState.Value is not { } state)
+        {
+            return ManifestOperationResult<PreparedInstall>.Failure(
+                loadedState.Error ?? "Unable to load project state.",
+                loadedState.ErrorKind
+            );
+        }
+
+        installationRequest.Trace?.State = state;
+        if (FindLockedDependency(state, installationRequest.PackReference) is { } lockedPack)
+        {
+            return await PrepareDependencyPromotionAsync(
+                projectDirectory,
+                state,
+                lockedPack,
+                installationRequest
+            );
+        }
+
         var graphPreparation = await PrepareInstallationGraphAsync(
             projectDirectory,
+            state,
             installationRequest
         );
         if (graphPreparation.Value is not { } preparedGraph)
         {
-            return ManifestOperationResult<PreparedPackInstallation>.FailureFrom(
+            return ManifestOperationResult<PreparedInstall>.FailureFrom(
                 graphPreparation,
                 "Unable to materialize Git packs."
             );
@@ -1324,7 +1427,7 @@ internal sealed class PackLifecycleService(
             );
             if (sourcePreparation.Value is not { } preparedSources)
             {
-                return ManifestOperationResult<PreparedPackInstallation>.FailureFrom(
+                return ManifestOperationResult<PreparedInstall>.FailureFrom(
                     sourcePreparation,
                     "Unable to materialize external sources."
                 );
@@ -1342,6 +1445,157 @@ internal sealed class PackLifecycleService(
             }
         }
     }
+
+    private async Task<ManifestOperationResult<PreparedInstall>> PrepareDependencyPromotionAsync(
+        string projectDirectory,
+        ProjectState state,
+        ProjectLockFile.ResolvedPack lockedPack,
+        PackInstallationRequest request
+    )
+    {
+        var evaluation = _policyEvaluator.EvaluateState(state, request.ScriptMode);
+        if (evaluation.Value is not { } findings)
+        {
+            return ManifestOperationResult<PreparedInstall>.FailureFrom(
+                evaluation,
+                "Unable to evaluate project policy."
+            );
+        }
+
+        request.Trace?.IsPolicyComplete = true;
+        var policy = ProjectPolicyReporter.Enforce(_console, findings);
+        if (!policy.IsSuccess)
+        {
+            return ManifestOperationResult<PreparedInstall>.FailureFrom(
+                policy,
+                "Project policy blocked dependency promotion."
+            );
+        }
+
+        request.Trace?.AddPolicy(findings);
+        if (
+            request.PackReference.Version is { } version
+            && !string.Equals(version, lockedPack.Version, StringComparison.Ordinal)
+        )
+        {
+            return ManifestOperationResult<PreparedInstall>.Failure(
+                $"Pack '{lockedPack.Id}' is already installed as a dependency at version '{lockedPack.Version}', which conflicts with version '{version}'. Run 'luna install {lockedPack.Id}' to keep the installed version, or update the packs that require it first.",
+                new PackPlanRejection(PackPlanRejectionKind.PackVersionConflict, lockedPack.Id)
+            );
+        }
+
+        var conflictingOption = FindPromotionOptionConflict(request, lockedPack);
+        if (conflictingOption is not null)
+        {
+            return ManifestOperationResult<PreparedInstall>.Failure(
+                $"Cannot use {conflictingOption} when promoting installed dependency '{lockedPack.Id}'. Run 'luna install {lockedPack.Id}' to keep the existing installation. Change its settings separately after promotion."
+            );
+        }
+
+        var eligible = await ValidatePromotionReleaseAsync(projectDirectory, state, lockedPack);
+        if (!eligible.IsSuccess)
+        {
+            return ManifestOperationResult<PreparedInstall>.FailureFrom(
+                eligible,
+                "Unable to validate the locked release.",
+                eligible.ErrorKind
+            );
+        }
+
+        var configuration = state.Configuration with
+        {
+            Packs =
+            [
+                .. state.Configuration.Packs,
+                new ProjectConfiguration.RequestedPack
+                {
+                    Id = lockedPack.Id,
+                    Version = request.PackReference.Version,
+                    Destination = lockedPack.Destination,
+                },
+            ],
+        };
+        var nextState = state with { Configuration = configuration };
+        var validation = await projectStateStore.ValidateForSaveAsync(projectDirectory, nextState);
+        return validation.IsSuccess
+            ? ManifestOperationResult<PreparedInstall>.Success(
+                new PreparedInstall.DependencyPromotion(
+                    nextState,
+                    new PackReference(lockedPack.Id, lockedPack.Version)
+                )
+            )
+            : ManifestOperationResult<PreparedInstall>.Failure(
+                $"Cannot promote installed dependency '{lockedPack.Id}': {validation.Error}",
+                new PackPlanRejection(PackPlanRejectionKind.InvalidState)
+            ) with
+            {
+                ErrorKind = validation.ErrorKind,
+            };
+    }
+
+    private async Task<ManifestOperationResult<bool>> ValidatePromotionReleaseAsync(
+        string projectDirectory,
+        ProjectState state,
+        ProjectLockFile.ResolvedPack lockedPack
+    )
+    {
+        var resolution = await graphResolver.PackCatalog.ResolveLockedAsync(
+            projectDirectory,
+            state.Configuration,
+            lockedPack,
+            resourceLimits: state.EffectiveResourceLimits,
+            requireExactRelease: true
+        );
+        if (resolution.Value is not { } release)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                $"Cannot promote installed dependency '{lockedPack.Id}': {resolution.Error} Restore the recorded source and release, then retry.",
+                new PackPlanRejection(PackPlanRejectionKind.PackUnavailable, lockedPack.Id)
+            ) with
+            {
+                ErrorKind = resolution.ErrorKind,
+            };
+        }
+
+        return release.Manifest.DirectInstallable
+            ? ManifestOperationResult<bool>.Success(true)
+            : ManifestOperationResult<bool>.Failure(
+                $"Pack '{lockedPack.Id}@{lockedPack.Version}' is not directly installable (directInstallable is false). Keep using it through the pack that requires it.",
+                new PackPlanRejection(
+                    PackPlanRejectionKind.PackNotDirectlyInstallable,
+                    lockedPack.Id
+                )
+            );
+    }
+
+    private static string? FindPromotionOptionConflict(
+        PackInstallationRequest request,
+        ProjectLockFile.ResolvedPack lockedPack
+    ) =>
+        request.Destination is not null
+        && !string.Equals(request.Destination, lockedPack.Destination, StringComparison.Ordinal)
+            ? "--destination"
+        : request.TargetRemapping is { HasMappings: true } || request.SaveRemapping
+            ? "--remap-directory, --remap-file, or --save-remap"
+        : request.GetParameterValues().Count > 0 ? "--parameter"
+        : request.PromptParameters ? "--prompt-parameters"
+        : !request.UseProjectVariables ? "--no-variables"
+        : request.SkippedVariables.Count > 0 ? "--skip-variable"
+        : request.AdoptExisting ? "--adopt-existing"
+        : null;
+
+    private static ProjectLockFile.ResolvedPack? FindLockedPack(
+        ProjectState state,
+        PackReference packReference
+    ) =>
+        state.LockFile.Packs.Find(pack =>
+            string.Equals(pack.Id, packReference.Id, StringComparison.Ordinal)
+        );
+
+    private static ProjectLockFile.ResolvedPack? FindLockedDependency(
+        ProjectState state,
+        PackReference packReference
+    ) => IsRequestedRoot(state, packReference) ? null : FindLockedPack(state, packReference);
 
     private static bool IsRequestedRoot(ProjectState state, PackReference packReference) =>
         state.Configuration.Packs.Exists(request =>
@@ -1373,12 +1627,14 @@ internal sealed class PackLifecycleService(
         ManifestOperationResult<PreparedPackGraphMaterialization>
     > PrepareInstallationGraphAsync(
         string projectDirectory,
+        ProjectState savedState,
         PackInstallationRequest installationRequest
     )
     {
         var trace = installationRequest.Trace;
-        var loadedState = await LoadMigratedStateAsync(
+        var loadedState = await MigrateStateAsync(
             projectDirectory,
+            savedState,
             warnUnavailable: true,
             trace: trace
         );
@@ -1412,6 +1668,13 @@ internal sealed class PackLifecycleService(
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
                 $"Pack '{packReference.Id}' is already installed.",
                 new PackPlanRejection(PackPlanRejectionKind.PackAlreadyInstalled, packReference.Id)
+            );
+        }
+
+        if (FindLockedPack(state, packReference) is not null)
+        {
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
+                $"Pack '{packReference.Id}' was found through a rename of an installed dependency. Run 'luna update' to apply the rename before adding it as a requested pack."
             );
         }
 
@@ -1454,6 +1717,13 @@ internal sealed class PackLifecycleService(
             return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
                 $"Pack '{packReference.Id}' is already installed.",
                 new PackPlanRejection(PackPlanRejectionKind.PackAlreadyInstalled, packReference.Id)
+            );
+        }
+
+        if (FindLockedDependency(state, packReference) is not null)
+        {
+            return ManifestOperationResult<PreparedPackGraphMaterialization>.Failure(
+                $"Pack '{packReference.Id}' is already installed as a dependency under its new ID. Run 'luna install {packReference.Id}' to promote the locked release."
             );
         }
 
@@ -1591,7 +1861,7 @@ internal sealed class PackLifecycleService(
         );
     }
 
-    private ManifestOperationResult<PreparedPackInstallation> CreatePreparedInstallation(
+    private ManifestOperationResult<PreparedInstall> CreatePreparedInstallation(
         string projectDirectory,
         PackReference packReference,
         PackInstallationRequest planningRequest,
@@ -1607,7 +1877,7 @@ internal sealed class PackLifecycleService(
         );
         if (installationPlan.Value is not { } plan)
         {
-            return ManifestOperationResult<PreparedPackInstallation>.FailureFrom(
+            return ManifestOperationResult<PreparedInstall>.FailureFrom(
                 installationPlan,
                 "Unable to plan pack installation."
             );
@@ -1621,7 +1891,7 @@ internal sealed class PackLifecycleService(
         );
         if (updatePlan.Value is not { } plannedUpdate)
         {
-            return ManifestOperationResult<PreparedPackInstallation>.FailureFrom(
+            return ManifestOperationResult<PreparedInstall>.FailureFrom(
                 updatePlan,
                 "Unable to plan managed-file update."
             );
@@ -1632,14 +1902,14 @@ internal sealed class PackLifecycleService(
         );
         if (selectedPack is null)
         {
-            return ManifestOperationResult<PreparedPackInstallation>.Failure(
+            return ManifestOperationResult<PreparedInstall>.Failure(
                 $"Resolved graph does not contain requested pack '{packReference.Id}'."
             );
         }
 
         var materialization = preparedGraph.TransferMaterialization();
         var externalMaterialization = preparedSources.TransferMaterialization();
-        return ManifestOperationResult<PreparedPackInstallation>.Success(
+        return ManifestOperationResult<PreparedInstall>.Success(
             new PreparedPackInstallation(
                 preparedGraph.State,
                 preparedSources.Plan.CandidateConfiguration,

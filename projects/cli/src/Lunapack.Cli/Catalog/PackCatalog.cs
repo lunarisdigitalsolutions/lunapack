@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Packs.Manifest;
@@ -123,22 +124,32 @@ internal sealed class PackCatalog : IDisposable
     public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseAsync(
         string projectDirectory,
         ProjectConfiguration configuration,
-        ResourceLimits? resourceLimits = null
-    ) => BrowseAsync(projectDirectory, configuration, requestedPacks: null, resourceLimits);
+        ResourceLimits? resourceLimits = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        BrowseAsync(
+            projectDirectory,
+            configuration,
+            requestedPacks: null,
+            resourceLimits,
+            cancellationToken: cancellationToken
+        );
 
     public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseForUpdatesAsync(
         string projectDirectory,
         ProjectConfiguration configuration,
         IReadOnlyDictionary<string, string?> requestedPacks,
         ResourceLimits? resourceLimits = null,
-        bool requireComplete = false
+        bool requireComplete = false,
+        CancellationToken cancellationToken = default
     ) =>
         BrowseAsync(
             projectDirectory,
             configuration,
             requestedPacks,
             resourceLimits,
-            requireComplete
+            requireComplete,
+            cancellationToken
         );
 
     private async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseAsync(
@@ -146,7 +157,8 @@ internal sealed class PackCatalog : IDisposable
         ProjectConfiguration configuration,
         IReadOnlyDictionary<string, string?>? requestedPacks,
         ResourceLimits? resourceLimits = null,
-        bool requireComplete = false
+        bool requireComplete = false,
+        CancellationToken cancellationToken = default
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
@@ -187,7 +199,8 @@ internal sealed class PackCatalog : IDisposable
             ignoreContext,
             requestedPacks,
             effectiveResourceLimits,
-            requireComplete
+            requireComplete,
+            cancellationToken
         );
     }
 
@@ -199,12 +212,12 @@ internal sealed class PackCatalog : IDisposable
         ConfiguredSourceIgnoreService.SourceIgnoreContext ignoreContext,
         IReadOnlyDictionary<string, string?>? requestedPacks,
         ResourceLimits resourceLimits,
-        bool requireComplete
+        bool requireComplete,
+        CancellationToken cancellationToken
     )
     {
         var catalog = new List<CatalogPack>();
         var manifestBudget = new CatalogManifestBudget(resourceLimits);
-        var activeSourceCount = 0;
         var successfulSourceCount = 0;
         var failedSources = new List<string>();
         var activeSources = new List<(ProjectConfiguration.Source Source, int Order)>();
@@ -230,7 +243,7 @@ internal sealed class PackCatalog : IDisposable
 
         for (
             var batchStart = 0;
-            batchStart < activeSources.Count;
+            batchStart < activeSources.Count && !cancellationToken.IsCancellationRequested;
             batchStart += MaximumConcurrentSourceBrowses
         )
         {
@@ -245,12 +258,12 @@ internal sealed class PackCatalog : IDisposable
                 batchCount,
                 requestedPacks,
                 resourceLimits,
-                requireComplete
+                requireComplete,
+                cancellationToken
             );
             for (var batchIndex = 0; batchIndex < sourceCatalogs.Length; batchIndex++)
             {
                 var source = activeSources[batchStart + batchIndex].Source;
-                activeSourceCount++;
                 var merged = MergeSourceCatalog(
                     source,
                     sourceCatalogs[batchIndex],
@@ -276,12 +289,22 @@ internal sealed class PackCatalog : IDisposable
         return CompleteConfiguredCatalog(
             catalog,
             configuration.Sources.Count,
-            activeSourceCount,
+            activeSources.Count,
             successfulSourceCount,
             failedSources,
-            requireComplete
+            requireComplete,
+            cancellationToken
         );
     }
+
+    private static ManifestOperationResult<IReadOnlyList<CatalogPack>> CancelledCatalog(
+        List<string> failedSources
+    ) =>
+        ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+            failedSources.Count > 0
+                ? string.Join(Environment.NewLine, failedSources)
+                : "Pack source browsing was cancelled."
+        );
 
     private ManifestOperationResult<bool> MergeSourceCatalog(
         ProjectConfiguration.Source source,
@@ -320,9 +343,15 @@ internal sealed class PackCatalog : IDisposable
         int activeSourceCount,
         int successfulSourceCount,
         List<string> failedSources,
-        bool requireComplete
+        bool requireComplete,
+        CancellationToken cancellationToken
     )
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return CancelledCatalog(failedSources);
+        }
+
         if (activeSourceCount == 0 && configuredSourceCount > 0)
         {
             _console.Info("All configured pack sources are ignored locally.");
@@ -489,7 +518,8 @@ internal sealed class PackCatalog : IDisposable
         int batchCount,
         IReadOnlyDictionary<string, string?>? requestedPacks,
         ResourceLimits resourceLimits,
-        bool requireComplete
+        bool requireComplete,
+        CancellationToken cancellationToken
     ) =>
         Task.WhenAll(
             Enumerable
@@ -502,7 +532,8 @@ internal sealed class PackCatalog : IDisposable
                         active.Order,
                         requestedPacks,
                         resourceLimits,
-                        requireComplete
+                        requireComplete,
+                        cancellationToken
                     )
                 )
         );
@@ -513,7 +544,8 @@ internal sealed class PackCatalog : IDisposable
         int sourceOrder,
         IReadOnlyDictionary<string, string?>? requestedPacks,
         ResourceLimits resourceLimits,
-        bool requireComplete = false
+        bool requireComplete,
+        CancellationToken cancellationToken
     ) =>
         source.Kind is ProjectSourceKind.Unknown
             ? Task.FromResult(
@@ -529,7 +561,8 @@ internal sealed class PackCatalog : IDisposable
                     sourceOrder,
                     requestedPacks,
                     resourceLimits,
-                    requireComplete
+                    requireComplete,
+                    cancellationToken
                 );
 
     private Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCachedSourceAsync(
@@ -1061,19 +1094,35 @@ internal sealed class PackCatalog : IDisposable
         ProjectConfiguration configuration,
         ProjectLockFile.ResolvedPack lockedPack,
         ResourceLimits? resourceLimits = null,
-        CatalogManifestBudget? workBudget = null
+        CatalogManifestBudget? workBudget = null,
+        bool requireExactRelease = false
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
         if (lockedPack.OciSource is not null)
         {
-            return await ResolveLockedOciAsync(
+            var resolution = await ResolveLockedOciAsync(
                 projectDirectory,
                 configuration,
                 lockedPack,
                 resourceLimits: effectiveResourceLimits,
                 workBudget: workBudget
             );
+            return
+                requireExactRelease
+                && resolution.Value is { } release
+                && (
+                    !string.Equals(
+                        release.Manifest.Version,
+                        lockedPack.Version,
+                        StringComparison.Ordinal
+                    ) || !string.Equals(lockedPack.PackPath, ".", StringComparison.Ordinal)
+                )
+                ? ManifestOperationResult<DiscoveredPack>.Failure(
+                    $"Locked OCI pack '{lockedPack.Id}@{lockedPack.Version}' does not match the recorded version and pack path.",
+                    ManifestOperationErrorKind.SourceIntegrityMismatch
+                )
+                : resolution;
         }
 
         return await ResolveLockedConfiguredSourceAsync(
@@ -1081,7 +1130,8 @@ internal sealed class PackCatalog : IDisposable
             configuration,
             lockedPack,
             effectiveResourceLimits,
-            workBudget
+            workBudget,
+            requireExactRelease
         );
     }
 
@@ -1090,7 +1140,8 @@ internal sealed class PackCatalog : IDisposable
         ProjectConfiguration configuration,
         ProjectLockFile.ResolvedPack lockedPack,
         ResourceLimits resourceLimits,
-        CatalogManifestBudget? workBudget
+        CatalogManifestBudget? workBudget,
+        bool requireExactRelease
     )
     {
         if (lockedPack.SourceIdentity is not { } sourceIdentity)
@@ -1163,11 +1214,45 @@ internal sealed class PackCatalog : IDisposable
             );
         }
 
-        var resolved = ResolveFromCatalog(candidates, lockedPack.Id, lockedPack.Version);
+        return ResolveFromLockedCatalog(candidates, source.Name, lockedPack, requireExactRelease);
+    }
+
+    private ManifestOperationResult<DiscoveredPack> ResolveFromLockedCatalog(
+        IReadOnlyList<CatalogPack> candidates,
+        string sourceName,
+        ProjectLockFile.ResolvedPack lockedPack,
+        bool requireExactRelease
+    )
+    {
+        var eligible = requireExactRelease
+            ? candidates
+                .Where(candidate =>
+                    string.Equals(candidate.Manifest.Id, lockedPack.Id, StringComparison.Ordinal)
+                    && string.Equals(
+                        candidate.Manifest.Version,
+                        lockedPack.Version,
+                        StringComparison.Ordinal
+                    )
+                    && string.Equals(
+                        candidate.RepositoryPath
+                            ?? ProjectPath.Normalize(
+                                _fileSystem.Path.GetRelativePath(
+                                    candidate.SourcePath,
+                                    candidate.PackDirectory
+                                )
+                            ),
+                        lockedPack.PackPath,
+                        StringComparison.Ordinal
+                    )
+                )
+                .ToArray()
+            : candidates;
+        var resolved = ResolveFromCatalog(eligible, lockedPack.Id, lockedPack.Version);
+        var location = requireExactRelease ? " at its recorded pack path" : string.Empty;
         return resolved.Value is { } pack
             ? ManifestOperationResult<DiscoveredPack>.Success(pack)
             : ManifestOperationResult<DiscoveredPack>.Failure(
-                $"Locked pack '{lockedPack.Id}@{lockedPack.Version}' is unavailable from source '{source.Name}'.",
+                $"Locked pack '{lockedPack.Id}@{lockedPack.Version}' is unavailable from source '{sourceName}'{location}.",
                 resolved.ErrorKind
             );
     }

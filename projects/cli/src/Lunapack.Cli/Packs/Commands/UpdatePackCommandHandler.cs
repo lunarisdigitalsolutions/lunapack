@@ -54,12 +54,6 @@ internal sealed class UpdatePackCommandHandler(
             allowHiddenCharactersOption,
         };
         AddConfigurationOptions(command, configurationOptions);
-        command.RejectOptionsAsValues(
-            directoryOption: null,
-            configurationOptions.Parameter,
-            configurationOptions.SkipVariable,
-            scriptsOption
-        );
         command.SetPlanAction(
             packReferenceArgument,
             dryRunOption,
@@ -89,7 +83,13 @@ internal sealed class UpdatePackCommandHandler(
                     allowHiddenCharactersOption,
                     json,
                     cancellationToken
-                )
+                ),
+            directoryOption: null,
+            configurationOptions.RemapDirectory,
+            configurationOptions.RemapFile,
+            configurationOptions.Parameter,
+            configurationOptions.SkipVariable,
+            scriptsOption
         );
 
         return command;
@@ -309,13 +309,12 @@ internal sealed class UpdatePackCommandHandler(
         if (references.Count == 0)
         {
             return await HandleResultAsync(
-                await UpdateAsync(
+                await packUpdateService.UpdateAsync(
                     workspaceDirectory,
                     null,
                     dryRun,
                     scriptMode,
                     skipInstructions,
-                    "Updating packs...",
                     acceptSources,
                     promptParameters,
                     updateOptions,
@@ -404,7 +403,8 @@ internal sealed class UpdatePackCommandHandler(
                 workspaceDirectory,
                 referenceValue,
                 targetRemapping,
-                updateOptions.SaveRemapping
+                updateOptions.SaveRemapping,
+                cancellationToken
             );
             if (linkExitCode is not null)
             {
@@ -418,13 +418,12 @@ internal sealed class UpdatePackCommandHandler(
 
             var reference = references[index];
             var exitCode = await HandleResultAsync(
-                await UpdateAsync(
+                await packUpdateService.UpdateAsync(
                     workspaceDirectory,
                     reference,
                     dryRun,
                     scriptMode,
                     skipInstructions,
-                    $"Updating {reference.Id}...",
                     acceptSources,
                     promptParameters,
                     updateOptions,
@@ -565,44 +564,6 @@ internal sealed class UpdatePackCommandHandler(
             Description = "Continue after reviewing high-confidence hidden Unicode findings.",
         };
 
-    private Task<PackUpdateService.UpdateResult> UpdateAsync(
-        string projectDirectory,
-        PackReference? reference,
-        bool dryRun,
-        ScriptExecutionMode scriptMode,
-        bool skipInstructions,
-        string status,
-        bool acceptSources,
-        PackParameterPromptCallback? promptParameters,
-        PackUpdateOptions updateOptions,
-        CancellationToken cancellationToken
-    ) =>
-        scriptMode == ScriptExecutionMode.Prompt
-            ? packUpdateService.UpdateAsync(
-                projectDirectory,
-                reference,
-                dryRun,
-                scriptMode,
-                skipInstructions,
-                acceptSources,
-                promptParameters,
-                updateOptions,
-                cancellationToken
-            )
-            : console.RunWithStatusAsync(status, () =>
-                packUpdateService.UpdateAsync(
-                    projectDirectory,
-                    reference,
-                    dryRun,
-                    scriptMode,
-                    skipInstructions,
-                    acceptSources,
-                    promptParameters,
-                    updateOptions,
-                    cancellationToken
-                )
-            );
-
     private async Task<PackUpdateService.UpdateResult> PromptAndUpdateAsync(
         string projectDirectory,
         bool dryRun,
@@ -617,7 +578,8 @@ internal sealed class UpdatePackCommandHandler(
         var availableUpdates = await updateSelectionService.GetAvailableAsync(
             projectDirectory,
             allowHiddenCharacters: updateOptions.AllowHiddenCharacters,
-            scriptMode: scriptMode
+            scriptMode: scriptMode,
+            cancellationToken: cancellationToken
         );
         if (availableUpdates.Value is not { } availability)
         {

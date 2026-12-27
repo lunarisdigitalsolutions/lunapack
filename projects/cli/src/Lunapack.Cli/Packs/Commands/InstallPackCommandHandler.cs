@@ -24,6 +24,9 @@ internal sealed class InstallPackCommandHandler(
     CliConsole console
 )
 {
+    private const string Description =
+        "Install a pack or add an installed dependency as a requested pack.";
+
     public Command CreateCommand(string projectDirectory, Option<string?> workspaceOption)
     {
         var packReferenceArgument = CreatePackReferenceArgument(completionProvider);
@@ -43,7 +46,7 @@ internal sealed class InstallPackCommandHandler(
         var scriptsOption = CreateScriptsOption();
         var skipInstructionsOption = CreateSkipInstructionsOption();
         var allowHiddenCharactersOption = CreateAllowHiddenCharactersOption();
-        var command = new Command("install", "Install a pack.")
+        var command = new Command("install", Description)
         {
             packReferenceArgument,
             destinationOption,
@@ -63,12 +66,6 @@ internal sealed class InstallPackCommandHandler(
             skipInstructionsOption,
             allowHiddenCharactersOption,
         };
-        command.RejectOptionsAsValues(
-            directoryOption: destinationOption,
-            parameterOption,
-            skipVariableOption,
-            scriptsOption
-        );
         command.SetPlanAction(
             packReferenceArgument,
             dryRunOption,
@@ -98,7 +95,13 @@ internal sealed class InstallPackCommandHandler(
                     allowHiddenCharactersOption,
                     json,
                     cancellationToken
-                )
+                ),
+            directoryOption: destinationOption,
+            remapDirectoryOption,
+            remapFileOption,
+            parameterOption,
+            skipVariableOption,
+            scriptsOption
         );
 
         return command;
@@ -185,7 +188,9 @@ internal sealed class InstallPackCommandHandler(
                 parseResult.GetValue(saveRemapOption),
                 parseResult.GetValue(adoptExistingOption),
                 parseResult.GetValue(parameterOption) ?? [],
-                promptParameters || (dryRun && !skipParameters),
+                promptParameters ? true
+                    : skipParameters ? false
+                    : null,
                 parseResult.GetValue(noVariablesOption),
                 parseResult.GetValue(skipVariableOption) ?? [],
                 parsedScriptMode,
@@ -385,7 +390,7 @@ internal sealed class InstallPackCommandHandler(
         bool saveRemapping,
         bool adoptExisting,
         string[] parameters,
-        bool promptParameters,
+        bool? promptParameters,
         bool noVariables,
         string[] skippedVariables,
         ScriptExecutionMode scriptMode,
@@ -415,7 +420,8 @@ internal sealed class InstallPackCommandHandler(
             packReference,
             adoptExisting,
             targetRemapping,
-            saveRemapping
+            saveRemapping,
+            cancellationToken
         );
         if (linkExitCode is not null)
         {
@@ -483,7 +489,7 @@ internal sealed class InstallPackCommandHandler(
         bool saveRemapping,
         bool adoptExisting,
         string[] parameters,
-        bool promptParameters,
+        bool? promptParameters,
         bool noVariables,
         string[] skippedVariables,
         ScriptExecutionMode scriptMode,
@@ -521,6 +527,7 @@ internal sealed class InstallPackCommandHandler(
             AcceptSources = acceptSources,
             AllowHiddenCharacters = allowHiddenCharacters,
             Trace = json?.Trace,
+            PromptParameters = promptParameters == true,
         };
         return await RunPreparedInstallAsync(
             workspaceDirectory,
@@ -528,7 +535,7 @@ internal sealed class InstallPackCommandHandler(
             dryRun,
             noFileChangeOutput,
             skipInstalledRoots,
-            promptParameters,
+            promptParameters ?? dryRun,
             json,
             cancellationToken
         );
@@ -614,28 +621,14 @@ internal sealed class InstallPackCommandHandler(
         TimeSpan? managedFileChangesDuration = null;
         PackUpdatePlan? appliedPlan = null;
         PackSourceSelection? sourceSelection = null;
-        var exitCode =
-            request.ScriptMode == ScriptExecutionMode.Prompt
-                ? await packLifecycleService.InstallAsync(
-                    workspaceDirectory,
-                    request,
-                    duration => managedFileChangesDuration = duration,
-                    plan => appliedPlan = plan,
-                    selection => sourceSelection = selection,
-                    cancellationToken: cancellationToken
-                )
-                : await console.RunWithStatusAsync(
-                    $"Installing {request.PackReference.Id}...",
-                    () =>
-                        packLifecycleService.InstallAsync(
-                            workspaceDirectory,
-                            request,
-                            duration => managedFileChangesDuration = duration,
-                            plan => appliedPlan = plan,
-                            selection => sourceSelection = selection,
-                            cancellationToken: cancellationToken
-                        )
-                );
+        var exitCode = await packLifecycleService.InstallAsync(
+            workspaceDirectory,
+            request,
+            duration => managedFileChangesDuration = duration,
+            plan => appliedPlan = plan,
+            selection => sourceSelection = selection,
+            cancellationToken: cancellationToken
+        );
         if (exitCode == 0)
         {
             var installedId = PackRenameMigrator
@@ -693,7 +686,8 @@ internal sealed class InstallPackCommandHandler(
                     json.Trace,
                     request.PackReference,
                     preview.UpdatePlan,
-                    null
+                    null,
+                    preview.IsDependencyPromotion ? preview.SelectedRelease : null
                 )
             );
         }

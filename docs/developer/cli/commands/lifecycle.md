@@ -21,6 +21,14 @@ approval, script authorization, hook execution, or mutation. With
 `policy.enforcement: report`, findings warn and planning continues. With
 `block`, planning stops unless the exact finding has an active waiver.
 
+If a pack is already installed as a dependency, `luna install <pack-id>` adds
+it as a requested pack in `lunapack.yml` at its locked release. The release
+must still be available from its recorded source and directly installable.
+`--dry-run` previews the addition. Luna leaves the lock, managed files, and
+local edits untouched and runs no hooks. An explicit version or destination
+must match the lock. Omit adoption, parameter, variable, and remapping options
+when promoting; change those settings separately if needed.
+
 A `--destination` that starts with a dash is rejected, because it is usually a
 misplaced option. For a directory with such a name, put `./` before it, as in
 `--destination ./-drafts`. See
@@ -210,7 +218,7 @@ Arrays are present when they are empty, and unavailable values are `null`.
 
 | Field        | Content                                                                                                                                                                                                                   |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packs`      | Packs that the command installs or removes. An update lists all installed packs. `direct` marks a pack that `lunapack.yml` names itself, for an uninstall before the change. `previousId` is the ID before a rename.      |
+| `packs`      | Packs installed, promoted, or removed. Updates list all installed packs. `direct` marks a pack named in `lunapack.yml`, for an uninstall before the change. `previousId` is the ID before a rename.                       |
 | `remappings` | Targets that are written to another path, with the `origin` of the remapping. `targetPath` is `null` for an ignored target.                                                                                               |
 | `files`      | Managed files with their owner and action. `owner` is `null` for an existing file that stays unmanaged. `previousTargetPath` is set when a file moves, and `backupPath` when a backup is written.                         |
 | `sources`    | External Git sources that packs of the plan use, add, or no longer need, and a switch of the source that provides a pack. Other configured sources are not listed. `packId` and `previousName` are only set for a switch. |
@@ -222,7 +230,7 @@ value as unsupported:
 
 | Field                                    | Values                                                                                                                            |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `packs[].change`                         | `install`, `update`, `rename`, `remove`, `keep-as-dependency`, `unchanged`                                                        |
+| `packs[].change`                         | `install`, `promote`, `update`, `rename`, `remove`, `keep-as-dependency`, `unchanged`                                             |
 | `remappings[].origin`                    | `command`, `pack`, `project`, `composite`, `lock`                                                                                 |
 | `files[].action` of an install or update | `create`, `overwrite`, `backup-and-overwrite`, `merge-json`, `merge-lines`, `merge-section`, `skip`, `keep`, `delete`, `preserve` |
 | `files[].action` of an uninstall         | `delete`, `remove-section`, `retain`, `forget`                                                                                    |
@@ -247,6 +255,9 @@ Some values need an explanation:
 - When an update plans files, it lists a merge unless the merged file contains
   only the content of that pack and this content did not change. The merged file
   can therefore stay the same.
+- `promote` means that an install adds an existing dependency to `lunapack.yml`
+  as a requested pack. Both versions are the locked version, `direct` is `true`,
+  and there are no file, remapping, source, or hook changes.
 - `keep-as-dependency` means that an uninstall removes the pack from
   `lunapack.yml`, but the pack and its files stay because another pack requires
   it.

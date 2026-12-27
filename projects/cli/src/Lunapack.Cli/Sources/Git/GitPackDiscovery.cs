@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Cache;
@@ -40,8 +41,6 @@ internal sealed class GitPackDiscovery(
         .WithTypeConverter(new ScalarValueDictionaryYamlTypeConverter())
         .Build();
 
-    private readonly CliConsole _console = console;
-
     public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseAsync(
         string projectDirectory,
         ProjectConfiguration.GitSource source,
@@ -50,12 +49,33 @@ internal sealed class GitPackDiscovery(
     ) =>
         BrowseAsync(projectDirectory, source, sourceOrder, resourceLimits: null, cancellationToken);
 
-    public async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseAsync(
+    public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseAsync(
         string projectDirectory,
         ProjectConfiguration.GitSource source,
         int sourceOrder,
         ResourceLimits? resourceLimits = null,
         CancellationToken cancellationToken = default
+    ) =>
+        console.SourceProgress.TrackAsync(
+            source.Name,
+            SourcePhase.ResolveGitRef,
+            () =>
+                BrowseCoreAsync(
+                    projectDirectory,
+                    source,
+                    sourceOrder,
+                    resourceLimits,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+
+    private async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCoreAsync(
+        string projectDirectory,
+        ProjectConfiguration.GitSource source,
+        int sourceOrder,
+        ResourceLimits? resourceLimits,
+        CancellationToken cancellationToken
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
@@ -199,7 +219,7 @@ internal sealed class GitPackDiscovery(
             return null;
         }
 
-        _console.Debug(
+        console.Debug(
             $"Reusing cached catalog for Git source '{source.Name}' at commit '{entry.ResolvedCommit}'."
         );
         return CreateCatalog(source, sourceOrder, entry.ResolvedCommit, entry.Packs);
@@ -274,13 +294,36 @@ internal sealed class GitPackDiscovery(
             );
     }
 
-    public async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCommitAsync(
+    public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCommitAsync(
         ProjectConfiguration.GitSource source,
         int sourceOrder,
         string resolvedCommit,
         ResourceLimits? resourceLimits = null,
         string? projectDirectory = null,
         CancellationToken cancellationToken = default
+    ) =>
+        console.SourceProgress.TrackAsync(
+            source.Name,
+            SourcePhase.ResolveGitRef,
+            () =>
+                BrowseCommitCoreAsync(
+                    source,
+                    sourceOrder,
+                    resolvedCommit,
+                    resourceLimits,
+                    projectDirectory,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+
+    private async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCommitCoreAsync(
+        ProjectConfiguration.GitSource source,
+        int sourceOrder,
+        string resolvedCommit,
+        ResourceLimits? resourceLimits,
+        string? projectDirectory,
+        CancellationToken cancellationToken
     )
     {
         if (!IsSafeRepositoryPath(source.Path))
@@ -398,6 +441,7 @@ internal sealed class GitPackDiscovery(
         CancellationToken cancellationToken
     )
     {
+        console.SourceProgress.SetPhase(SourcePhase.FetchGitContent);
         LunapackTemporaryWorkspace? workspace = null;
         var timeout = TimeSpan.FromSeconds(source.TimeoutSeconds ?? DefaultTimeoutSeconds);
         try
@@ -422,6 +466,7 @@ internal sealed class GitPackDiscovery(
                 return preparationFailure;
             }
 
+            console.SourceProgress.SetPhase(SourcePhase.ListGitFiles);
             var listed = await ListRepositoryPathsAsync(
                 source,
                 resolvedCommit,
@@ -607,6 +652,7 @@ internal sealed class GitPackDiscovery(
         }
 
         var objectIds = string.Join('\n', manifestEntries.Select(entry => entry.ObjectId)) + "\n";
+        console.SourceProgress.SetPhase(SourcePhase.FetchGitContent);
         await PrefetchManifestBlobsAsync(
             source,
             workspace,
@@ -648,6 +694,10 @@ internal sealed class GitPackDiscovery(
         List<string> manifestContents
     )
     {
+        console.SourceProgress.SetPhase(
+            SourcePhase.ValidateGitContent,
+            total: manifestEntries.Count
+        );
         var packs = new List<GitCachedPack>(manifestEntries.Count);
         var repositoryPaths = repositoryEntries.Select(entry => entry.Path).ToList();
         repositoryPaths.Sort(StringComparer.Ordinal);
@@ -662,7 +712,7 @@ internal sealed class GitPackDiscovery(
             );
             if (manifest is null)
             {
-                _console.Debug(
+                console.Debug(
                     $"Ignoring invalid pack manifest '{path}' from Git source '{source.Name}'."
                 );
             }
@@ -678,6 +728,7 @@ internal sealed class GitPackDiscovery(
                 }
                 packs.Add(manifest with { PackPath = packPath });
             }
+            console.SourceProgress.SetCompleted(index + 1);
         }
 
         return ManifestOperationResult<List<GitCachedPack>>.Success(packs);
@@ -721,7 +772,7 @@ internal sealed class GitPackDiscovery(
         );
         if (!prefetch.IsSuccess)
         {
-            _console.Debug(
+            console.Debug(
                 $"Batch manifest prefetch for Git source '{source.Name}' failed; reading manifests individually. {prefetch.Error}"
             );
         }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Lunapack.Cli.Project;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
 
 namespace Lunapack.Cli.UnitTests.Application.Diagnostics;
@@ -421,6 +422,124 @@ public sealed class CliApplicationJsonOutputTests
         await Assert.That(pack.GetProperty("composite").GetBoolean()).IsFalse();
         await Assert.That(pack.GetProperty("description").ValueKind).IsEqualTo(JsonValueKind.Null);
         await Assert.That(output.ToString()).DoesNotContain("Next step");
+    }
+
+    [Test]
+    public async Task Scenario_DiscoverJsonWithInvalidManifest_WarnsOnErrorAndReturnsValidPack()
+    {
+        using var workspace = new TestWorkspace();
+        await AddLocalPackAsync(workspace, createSourceFile: true);
+        var invalid = Path.Combine(workspace.Path, "source", "token=secretvalue");
+        Directory.CreateDirectory(invalid);
+        await File.WriteAllTextAsync(
+            Path.Combine(invalid, "pack.yml"),
+            "id: secret-value\nmanagedFiles:\n  - strategy: merge:lines\n"
+        );
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["discover", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsZero();
+        using var document = JsonDocument.Parse(output.ToString());
+        var packs = document.RootElement.GetProperty("result").GetProperty("packs");
+        await Assert.That(packs.GetArrayLength()).IsEqualTo(1);
+        await Assert.That(packs[0].GetProperty("id").GetString()).IsEqualTo("example");
+        await Assert.That(error.ToString()).Contains("identifier");
+        await Assert.That(error.ToString()).Contains("malformed or contains an invalid field type");
+        await Assert.That(error.ToString()).DoesNotContain("secret-value");
+        await Assert.That(error.ToString()).DoesNotContain("secretvalue");
+        await Assert.That(error.ToString()).DoesNotContain(workspace.Path);
+    }
+
+    [Test]
+    public async Task Scenario_DiscoverJsonWithValidationIssues_ReportsSafeCategories()
+    {
+        using var workspace = new TestWorkspace();
+        await AddLocalPackAsync(workspace, createSourceFile: true);
+        var invalid = Path.Combine(workspace.Path, "source", "invalid");
+        Directory.CreateDirectory(invalid);
+        await File.WriteAllTextAsync(
+            Path.Combine(invalid, "pack.yml"),
+            """
+            id: secret-id
+            version: 1.0.0
+            managedFiles:
+              - source: secret-file
+                target: target
+                strategy:
+                  type: secret-strategy
+                  method: secret-method
+            """
+        );
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["discover", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsZero();
+        using var document = JsonDocument.Parse(output.ToString());
+        await Assert
+            .That(document.RootElement.GetProperty("result").GetProperty("packs").GetArrayLength())
+            .IsEqualTo(1);
+        var warning = error.ToString().ReplaceLineEndings("");
+        await Assert.That(warning).Contains("fields are missing.");
+        await Assert.That(warning).Contains("strategy is unsupported.");
+        await Assert.That(warning).Contains("Referenced pack");
+        await Assert.That(error.ToString()).DoesNotContain("secret-");
+        await Assert.That(error.ToString()).DoesNotContain(workspace.Path);
+    }
+
+    [Test]
+    public async Task Scenario_DiscoverJsonWithFailingGitSource_KeepsGuidanceOnStandardError()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(
+            ansiConsole: ansiConsole,
+            gitProcessRunner: new StubGitProcessRunner(lsRemoteOutput: string.Empty)
+        );
+        await workspace.Application.RunAsync(["init"], workspace.Path);
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+        state.Configuration.Sources.Add(
+            new ProjectConfiguration.GitSource
+            {
+                Name = "packs",
+                Url = "https://example.test/secret.git",
+                Ref = "main",
+            }
+        );
+        await Assert
+            .That((await workspace.StateStore.SaveAsync(workspace.Path, state)).IsSuccess)
+            .IsTrue();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["discover", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        using var document = JsonDocument.Parse(output.ToString());
+        await Assert
+            .That(document.RootElement.GetProperty("result").ValueKind)
+            .IsEqualTo(JsonValueKind.Null);
+        await Assert
+            .That(error.ToString())
+            .Contains("Source packs: Resolve Git ref did not complete.");
+        await Assert.That(error.ToString()).DoesNotContain("example.test");
     }
 
     [Test]

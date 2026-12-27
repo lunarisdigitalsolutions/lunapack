@@ -22,15 +22,18 @@ internal static class PackPlanJsonMapper
         PackPlanTrace trace,
         PackReference requested,
         PackUpdatePlan? plan,
-        PackPlanFailure? failure
+        PackPlanFailure? failure,
+        PackReference? promotedRelease = null
     ) =>
         Map(
             trace,
             plan,
-            PackPlanPackJsonMapper.MapInstall(
-                trace,
-                (plan?.Lifecycle)?.Changes ?? PlanChanges(trace)
-            ),
+            promotedRelease is { } promoted
+                ? [new(promoted.Id, null, "promote", promoted.Version, promoted.Version, true)]
+                : PackPlanPackJsonMapper.MapInstall(
+                    trace,
+                    plan?.Lifecycle?.Changes ?? PlanChanges(trace)
+                ),
             MapSources((plan ?? trace.UpdatePlan)?.ExternalSources ?? trace.ExternalSources),
             requested.Id,
             failure

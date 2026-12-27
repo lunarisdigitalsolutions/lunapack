@@ -25,6 +25,12 @@ When uninstalling a root, Luna follows locked dependency edges from every root
 that remains; a shared dependency stays installed until its last reachable root
 is removed.
 
+To keep a dependency after removing its composite, first run
+`luna install <dependency-id>` to add it as a requested root. Then uninstall
+the composite. The dependency keeps its existing files and locked release.
+See [install options](../cli/commands/lifecycle.md#luna-install) for promotion
+requirements.
+
 ## Understand partial success
 
 A multi-root invocation processes requested roots sequentially. If a later root

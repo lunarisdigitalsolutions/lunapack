@@ -31,6 +31,11 @@ Lifecycle script hooks support:
 
 Composite references use `luna pack add reference`.
 
+When local catalog discovery skips an invalid manifest, its warning identifies
+ordinary pack directories relative to the source. Suspicious or unusual paths
+use an opaque identifier instead to avoid exposing sensitive path components.
+Run `luna pack validate` from the identified pack directory for details.
+
 ## Hidden Unicode
 
 `luna pack validate --allow-hidden-characters` continues after reviewing

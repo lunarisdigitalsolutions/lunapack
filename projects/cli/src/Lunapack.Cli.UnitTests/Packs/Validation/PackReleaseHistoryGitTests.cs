@@ -8,7 +8,6 @@ using Lunapack.Cli.Sources.Git;
 namespace Lunapack.Cli.UnitTests.Packs.Validation;
 
 /// <summary>Reads histories from real Git whose output is longer than 65,536 characters.</summary>
-[NotInParallel]
 public sealed class PackReleaseHistoryGitTests
 {
     private const int DiagnosticCaptureCharacters = 64 * 1024;

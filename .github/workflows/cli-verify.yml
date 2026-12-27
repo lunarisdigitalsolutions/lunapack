@@ -162,11 +162,31 @@ jobs:
           fetch-tags: true
 
       - name: Build Luna CLI
+        id: build
+        # Covers restore, build, native publish, and all test phases. It ends before the job limit,
+        # so that the next step can keep the diagnostics of a test host that hangs.
+        timeout-minutes: 40
         uses: ./.github/actions/cli/build
         with:
           runtime-identifier: ${{ matrix.runtimeIdentifier }}
           version: ${{ matrix.buildVersion }}
           publish-artifacts: 'true'
+          # Coverage makes the tests much slower, so one platform collects it. The others
+          # run the process tests against their published native binary.
+          should-collect-coverage: ${{ matrix.runtimeIdentifier == 'linux-x64' }}
+
+      # This is not a step of the build action, because a timeout of the action skips its steps.
+      - name: Retain test host diagnostics
+        if: ${{ (failure() || cancelled()) && steps.build.outcome != 'success' }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-host-${{ runner.os }}-${{ runner.arch }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/dotnet-test-results/**/*.diag
+            ${{ runner.temp }}/dotnet-test-results/**/*.trx
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Run CLI sanity check
         timeout-minutes: 10
