@@ -151,8 +151,21 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
             || !NuGetVersion.TryParse(pack.Version, out var version)
         )
         {
-            _console.Debug(
-                $"Ignoring invalid pack manifest '{manifestPath}': {string.Join(" ", validation.Issues)}"
+            var relativePath = _fileSystem.Path.GetRelativePath(sourcePath, manifestPath);
+            var safePath = string.Concat(
+                    relativePath
+                        .Take(200)
+                        .Select(c =>
+                            char.IsAsciiLetterOrDigit(c) || c is '/' or '\\' or '.' or '-' or '_'
+                                ? c
+                                : '_'
+                        )
+                )
+                .Replace('\\', '/');
+            var reason = validation.DiscoveryReason
+                ?? "Manifest validation failed; check its fields and referenced files.";
+            _console.Warning(
+                $"Ignoring invalid pack manifest '{safePath}': {reason} Run 'luna pack validate' in the pack directory."
             );
             return ManifestOperationResult<CatalogPack?>.Success(null);
         }
@@ -239,6 +252,9 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
             {
                 return ManifestOperationResult<LocalPackValidationResult>.Success(
                     new LocalPackValidationResult(manifestPath, null, ["Pack manifest is empty."])
+                    {
+                        DiscoveryReason = "Manifest is empty.",
+                    }
                 );
             }
 
@@ -286,9 +302,21 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
                         or YamlDotNet.Core.YamlException
             )
         {
-            return ManifestOperationResult<LocalPackValidationResult>.Success(
-                new LocalPackValidationResult(manifestPath, null, [exception.Message])
-            );
+            return InvalidManifest(manifestPath, exception);
         }
     }
+
+    private static ManifestOperationResult<LocalPackValidationResult> InvalidManifest(
+        string manifestPath,
+        Exception exception
+    ) =>
+        ManifestOperationResult<LocalPackValidationResult>.Success(
+            new LocalPackValidationResult(manifestPath, null, [exception.Message])
+            {
+                DiscoveryReason =
+                    exception is YamlDotNet.Core.YamlException
+                        ? "YAML is malformed or contains an invalid field type."
+                        : "Manifest could not be read.",
+            }
+        );
 }

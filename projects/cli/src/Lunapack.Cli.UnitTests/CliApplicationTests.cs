@@ -601,7 +601,7 @@ public sealed class CliApplicationTests
     }
 
     [Test]
-    public async Task Install_WhenSourceContainsUnrelatedInvalidPack_DoesNotWriteWarning()
+    public async Task Install_WhenSourceContainsUnrelatedInvalidPack_WarnsAndContinues()
     {
         var ansiConsole = new SpectreTestConsole();
         using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
@@ -626,8 +626,13 @@ public sealed class CliApplicationTests
         var exitCode = await workspace.Application.RunAsync(["install", "example"], workspace.Path);
 
         await Assert.That(exitCode).IsEqualTo(0);
-        await Assert.That(ansiConsole.Output).DoesNotContain("warning:");
-        await Assert.That(ansiConsole.Output).DoesNotContain("invalid");
+        await Assert.That(ansiConsole.Output).Contains("warning:");
+        await Assert.That(ansiConsole.Output).Contains("invalid/pack.yml");
+        await Assert.That(ansiConsole.Output).Contains("Manifest validation");
+        await Assert.That(ansiConsole.Output).DoesNotContain(workspace.Path);
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "example.txt")))
+            .IsEqualTo("example");
     }
 
     [Test]

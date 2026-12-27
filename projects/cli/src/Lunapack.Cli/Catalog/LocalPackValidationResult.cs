@@ -14,5 +14,7 @@ internal sealed record LocalPackValidationResult(
 
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
+    public string? DiscoveryReason { get; init; }
+
     public bool IsValid => Manifest is not null && Issues.Count == 0;
 }

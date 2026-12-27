@@ -424,6 +424,38 @@ public sealed class CliApplicationJsonOutputTests
     }
 
     [Test]
+    public async Task Scenario_DiscoverJsonWithInvalidManifest_WarnsOnErrorAndReturnsValidPack()
+    {
+        using var workspace = new TestWorkspace();
+        await AddLocalPackAsync(workspace, createSourceFile: true);
+        var invalid = Path.Combine(workspace.Path, "source", "invalid");
+        Directory.CreateDirectory(invalid);
+        await File.WriteAllTextAsync(
+            Path.Combine(invalid, "pack.yml"),
+            "id: secret-value\nmanagedFiles:\n  - strategy: merge:lines\n"
+        );
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["discover", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsZero();
+        using var document = JsonDocument.Parse(output.ToString());
+        var packs = document.RootElement.GetProperty("result").GetProperty("packs");
+        await Assert.That(packs.GetArrayLength()).IsEqualTo(1);
+        await Assert.That(packs[0].GetProperty("id").GetString()).IsEqualTo("example");
+        await Assert.That(error.ToString()).Contains("invalid/pack.yml");
+        await Assert.That(error.ToString()).Contains("YAML is malformed");
+        await Assert.That(error.ToString()).DoesNotContain("secret-value");
+        await Assert.That(error.ToString()).DoesNotContain(workspace.Path);
+    }
+
+    [Test]
     public async Task Scenario_DiscoverJsonWithoutWorkspace_WritesNullResult()
     {
         var ansiConsole = new SpectreTestConsole();
