@@ -2,7 +2,7 @@
 
 ## 1. Decision
 
-- [x] 1.1 Add ADR-0129 and update the ADR index; verify Markdown lint passes.
+- [x] 1.1 Add ADR-0130 and update the ADR index; verify Markdown lint passes.
 
 ## 2. Uninstall preview
 

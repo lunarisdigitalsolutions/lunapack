@@ -200,10 +200,13 @@ this pack installs.
 
 Luna does not apply a new `tier` value to an installed pack. A second install
 with another tier stops and changes nothing. To move up, install the packs
-that the tier adds:
+that the tier adds. Use two commands, because Luna checks a parameter against
+each pack of a command, and `security-license-check` does not have
+`securityContact`:
 
 ```powershell
-luna install security-license-check@1.0.0 security-disclosure@1.0.0 -p securityContact=mailto:security@example.com
+luna install security-license-check@1.0.0
+luna install security-disclosure@1.0.0 -p securityContact=mailto:security@example.com
 ```
 
 ## Known limits
