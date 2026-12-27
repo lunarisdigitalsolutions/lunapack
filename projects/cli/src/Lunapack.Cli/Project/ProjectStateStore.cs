@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using System.Text;
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
@@ -1104,7 +1105,8 @@ internal sealed class ProjectStateStore(
                 && !MatchesConfiguredSourceIdentity(configuration.Sources, resolvedPack);
             if (usesUnconfiguredSource)
             {
-                return "Lock file contains a source that is not configured.";
+                var sourceName = TerminalText.EncodeControls(resolvedPack.SourceName ?? "unknown");
+                return $"Lock file source '{sourceName}' is not configured. Restore its original configuration before retrying.";
             }
         }
 

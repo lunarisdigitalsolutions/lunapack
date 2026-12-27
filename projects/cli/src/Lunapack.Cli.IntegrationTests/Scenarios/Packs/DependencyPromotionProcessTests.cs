@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
 
 [Property("FileSystem", "Real")]
@@ -221,6 +223,57 @@ public sealed class DependencyPromotionProcessTests
             .That(result.StandardOutput)
             .Contains(denySource ? "Project policy blocked" : "Restore the recorded source");
         await Assert.That(ReadState(workspace.Path)).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task Install_WhenAnotherLockedPackLosesItsSource_GuidesRestoration()
+    {
+        using var workspace = new TestWorkspace();
+        await InstallDemoAsync(workspace.Path);
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.Path, "other-catalog", "pack.yml"),
+            """
+            id: extra
+            version: 1.0.0
+            license: MIT
+            author: Example
+            """
+        );
+        await RunAsync(workspace.Path, "sources", "add", "local", "archive", "other-catalog");
+        await RunAsync(workspace.Path, "install", "extra");
+        var configurationPath = Path.Combine(workspace.Path, "lunapack.yml");
+        var configuration = await File.ReadAllTextAsync(configurationPath);
+        await File.WriteAllTextAsync(
+            configurationPath,
+            configuration.Replace("name: archive", "name: replacement", StringComparison.Ordinal)
+        );
+        var before = ReadState(workspace.Path);
+
+        var preview = await CliProcess.InvokeAsync(workspace.Path, "install", "base", "--dry-run");
+        var install = await CliProcess.InvokeAsync(workspace.Path, "install", "base");
+
+        foreach (var result in new[] { preview, install })
+        {
+            await Assert.That(result.ExitCode).IsEqualTo(1);
+            var message = Regex.Replace(
+                result.StandardOutput,
+                @"\s+",
+                " ",
+                RegexOptions.NonBacktracking
+            );
+            await Assert.That(message).Contains("source 'archive' is not configured");
+            await Assert
+                .That(message)
+                .Contains("Restore its original configuration before retrying");
+            await Assert.That(message).DoesNotContain("other-catalog");
+        }
+        await Assert.That(ReadState(workspace.Path)).IsEqualTo(before);
+
+        await File.WriteAllTextAsync(configurationPath, configuration);
+        await RunAsync(workspace.Path, "install", "base");
+        var promoted = ReadState(workspace.Path);
+        await Assert.That(promoted.Configuration).Contains("id: base");
+        await Assert.That(promoted.Lock).IsEqualTo(before.Lock);
     }
 
     [Test]
