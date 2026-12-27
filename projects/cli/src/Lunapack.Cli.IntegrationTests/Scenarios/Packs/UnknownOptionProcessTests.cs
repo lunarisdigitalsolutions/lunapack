@@ -6,9 +6,17 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
 public sealed class UnknownOptionProcessTests
 {
     private const string LinkName = "raw-link";
-    private const string ProfileDirectoryName = ".lunapack-test-profile";
     private const string TypographicDashHint =
         "Options start with '-' or '--', not with a typographic dash.";
+
+    private static readonly WorkspaceTemplate _registeredTemplate = new(
+        "registered packs and link",
+        BuildRegisteredAsync
+    );
+    private static readonly WorkspaceTemplate _installedTemplate = new(
+        "installed packs and link with updates",
+        BuildInstalledAsync
+    );
 
     [Test]
     [Arguments("install first --format json", "--format")]
@@ -57,6 +65,63 @@ public sealed class UnknownOptionProcessTests
             command,
             $"Unrecognized command or argument '{option}'."
         );
+    }
+
+    [Test]
+    [Arguments("install first --remap-file --bogus=x", "--remap-file", false)]
+    [Arguments("install first --remap-directory --bogus=x", "--remap-directory", false)]
+    [Arguments("update first --remap-file --bogus=x", "--remap-file", true)]
+    [Arguments("update first --remap-directory --bogus=x", "--remap-directory", true)]
+    public async Task Remap_WhenValueIsUnknownOption_ChangesNothing(
+        string command,
+        string option,
+        bool installed
+    )
+    {
+        using var workspace = installed
+            ? await CreateInstalledWorkspaceAsync()
+            : await CreateWorkspaceAsync();
+
+        await AssertRejectedWithoutChangesAsync(
+            workspace.Path,
+            command,
+            $"Option '{option}' requires a value, but found '--bogus=x'."
+        );
+    }
+
+    [Test]
+    [Arguments("--remap-file", "--file.txt", "./--file.txt=renamed.txt", "renamed.txt")]
+    [Arguments("--remap-directory", "--dir/file.txt", "./--dir=renamed", "renamed/file.txt")]
+    public async Task Remap_WhenSourceStartsWithDash_EscapedPathWorks(
+        string option,
+        string target,
+        string mapping,
+        string expected
+    )
+    {
+        using var workspace = await CreateWorkspaceAsync();
+        WriteDashTargetPack(workspace.Path, "1.0.0", target);
+
+        await RunAsync(workspace.Path, $"install first {option} {mapping}");
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, expected)))
+            .IsEqualTo("1.0.0");
+
+        WriteDashTargetPack(workspace.Path, "2.0.0", target);
+        await RunAsync(workspace.Path, $"update first {option} {mapping}");
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, expected)))
+            .IsEqualTo("2.0.0");
+    }
+
+    private static void WriteDashTargetPack(string workspacePath, string version, string target)
+    {
+        var directory = Path.Combine(workspacePath, "source", "first");
+        File.WriteAllText(
+            Path.Combine(directory, "pack.yml"),
+            $"id: first\nversion: {version}\nlicense: MIT\nauthor: LunaPack Tests\nmanagedFiles:\n  - source: content.txt\n    target: {target}\n"
+        );
+        File.WriteAllText(Path.Combine(directory, "content.txt"), version);
     }
 
     [Test]
@@ -384,28 +449,31 @@ public sealed class UnknownOptionProcessTests
         await Assert.That(ReadTree(workspacePath)).IsEqualTo(before);
     }
 
-    private static async Task<TestWorkspace> CreateWorkspaceAsync()
+    private static Task<TestWorkspace> CreateWorkspaceAsync() =>
+        _registeredTemplate.CreateWorkspaceAsync();
+
+    private static Task<TestWorkspace> CreateInstalledWorkspaceAsync() =>
+        _installedTemplate.CreateWorkspaceAsync();
+
+    private static async Task BuildRegisteredAsync(string workspacePath)
     {
-        var workspace = new TestWorkspace();
-        WritePack(workspace.Path, "first", "1.0.0");
-        WritePack(workspace.Path, "second", "1.0.0");
-        File.WriteAllText(Path.Combine(workspace.Path, "source", "raw.txt"), "version one");
-        await RunAsync(workspace.Path, "init");
-        await RunAsync(workspace.Path, "sources add local local source");
+        WritePack(workspacePath, "first", "1.0.0");
+        WritePack(workspacePath, "second", "1.0.0");
+        File.WriteAllText(Path.Combine(workspacePath, "source", "raw.txt"), "version one");
+        await RunAsync(workspacePath, "init");
+        await RunAsync(workspacePath, "sources add local local source");
         await RunAsync(
-            workspace.Path,
+            workspacePath,
             $"links add {LinkName} --source local --include raw.txt --target managed"
         );
-        return workspace;
     }
 
-    private static async Task<TestWorkspace> CreateInstalledWorkspaceAsync()
+    private static async Task BuildInstalledAsync(string workspacePath)
     {
-        var workspace = await CreateWorkspaceAsync();
-        await RunAsync(workspace.Path, "install first second");
-        await RunAsync(workspace.Path, $"install {LinkName}");
-        PublishUpdates(workspace.Path);
-        return workspace;
+        await _registeredTemplate.CopyToAsync(workspacePath);
+        await RunAsync(workspacePath, "install first second");
+        await RunAsync(workspacePath, $"install {LinkName}");
+        PublishUpdates(workspacePath);
     }
 
     private static void PublishUpdates(string workspacePath)
@@ -445,7 +513,7 @@ public sealed class UnknownOptionProcessTests
     /// </summary>
     private static string ReadProject(string workspacePath) =>
         ReadTree(workspacePath, path =>
-            !path.StartsWith(ProfileDirectoryName, StringComparison.Ordinal)
+            !path.StartsWith(CliProcess.ProfileDirectoryName, StringComparison.Ordinal)
         );
 
     private static string ReadTree(string workspacePath, Func<string, bool> includes) =>

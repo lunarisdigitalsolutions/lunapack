@@ -21,7 +21,8 @@ internal sealed class LocalPackCatalogSourceProvider(
         int sourceOrder,
         IReadOnlyDictionary<string, string?>? requestedPacks,
         ResourceLimits resourceLimits,
-        bool requireComplete
+        bool requireComplete,
+        CancellationToken cancellationToken = default
     ) => BrowseAsync(projectDirectory, source, sourceOrder, resourceLimits);
 
     public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCachedAsync(

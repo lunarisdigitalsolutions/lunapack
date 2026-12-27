@@ -29,7 +29,29 @@ internal sealed class CliRedirectedConsole : IAnsiConsole
 
     public void Clear(bool home) => _outputConsole.Clear(home);
 
-    public void Write(IRenderable renderable) => _outputConsole.Write(renderable);
+    public void Write(IRenderable renderable)
+    {
+        if (renderable is not (Markup or Text or Paragraph))
+        {
+            _outputConsole.Write(renderable);
+            return;
+        }
+
+        // Measure actual text rather than setting an enormous fixed width: some
+        // renderables allocate padding proportional to the available width.
+        var options = RenderOptions.Create(_outputConsole, Profile.Capabilities);
+        var width = renderable.Measure(options, int.MaxValue).Max;
+        var originalWidth = Profile.Width;
+        try
+        {
+            Profile.Width = Math.Max(1, width);
+            _outputConsole.Write(renderable);
+        }
+        finally
+        {
+            Profile.Width = originalWidth;
+        }
+    }
 
     public void WriteAnsi(Action<AnsiWriter> write) => _outputConsole.WriteAnsi(write);
 }

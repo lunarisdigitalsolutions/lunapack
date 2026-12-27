@@ -639,7 +639,7 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
 test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', () => {
   const testStep = dotnetBuildAction.slice(
     dotnetBuildAction.indexOf('- name: Run tests'),
-    dotnetBuildAction.indexOf('- name: Retain test host diagnostics')
+    dotnetBuildAction.indexOf('- name: Upload test report')
   )
   assert.match(
     testStep,
@@ -647,7 +647,7 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
   )
   assert.match(
     testStep,
-    /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'25m'/
+    /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'15m'/
   )
   assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category!=IsolatedProcess\]'/)
   assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category=IsolatedProcess\]'/)
@@ -679,6 +679,103 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
     reportStep,
     /fail-on-empty: \$\{\{ steps\.tests\.outcome == 'success' \}\}/
   )
+})
+
+test('Scenario_CliVerify_KeepsTestHostDiagnosticsAfterTimeout', () => {
+  const buildJob = verifyWorkflow.slice(verifyWorkflow.indexOf('\n  build:'))
+  const buildStep = buildJob.slice(
+    buildJob.indexOf('- name: Build Luna CLI'),
+    buildJob.indexOf('- name: Retain test host diagnostics')
+  )
+  const diagnosticsStep = buildJob.slice(
+    buildJob.indexOf('- name: Retain test host diagnostics'),
+    buildJob.indexOf('- name: Run CLI sanity check')
+  )
+  const minutes = (text, indent) =>
+    Number(
+      new RegExp(`\\n {${indent}}timeout-minutes: ([0-9]+)\\r?\\n`).exec(
+        text
+      )[1]
+    )
+
+  // The step must end first. After the job limit, GitHub allows only a short cleanup.
+  assert.ok(
+    minutes(buildJob, 4) - minutes(buildStep, 8) >= minutes(diagnosticsStep, 8)
+  )
+  assert.match(buildStep, /\n {8}id: build\r?\n/)
+  assert.match(
+    diagnosticsStep,
+    /if: \$\{\{ \(failure\(\) \|\| cancelled\(\)\) && steps\.build\.outcome != 'success' \}\}/
+  )
+  assert.match(diagnosticsStep, /dotnet-test-results\/\*\*\/\*\.diag/)
+  assert.match(diagnosticsStep, /dotnet-test-results\/\*\*\/\*\.trx/)
+
+  // A timeout of the action skips its remaining steps, so it must not own the upload.
+  assert.doesNotMatch(dotnetBuildAction, /name: test-host-/)
+})
+
+test('Scenario_CliBuild_OnlyLinuxX64CollectsCoverage', () => {
+  assert.match(
+    verifyWorkflow,
+    /should-collect-coverage: \$\{\{ matrix\.runtimeIdentifier == 'linux-x64' \}\}/
+  )
+  for (const action of [buildAction, dotnetBuildAction]) {
+    assert.match(
+      action,
+      /should-collect-coverage:\r?\n.*\r?\n.*\r?\n\s+default: 'true'/
+    )
+  }
+  assert.match(
+    buildAction,
+    /should-collect-coverage: \$\{\{ inputs\.should-collect-coverage \}\}/
+  )
+  assert.match(
+    dotnetBuildAction,
+    /if \(\$collectCoverage -and \$target\.Phase -ne 'native'\) \{\s+'--coverage'/
+  )
+  // Without coverage, no report exists for these steps.
+  for (const step of [
+    'Generate test coverage report',
+    'Publish test coverage report'
+  ]) {
+    assert.match(
+      dotnetBuildAction,
+      new RegExp(
+        `- name: ${step}\\r?\\n\\s+if: \\$\\{\\{ inputs\\.should-collect-coverage == 'true' && steps\\.tests\\.outcome == 'success' \\}\\}`
+      )
+    )
+  }
+})
+
+test('Scenario_CliBuild_ProcessTestsRunAgainstPublishedBinary', () => {
+  assert.match(
+    buildAction,
+    /native-test-project-paths: projects\/cli\/src\/Lunapack\.Cli\.IntegrationTests\/Lunapack\.Cli\.IntegrationTests\.csproj\r?\n/
+  )
+  assert.match(
+    buildAction,
+    /published-cli-path: projects\/cli\/src\/Lunapack\.Cli\/bin\/Release\/net11\.0\/\$\{\{ inputs\.runtime-identifier \}\}\/publish\/luna\$\{\{ startsWith\(inputs\.runtime-identifier, 'win-'\) && '\.exe' \|\| '' \}\}/
+  )
+  assert.ok(
+    dotnetBuildAction.indexOf('- name: Publish runtime-specific project') <
+      dotnetBuildAction.indexOf('- name: Run tests')
+  )
+  assert.match(
+    dotnetBuildAction,
+    /Resolve-Path -LiteralPath \$env:PUBLISHED_CLI_PATH/
+  )
+  assert.match(
+    dotnetBuildAction,
+    /\$runsPublishedCli = -not \$collectCoverage -or \$target\.Phase -eq 'native'\s+\$env:LUNAPACK_TEST_CLI_PATH = \$runsPublishedCli \? \$publishedCliPath : \$null/
+  )
+  assert.match(dotnetBuildAction, /'\/\*\/\*\/\*\/\*\[Category=NativeBuild\]'/)
+
+  // The filter must select at least the template tests, or the phase proves nothing.
+  const templateTests = readFileSync(
+    'projects/cli/src/Lunapack.Cli.IntegrationTests/Scenarios/Packs/TemplateSurfaceProcessTests.cs',
+    'utf8'
+  )
+  assert.match(templateTests, /\[Category\("NativeBuild"\)\]/)
 })
 
 test('Scenario_ReleaseAction_ThirdPartyActionsUseCommitPins', () => {

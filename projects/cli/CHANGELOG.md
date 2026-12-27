@@ -9,6 +9,11 @@ Update this section before creating a release tag.
 
 ### Added
 
+- Luna shows the source alias, phase and elapsed time for slow Git and OCI
+  work in an interactive terminal. This covers catalog discovery, pack
+  downloads, external Git sources, Git links and OCI publishing. Periodic
+  updates stay off when output is redirected, JSON is selected, or the log
+  level is `warning` or `error`.
 - `luna audit --strict --format json` now writes the strict audit as JSON, also
   with `--fail-fast`. Exit codes are the same as for text output: `0`, `2`, or
   `1`. The result lists every inspected target and says whether `--fail-fast`
@@ -19,6 +24,10 @@ Update this section before creating a release tag.
 
 ### Security
 
+- The `luna update` source-switch confirmation now warns that content will come
+  from a different source, trust does not transfer between distinct trust
+  identities, and the selected source may already be trusted. It continues to
+  default to no.
 - `luna update` now asks for approval before it adds an external Git source that
   a pack or one of its dependencies newly requires, as `luna install` does.
   Before, it added the source and installed its files without asking. Without an
@@ -47,6 +56,17 @@ Update this section before creating a release tag.
   locked release without changing the lock, managed files, local edits, or hook
   history. `--dry-run` previews the addition, and incompatible requests explain
   how to proceed.
+- `luna install` and `luna update` reject unknown option-like values after
+  `--remap-file` and `--remap-directory` before changing anything. Prefix a
+  dash-starting mapping source with `./` to use it as a path.
+- Local catalog discovery now warns about invalid pack manifests and continues
+  with valid packs. The warning gives a readable source-relative pack directory
+  for conservative ordinary names, or an opaque identifier for suspicious
+  paths, along with a safe reason and validation command; previously it
+  appeared only at debug level.
+- Human diagnostics on stderr in JSON and SBOM modes no longer contain escaped
+  line breaks inserted in long messages or paths. Control characters in the
+  messages themselves are still escaped.
 - `luna update --prompt` now exits with a clear error when standard input is
   redirected or the terminal is non-interactive, including with `--dry-run`
   and when no updates are available, instead of failing at a confirmation.
@@ -95,6 +115,15 @@ Update this section before creating a release tag.
   not `<name>=<value>` and a `--skip-variable` that is not a variable name.
   Before, they ignored them and changed the link. Well-formed values are still
   ignored for links.
+- Pack templates now render built-in values in the released `luna` binaries.
+  Before, the members of dates and time spans, for example `{{ date.now.year }}`
+  or `{{ (timespan.from_days 5).days }}`, and `key` and `value` in a loop over an
+  object rendered as empty text without an error. `date.parse`, `string.slice`,
+  `string.index_of`, `object.has_key`, and `object.has_value` failed with "The
+  function ... was not found", and `timespan.zero` was missing. All releases since
+  1.0.0 are affected, on every platform. Files that were rendered with an empty
+  value stay as they are until Luna renders them again, for example when it
+  updates the pack to a newer version.
 
 ## Version 1.13.0 - 2026-12-24
 

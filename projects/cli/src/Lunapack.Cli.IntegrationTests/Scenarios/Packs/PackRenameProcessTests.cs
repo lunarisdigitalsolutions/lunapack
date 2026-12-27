@@ -4,7 +4,6 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
 public sealed class PackRenameProcessTests
 {
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task GitSource_WhenOldFolderWasDeleted_MigratesAndDependencyFollows()
     {
         using var workspace = new TestWorkspace();
@@ -64,7 +63,6 @@ public sealed class PackRenameProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task GitSource_WhenOldIdIsOnlyDependency_InstallsRenamedPack()
     {
         using var workspace = new TestWorkspace();
@@ -101,7 +99,6 @@ public sealed class PackRenameProcessTests
     [Test]
     [Arguments("1.0.0", 0, "new@1.0.0 is valid.")]
     [Arguments("2.0.0", 1, "'old' never had version '2.0.0'. Known versions: 1.0.0.")]
-    [NotInParallel(nameof(GitProcess))]
     public async Task Validate_WhenOldFolderWasDeleted_ChecksGitHistory(
         string version,
         int expectedExitCode,

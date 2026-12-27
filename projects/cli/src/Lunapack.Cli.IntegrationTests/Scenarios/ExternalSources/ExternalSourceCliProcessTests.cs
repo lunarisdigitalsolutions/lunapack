@@ -4,7 +4,6 @@ namespace Lunapack.Cli.IntegrationTests.Scenarios.ExternalSources;
 public sealed class ExternalSourceCliProcessTests
 {
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenManyBlobsAreMissing_DryRunAndInstallSucceed()
     {
         using var workspace = new TestWorkspace();
@@ -51,7 +50,6 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenListingExceedsDiagnosticCapture_DryRunInstallAndAuditSucceed()
     {
         // The Git process runner captures 65,536 characters of diagnostic output. Long file names
@@ -106,7 +104,6 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenAccepted_SupportsAuditRenameAndConsumerAwareRemoval()
     {
         using var workspace = new TestWorkspace();
@@ -152,7 +149,6 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task TransitiveSource_WhenConfiguredByFingerprint_ReusesSourceAfterDryRun()
     {
         using var workspace = new TestWorkspace();
@@ -204,7 +200,6 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenApprovalUnavailable_PreservesProjectState()
     {
         using var workspace = new TestWorkspace();
@@ -228,7 +223,6 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenIdentifierConflicts_AcceptSourcesPreservesProjectState()
     {
         using var workspace = new TestWorkspace();
@@ -263,7 +257,6 @@ public sealed class ExternalSourceCliProcessTests
     }
 
     [Test]
-    [NotInParallel(nameof(GitProcess))]
     public async Task DirectSource_WhenSymbolicRefAdvances_RefreshesAndRejectsLaterDrift()
     {
         using var workspace = new TestWorkspace();
@@ -355,23 +348,6 @@ public sealed class ExternalSourceCliProcessTests
         );
     }
 
-    private static async Task InitializeCatalogAsync(string workspacePath)
-    {
-        var initialization = await CliProcess.InvokeAsync(workspacePath, "init");
-        var source = await CliProcess.InvokeAsync(
-            workspacePath,
-            "sources",
-            "add",
-            "local",
-            "catalog",
-            "catalog"
-        );
-
-        if (initialization.ExitCode != 0 || source.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"Unable to initialize integration fixture: {initialization.StandardOutput}{source.StandardOutput}"
-            );
-        }
-    }
+    private static Task InitializeCatalogAsync(string workspacePath) =>
+        ProjectTemplates.WithLocalSource("catalog", "catalog").CopyToAsync(workspacePath);
 }

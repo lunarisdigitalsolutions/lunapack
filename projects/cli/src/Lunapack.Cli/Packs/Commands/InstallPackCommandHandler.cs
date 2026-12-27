@@ -68,6 +68,8 @@ internal sealed class InstallPackCommandHandler(
         };
         command.RejectOptionsAsValues(
             directoryOption: destinationOption,
+            remapDirectoryOption,
+            remapFileOption,
             parameterOption,
             skipVariableOption,
             scriptsOption
@@ -412,7 +414,8 @@ internal sealed class InstallPackCommandHandler(
             packReference,
             adoptExisting,
             targetRemapping,
-            saveRemapping
+            saveRemapping,
+            cancellationToken
         );
         if (linkExitCode is not null)
         {
@@ -602,28 +605,14 @@ internal sealed class InstallPackCommandHandler(
         TimeSpan? managedFileChangesDuration = null;
         PackUpdatePlan? appliedPlan = null;
         PackSourceSelection? sourceSelection = null;
-        var exitCode =
-            request.ScriptMode == ScriptExecutionMode.Prompt
-                ? await packLifecycleService.InstallAsync(
-                    workspaceDirectory,
-                    request,
-                    duration => managedFileChangesDuration = duration,
-                    plan => appliedPlan = plan,
-                    selection => sourceSelection = selection,
-                    cancellationToken: cancellationToken
-                )
-                : await console.RunWithStatusAsync(
-                    $"Installing {request.PackReference.Id}...",
-                    () =>
-                        packLifecycleService.InstallAsync(
-                            workspaceDirectory,
-                            request,
-                            duration => managedFileChangesDuration = duration,
-                            plan => appliedPlan = plan,
-                            selection => sourceSelection = selection,
-                            cancellationToken: cancellationToken
-                        )
-                );
+        var exitCode = await packLifecycleService.InstallAsync(
+            workspaceDirectory,
+            request,
+            duration => managedFileChangesDuration = duration,
+            plan => appliedPlan = plan,
+            selection => sourceSelection = selection,
+            cancellationToken: cancellationToken
+        );
         if (exitCode == 0)
         {
             var installedId = PackRenameMigrator

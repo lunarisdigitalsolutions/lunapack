@@ -9,9 +9,22 @@ internal sealed record CliInvocationStreams(
     IAnsiConsole DiagnosticConsole,
     bool RoutesDiagnosticsToError,
     bool IsSbomCommand,
-    string? JsonCommand
+    string? JsonCommand,
+    bool HasInteractiveTerminal
 )
 {
+    public SourceProgressReporter CreateSourceProgress(
+        CliLogLevel minimumLevel,
+        TimeProvider? clock = null
+    ) =>
+        !IsSbomCommand && minimumLevel <= CliLogLevel.Info
+            ? new SourceProgressReporter(
+                RawError,
+                clock ?? TimeProvider.System,
+                showUpdates: HasInteractiveTerminal && !RoutesDiagnosticsToError
+            )
+            : SourceProgressReporter.Disabled;
+
     public static CliInvocationStreams Create(
         IReadOnlyList<string> args,
         IAnsiConsole inputConsole,
@@ -45,7 +58,12 @@ internal sealed record CliInvocationStreams(
             diagnosticConsole,
             routesDiagnosticsToError,
             isSbomCommand,
-            jsonCommand
+            jsonCommand,
+            commandOutput is null
+                && commandError is null
+                && inputConsole.Profile.Capabilities.Interactive
+                && inputConsole.Profile.Out.IsTerminal
+                && !Console.IsErrorRedirected
         );
     }
 

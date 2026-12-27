@@ -8,7 +8,8 @@ namespace Lunapack.Cli.Application;
 internal sealed class CliConsole(
     IAnsiConsole ansiConsole,
     CliLogLevel minimumLevel,
-    bool sanitizeOutput = false
+    bool sanitizeOutput = false,
+    SourceProgressReporter? sourceProgress = null
 )
 {
     public bool IsInteractive => ansiConsole.Profile.Capabilities.Interactive;
@@ -16,6 +17,9 @@ internal sealed class CliConsole(
     public bool CanPrompt =>
         IsInteractive
         && (!ReferenceEquals(ansiConsole, AnsiConsole.Console) || !Console.IsInputRedirected);
+
+    public SourceProgressReporter SourceProgress { get; } =
+        sourceProgress ?? SourceProgressReporter.Disabled;
 
     public int Fail(string? message)
     {
@@ -67,6 +71,7 @@ internal sealed class CliConsole(
 
     private bool ReadAnswer(string prompt, bool defaultValue, bool unreadableValue)
     {
+        using var pause = SourceProgress.Suspend();
         var defaultChoice = defaultValue ? "Y" : "N";
         ansiConsole.Markup(
             $"{Markup.Escape(Sanitize(prompt))} [[{(defaultValue ? "Y/n" : "y/N")}]] ({defaultChoice}) "
@@ -99,6 +104,7 @@ internal sealed class CliConsole(
 
     public bool WaitForContinue()
     {
+        using var pause = SourceProgress.Suspend();
         Info("Press Enter to continue...");
         try
         {
@@ -118,6 +124,7 @@ internal sealed class CliConsole(
 
     public string Prompt(PackParameterPrompt parameter)
     {
+        using var pause = SourceProgress.Suspend();
         var prompt = FormatParameterPrompt(parameter);
         return parameter.Definition.Type switch
         {
@@ -141,6 +148,7 @@ internal sealed class CliConsole(
 
     public IReadOnlyList<string> PromptValues(PackParameterPrompt parameter)
     {
+        using var pause = SourceProgress.Suspend();
         if (!parameter.Definition.Multiple)
         {
             return [Prompt(parameter)];
@@ -163,6 +171,7 @@ internal sealed class CliConsole(
 
     public string PromptText(string prompt, string? defaultValue = null, bool allowEmpty = false)
     {
+        using var pause = SourceProgress.Suspend();
         var textPrompt = new TextPrompt<string>(Markup.Escape(Sanitize(prompt)));
         if (defaultValue is not null)
         {
@@ -177,8 +186,11 @@ internal sealed class CliConsole(
         return ansiConsole.Prompt(textPrompt);
     }
 
-    public string PromptSecret(string prompt) =>
-        ansiConsole.Prompt(new TextPrompt<string>(Markup.Escape(Sanitize(prompt))).Secret());
+    public string PromptSecret(string prompt)
+    {
+        using var pause = SourceProgress.Suspend();
+        return ansiConsole.Prompt(new TextPrompt<string>(Markup.Escape(Sanitize(prompt))).Secret());
+    }
 
     public Task<T> RunWithStatusAsync<T>(string description, Func<Task<T>> action) =>
         IsEnabled(CliLogLevel.Info) && IsInteractive && ansiConsole.Profile.Capabilities.Ansi

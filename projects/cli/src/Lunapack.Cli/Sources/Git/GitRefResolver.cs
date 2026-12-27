@@ -1,13 +1,15 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Project;
 
 namespace Lunapack.Cli.Sources.Git;
 
 internal sealed partial class GitRefResolver(
     IGitProcessRunner processRunner,
-    bool memoizeResolutions = false
+    bool memoizeResolutions = false,
+    SourceProgressReporter? sourceProgress = null
 )
 {
     private const int DefaultTimeoutSeconds = 300;
@@ -152,13 +154,36 @@ internal sealed partial class GitRefResolver(
         );
     }
 
-    public async Task<ManifestOperationResult<GitCanonicalRef>> ResolveCanonicalRefAsync(
+    public Task<ManifestOperationResult<GitCanonicalRef>> ResolveCanonicalRefAsync(
         string repositoryUrl,
         string reference,
         TimeSpan? timeout,
         CancellationToken cancellationToken,
         GitTransportMode transportMode = GitTransportMode.SecureOnly,
         string? sourceName = null
+    ) =>
+        (sourceProgress ?? SourceProgressReporter.Disabled).TrackAsync(
+            sourceName,
+            SourcePhase.ResolveGitRef,
+            () =>
+                ResolveCanonicalRefCoreAsync(
+                    repositoryUrl,
+                    reference,
+                    timeout,
+                    transportMode,
+                    sourceName,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+
+    private async Task<ManifestOperationResult<GitCanonicalRef>> ResolveCanonicalRefCoreAsync(
+        string repositoryUrl,
+        string reference,
+        TimeSpan? timeout,
+        GitTransportMode transportMode,
+        string? sourceName,
+        CancellationToken cancellationToken
     )
     {
         var repository = SourceIdentityNormalizer.NormalizeRepository(repositoryUrl);

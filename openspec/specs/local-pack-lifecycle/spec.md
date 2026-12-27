@@ -2165,9 +2165,23 @@ and SHALL NOT change project files, project state, or user state.
 
 `luna install`, `luna update`, and `luna uninstall` SHALL reject a
 `--destination`, `--parameter`, `--skip-variable`, or `--scripts` value that
-starts with `-` or a typographic dash before they process the first reference. A
-remapping source and the part of a parameter value after `=` MAY start with a
-dash.
+starts with `-` or a typographic dash before they process the first reference.
+`luna install` and `luna update` SHALL also reject such values for
+`--remap-file` and `--remap-directory`. A remapping source that starts with a
+dash remains available with a `./` prefix. The part of a parameter value after
+`=` MAY start with a dash.
+
+#### Scenario: Reject an unknown option as a remapping
+
+- **WHEN** a user runs install or update with `--remap-file --bogus=x` or
+  `--remap-directory --bogus=x`
+- **THEN** LunaPack reports the missing value, returns exit code `1`, and changes nothing
+
+#### Scenario: Accept an escaped remapping source
+
+- **WHEN** a user remaps a source starting with a dash using `./`, such as
+  `--remap-file ./--name.txt=renamed.txt`
+- **THEN** LunaPack applies the mapping to the source named `--name.txt`
 
 #### Scenario: Reject a destination that starts with a dash
 
