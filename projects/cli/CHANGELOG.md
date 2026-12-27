@@ -48,6 +48,9 @@ Update this section before creating a release tag.
   for conservative ordinary names, or an opaque identifier for suspicious
   paths, along with a safe reason and validation command; previously it
   appeared only at debug level.
+- `luna update --prompt` now exits with a clear error when standard input is
+  redirected or the terminal is non-interactive, including with `--dry-run`
+  and when no updates are available, instead of failing at a confirmation.
 - `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
   `luna publish` now work with a pack whose external Git source holds many
   files under its source path, also with `--dry-run`. Before, they failed as
