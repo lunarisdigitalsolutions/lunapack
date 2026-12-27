@@ -152,7 +152,11 @@ internal sealed class PackLifecycleService(
     )
     {
         _console.Info($"Installing pack '{installationRequest.PackReference.Id}'.");
-        var preparation = await PrepareInstallationAsync(projectDirectory, installationRequest);
+        var preparation = await PrepareInstallationAsync(
+            projectDirectory,
+            installationRequest,
+            ExternalSourceConsentMode.Require
+        );
         if (preparation.Value is not { } preparedInstallation)
         {
             return _console.Fail(preparation.Error);
@@ -218,7 +222,7 @@ internal sealed class PackLifecycleService(
         var preparation = await PrepareInstallationAsync(
             projectDirectory,
             installationRequest,
-            previewSources: true
+            ExternalSourceConsentMode.Preview
         );
         if (preparation.Value is not { } preparedInstallation)
         {
@@ -940,7 +944,7 @@ internal sealed class PackLifecycleService(
             projectDirectory,
             selectedRequestedRoots,
             updateRequest,
-            previewSources: true
+            ExternalSourceConsentMode.Require
         );
         if (preparation.Value is not { } preparedUpdate)
         {
@@ -1092,21 +1096,54 @@ internal sealed class PackLifecycleService(
             );
     }
 
-    public async Task<ManifestOperationResult<PackUpdatePlan>> DryRunUpdateAsync(
+    public Task<ManifestOperationResult<PackUpdatePlan>> DryRunUpdateAsync(
         string projectDirectory,
         IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
         PackInstallationRequest updateRequest
+    ) =>
+        PlanUpdateAsync(
+            projectDirectory,
+            selectedRequestedRoots,
+            updateRequest,
+            ExternalSourceConsentMode.Preview
+        );
+
+    /// <summary>
+    /// Plans an update to find out whether it changes anything. When the update needs a source
+    /// that is not approved yet, this fails with
+    /// <see cref="ManifestOperationErrorKind.ExternalSourceApprovalRequired"/> before the content
+    /// of that source is fetched.
+    /// </summary>
+    public Task<ManifestOperationResult<PackUpdatePlan>> CheckUpdateAsync(
+        string projectDirectory,
+        IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
+        PackInstallationRequest updateRequest
+    ) =>
+        PlanUpdateAsync(
+            projectDirectory,
+            selectedRequestedRoots,
+            updateRequest,
+            ExternalSourceConsentMode.Detect
+        );
+
+    private async Task<ManifestOperationResult<PackUpdatePlan>> PlanUpdateAsync(
+        string projectDirectory,
+        IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
+        PackInstallationRequest updateRequest,
+        ExternalSourceConsentMode consentMode
     )
     {
         var preparation = await PrepareUpdateAsync(
             projectDirectory,
             selectedRequestedRoots,
-            updateRequest
+            updateRequest,
+            consentMode
         );
         if (preparation.Value is not { } preparedUpdate)
         {
             return ManifestOperationResult<PackUpdatePlan>.Failure(
-                preparation.Error ?? "Unable to plan pack update."
+                preparation.Error ?? "Unable to plan pack update.",
+                preparation.ErrorKind
             );
         }
 
@@ -1152,7 +1189,7 @@ internal sealed class PackLifecycleService(
     private async Task<ManifestOperationResult<PreparedPackInstallation>> PrepareInstallationAsync(
         string projectDirectory,
         PackInstallationRequest installationRequest,
-        bool previewSources = false
+        ExternalSourceConsentMode consentMode
     )
     {
         var graphPreparation = await PrepareInstallationGraphAsync(
@@ -1186,7 +1223,7 @@ internal sealed class PackLifecycleService(
                 preparedGraph.Configuration,
                 updatePlanningRequest,
                 installationRequest.AcceptSources,
-                previewSources,
+                consentMode,
                 preparedGraph.State.EffectiveResourceLimits
             );
             if (sourcePreparation.Value is not { } preparedSources)
@@ -1360,7 +1397,7 @@ internal sealed class PackLifecycleService(
         ProjectConfiguration configuration,
         PackInstallationRequest planningRequest,
         bool acceptSources,
-        bool previewSources,
+        ExternalSourceConsentMode consentMode,
         ResourceLimits resourceLimits
     )
     {
@@ -1402,12 +1439,13 @@ internal sealed class PackLifecycleService(
             configuration,
             resolvedParameters,
             acceptSources,
-            previewSources
+            consentMode
         );
         if (externalSources.Value is not { } preparedSources)
         {
             return ManifestOperationResult<PreparedExternalSourceMaterialization>.Failure(
-                externalSources.Error ?? "Unable to prepare external sources."
+                externalSources.Error ?? "Unable to prepare external sources.",
+                externalSources.ErrorKind
             );
         }
 
@@ -1592,7 +1630,7 @@ internal sealed class PackLifecycleService(
         string projectDirectory,
         IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
         PackInstallationRequest updateRequest,
-        bool previewSources = false
+        ExternalSourceConsentMode consentMode
     )
     {
         var graphPreparation = await PrepareUpdateGraphAsync(
@@ -1619,13 +1657,14 @@ internal sealed class PackLifecycleService(
                 preparedGraph.Configuration,
                 updatePlanningRequest,
                 updateRequest.AcceptSources,
-                previewSources,
+                consentMode,
                 preparedGraph.State.EffectiveResourceLimits
             );
             if (sourcePreparation.Value is not { } preparedSources)
             {
                 return ManifestOperationResult<PreparedPackUpdate>.Failure(
-                    sourcePreparation.Error ?? "Unable to materialize external sources."
+                    sourcePreparation.Error ?? "Unable to materialize external sources.",
+                    sourcePreparation.ErrorKind
                 );
             }
 
@@ -1788,7 +1827,7 @@ internal sealed class PackLifecycleService(
         ProjectConfiguration configuration,
         ResolvedPackParameters parameters,
         bool acceptSources,
-        bool previewSources
+        ExternalSourceConsentMode consentMode
     )
     {
         IReadOnlyCollection<ConfiguredSourceIdentity>? ignoredSources = null;
@@ -1827,13 +1866,22 @@ internal sealed class PackLifecycleService(
             );
         }
 
-        return previewSources
-            ? ExternalSourceConsentCoordinator.Preview(plan, configuration)
-            : await _externalSourceConsentCoordinator.ApproveAsync(
+        return consentMode switch
+        {
+            ExternalSourceConsentMode.Preview => ExternalSourceConsentCoordinator.Preview(
+                plan,
+                configuration
+            ),
+            ExternalSourceConsentMode.Detect => ExternalSourceConsentCoordinator.Detect(
+                plan,
+                configuration
+            ),
+            _ => await _externalSourceConsentCoordinator.ApproveAsync(
                 plan,
                 configuration,
                 acceptSources
-            );
+            ),
+        };
     }
 
     private ManifestOperationResult<bool> EnforceProjectPolicy(

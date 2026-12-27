@@ -19,7 +19,8 @@ internal sealed class ConsoleLifecycleHookConfirmer(CliConsole console) : ILifec
 
         details.Add(string.Empty);
         console.WriteDetails(details);
-        var confirmed = console.IsInteractive && console.Confirm("Run this script?", false);
+        var confirmed =
+            console.IsInteractive && console.Confirm("Run this script?", defaultValue: false);
         if (!confirmed)
         {
             console.Warning(

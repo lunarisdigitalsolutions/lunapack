@@ -34,7 +34,11 @@ internal sealed class ConsoleExternalSourceApprover(CliConsole console) : IExter
                 .TrimEnd(' ', '|');
         });
         return Task.FromResult(
-            console.ConfirmWithDetails("Add required external sources?", details)
+            console.ConfirmWithDetails(
+                "Add required external sources?",
+                details,
+                defaultValue: false
+            )
         );
     }
 }
