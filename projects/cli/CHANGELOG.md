@@ -9,6 +9,11 @@ Update this section before creating a release tag.
 
 ### Added
 
+- Luna shows the source alias, phase and elapsed time for slow Git and OCI
+  work in an interactive terminal. This covers catalog discovery, pack
+  downloads, external Git sources, Git links and OCI publishing. Periodic
+  updates stay off when output is redirected, JSON is selected, or the log
+  level is `warning` or `error`.
 - `luna audit --strict --format json` now writes the strict audit as JSON, also
   with `--fail-fast`. Exit codes are the same as for text output: `0`, `2`, or
   `1`. The result lists every inspected target and says whether `--fail-fast`

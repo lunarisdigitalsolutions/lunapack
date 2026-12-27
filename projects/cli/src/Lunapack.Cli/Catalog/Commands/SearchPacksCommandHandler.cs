@@ -58,33 +58,41 @@ internal sealed class SearchPacksCommandHandler(
             showAllOption,
             formatOption,
         };
-        command.SetAction(async parseResult =>
-        {
-            if (!CliOutputFormatOption.TryParse(parseResult.GetValue(formatOption), out var format))
+        command.SetAction(
+            async (parseResult, cancellationToken) =>
             {
-                return console.Fail(
-                    CliOutputFormatOption.FormatUnsupportedMessage(
-                        parseResult.GetValue(formatOption)
+                if (
+                    !CliOutputFormatOption.TryParse(
+                        parseResult.GetValue(formatOption),
+                        out var format
                     )
+                )
+                {
+                    return console.Fail(
+                        CliOutputFormatOption.FormatUnsupportedMessage(
+                            parseResult.GetValue(formatOption)
+                        )
+                    );
+                }
+
+                var searchTerm = parseResult.GetValue(searchTermArgument);
+                var versionCount = parseResult.GetValue(versionCountOption) ?? DefaultVersionCount;
+                return await SearchAsync(
+                    workspaceDirectoryResolver.Resolve(
+                        projectDirectory,
+                        parseResult.GetValue(workspaceOption)
+                    ),
+                    searchTerm ?? string.Empty,
+                    versionCount,
+                    parseResult.GetValue(allowDraftOption),
+                    parseResult.GetValue(onlyCompositesOption),
+                    format,
+                    parseResult.InvocationConfiguration.Output,
+                    showAll: parseResult.GetValue(showAllOption),
+                    cancellationToken
                 );
             }
-
-            var searchTerm = parseResult.GetValue(searchTermArgument);
-            var versionCount = parseResult.GetValue(versionCountOption) ?? DefaultVersionCount;
-            return await SearchAsync(
-                workspaceDirectoryResolver.Resolve(
-                    projectDirectory,
-                    parseResult.GetValue(workspaceOption)
-                ),
-                searchTerm ?? string.Empty,
-                versionCount,
-                parseResult.GetValue(allowDraftOption),
-                parseResult.GetValue(onlyCompositesOption),
-                format,
-                parseResult.InvocationConfiguration.Output,
-                showAll: parseResult.GetValue(showAllOption)
-            );
-        });
+        );
 
         return command;
     }
@@ -97,7 +105,8 @@ internal sealed class SearchPacksCommandHandler(
         bool onlyComposites = false,
         CliOutputFormat format = CliOutputFormat.Text,
         TextWriter? output = null,
-        bool showAll = false
+        bool showAll = false,
+        CancellationToken cancellationToken = default
     )
     {
         var jsonOutput = format == CliOutputFormat.Json ? output ?? Console.Out : null;
@@ -122,9 +131,7 @@ internal sealed class SearchPacksCommandHandler(
         }
 
         var startedAt = Stopwatch.GetTimestamp();
-        var catalog = await console.RunWithStatusAsync("Searching available packs...", () =>
-            catalogService.LoadAsync(projectDirectory)
-        );
+        var catalog = await catalogService.LoadAsync(projectDirectory, cancellationToken);
         if (catalog.Value is not { } catalogPacks)
         {
             return Fail(catalog.Error, jsonOutput);

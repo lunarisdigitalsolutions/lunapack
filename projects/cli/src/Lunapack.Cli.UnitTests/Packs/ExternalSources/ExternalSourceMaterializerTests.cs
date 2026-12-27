@@ -1,4 +1,6 @@
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Project;
@@ -123,18 +125,28 @@ public sealed class ExternalSourceMaterializerTests
     [Test]
     public async Task MaterializeAsync_WhenBlobFetchTimesOut_ReportsSourceAndStep()
     {
+        using var output = new StringWriter();
+        using var clock = new ProgressClock();
+        using var progress = new SourceProgressReporter(output, clock);
         var runner = new MaterializingGitProcessRunner(
             createBasePath: true,
             snapshotFileSizes: [1L],
             blobFetchError: "Git operation timed out after 300 seconds."
-        );
+        )
+        {
+            BeforeBlobFetch = () => clock.Advance(TimeSpan.FromSeconds(2)),
+        };
         using var workspace = new TestWorkspace(gitProcessRunner: runner);
         var materializer = new ExternalSourceMaterializer(
             workspace.FileSystem,
             runner,
             new GitRefResolver(runner),
             TestGitTransportPolicy.Create(workspace.FileSystem, workspace.UserSettingsStore),
-            TestConsole.Create()
+            new CliConsole(
+                TestConsole.CreateAnsiConsole(),
+                CliLogLevel.Info,
+                sourceProgress: progress
+            )
         );
 
         var result = await materializer.MaterializeAsync(
@@ -146,6 +158,10 @@ public sealed class ExternalSourceMaterializerTests
         await Assert.That(result.Error).Contains("Git blob fetch");
         await Assert.That(result.Error).Contains("timed out");
         await Assert.That(runner.CheckoutCount).IsEqualTo(0);
+        await Assert.That(output.ToString()).Contains("Source upstream: Fetch Git content (2s)");
+        await Assert
+            .That(output.ToString())
+            .Contains("Check repository access and network connectivity");
     }
 
     [Test]
@@ -431,6 +447,8 @@ public sealed class ExternalSourceMaterializerTests
         string? treeOutput = null
     ) : IGitProcessRunner
     {
+        public Action? BeforeBlobFetch { get; init; }
+
         public int CheckoutCount { get; private set; }
 
         public string? CheckoutRepositoryUrl { get; private set; }
@@ -478,6 +496,7 @@ public sealed class ExternalSourceMaterializerTests
             CancellationToken cancellationToken
         )
         {
+            BeforeBlobFetch?.Invoke();
             BlobFetchInput = standardInput;
             BlobFetchRepositoryUrl = repositoryUrl;
             return Task.FromResult(

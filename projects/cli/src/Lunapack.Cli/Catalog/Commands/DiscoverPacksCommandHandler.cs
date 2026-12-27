@@ -54,30 +54,38 @@ internal sealed class DiscoverPacksCommandHandler(
             showAllOption,
             formatOption,
         };
-        command.SetAction(async parseResult =>
-        {
-            if (!CliOutputFormatOption.TryParse(parseResult.GetValue(formatOption), out var format))
+        command.SetAction(
+            async (parseResult, cancellationToken) =>
             {
-                return console.Fail(
-                    CliOutputFormatOption.FormatUnsupportedMessage(
-                        parseResult.GetValue(formatOption)
+                if (
+                    !CliOutputFormatOption.TryParse(
+                        parseResult.GetValue(formatOption),
+                        out var format
                     )
+                )
+                {
+                    return console.Fail(
+                        CliOutputFormatOption.FormatUnsupportedMessage(
+                            parseResult.GetValue(formatOption)
+                        )
+                    );
+                }
+
+                return await DiscoverAsync(
+                    workspaceDirectoryResolver.Resolve(
+                        projectDirectory,
+                        parseResult.GetValue(workspaceOption)
+                    ),
+                    parseResult.GetValue(versionCountOption) ?? DefaultVersionCount,
+                    parseResult.GetValue(allowDraftOption),
+                    parseResult.GetValue(onlyCompositesOption),
+                    format,
+                    parseResult.InvocationConfiguration.Output,
+                    showAll: parseResult.GetValue(showAllOption),
+                    cancellationToken
                 );
             }
-
-            return await DiscoverAsync(
-                workspaceDirectoryResolver.Resolve(
-                    projectDirectory,
-                    parseResult.GetValue(workspaceOption)
-                ),
-                parseResult.GetValue(versionCountOption) ?? DefaultVersionCount,
-                parseResult.GetValue(allowDraftOption),
-                parseResult.GetValue(onlyCompositesOption),
-                format,
-                parseResult.InvocationConfiguration.Output,
-                showAll: parseResult.GetValue(showAllOption)
-            );
-        });
+        );
 
         return command;
     }
@@ -89,7 +97,8 @@ internal sealed class DiscoverPacksCommandHandler(
         bool onlyComposites = false,
         CliOutputFormat format = CliOutputFormat.Text,
         TextWriter? output = null,
-        bool showAll = false
+        bool showAll = false,
+        CancellationToken cancellationToken = default
     )
     {
         var jsonOutput = format == CliOutputFormat.Json ? output ?? Console.Out : null;
@@ -109,9 +118,7 @@ internal sealed class DiscoverPacksCommandHandler(
         }
 
         var startedAt = Stopwatch.GetTimestamp();
-        var catalog = await console.RunWithStatusAsync("Discovering available packs...", () =>
-            catalogService.LoadAsync(projectDirectory)
-        );
+        var catalog = await catalogService.LoadAsync(projectDirectory, cancellationToken);
         if (catalog.Value is not { } catalogPacks)
         {
             return Fail(catalog.Error, jsonOutput);

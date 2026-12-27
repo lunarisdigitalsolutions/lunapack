@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Catalog;
@@ -578,8 +579,10 @@ internal sealed class OciPackDiscovery(
         var packs = new List<CatalogPack>();
         var hadFailures = false;
         string? redirectError = null;
-        foreach (var releaseTag in releaseTags)
+        for (var index = 0; index < releaseTags.Count; index++)
         {
+            console.SourceProgress.SetPhase(SourcePhase.ReadOciManifest, releaseTags.Count, index);
+            var releaseTag = releaseTags[index];
             cancellationToken.ThrowIfCancellationRequested();
             if (releaseTag.IsRedirected)
             {
@@ -884,6 +887,7 @@ internal sealed class OciPackDiscovery(
         CancellationToken cancellationToken
     )
     {
+        console.SourceProgress.SetPhase(SourcePhase.ListOciTags, total: null);
         var result = await credentialCoordinator.ExecuteAsync(
             projectDirectory,
             source,

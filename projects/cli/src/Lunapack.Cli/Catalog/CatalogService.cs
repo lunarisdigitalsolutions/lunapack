@@ -18,7 +18,8 @@ internal sealed class CatalogService(PackCatalog packCatalog, ProjectStateStore 
     }
 
     public async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> LoadAsync(
-        string projectDirectory
+        string projectDirectory,
+        CancellationToken cancellationToken = default
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
@@ -39,7 +40,8 @@ internal sealed class CatalogService(PackCatalog packCatalog, ProjectStateStore 
         return await packCatalog.BrowseAsync(
             projectDirectory,
             state.Configuration,
-            state.EffectiveResourceLimits
+            state.EffectiveResourceLimits,
+            cancellationToken
         );
     }
 

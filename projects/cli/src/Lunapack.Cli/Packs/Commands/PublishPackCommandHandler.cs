@@ -37,44 +37,47 @@ internal sealed class PublishPackCommandHandler(
             targetOption,
             allowHiddenCharactersOption,
         };
-        command.SetAction(async parseResult =>
-        {
-            var folder = parseResult.GetValue(folderArgument);
-            var target = parseResult.GetValue(targetOption);
-            if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(target))
+        command.SetAction(
+            async (parseResult, cancellationToken) =>
             {
-                return console.Fail("A pack folder and --target source are required.");
-            }
+                var folder = parseResult.GetValue(folderArgument);
+                var target = parseResult.GetValue(targetOption);
+                if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(target))
+                {
+                    return console.Fail("A pack folder and --target source are required.");
+                }
 
-            var workspace = workspaceDirectoryResolver.Resolve(
-                projectDirectory,
-                parseResult.GetValue(workspaceOption)
-            );
-            var relativePath = ProjectPath.NormalizeProjectRelativePath(
-                fileSystem,
-                workspace,
-                folder
-            );
-            if (relativePath.Value is not { } normalizedPath)
-            {
-                return console.Fail(relativePath.Error);
-            }
+                var workspace = workspaceDirectoryResolver.Resolve(
+                    projectDirectory,
+                    parseResult.GetValue(workspaceOption)
+                );
+                var relativePath = ProjectPath.NormalizeProjectRelativePath(
+                    fileSystem,
+                    workspace,
+                    folder
+                );
+                if (relativePath.Value is not { } normalizedPath)
+                {
+                    return console.Fail(relativePath.Error);
+                }
 
-            var packDirectory = fileSystem.Path.Combine(workspace, normalizedPath);
-            var result = await packPublishingService.PublishAsync(
-                workspace,
-                packDirectory,
-                target,
-                allowHiddenCharacters: parseResult.GetValue(allowHiddenCharactersOption)
-            );
-            if (result.Value is not { } publication)
-            {
-                return console.Fail(result.Error);
-            }
+                var packDirectory = fileSystem.Path.Combine(workspace, normalizedPath);
+                var result = await packPublishingService.PublishAsync(
+                    workspace,
+                    packDirectory,
+                    target,
+                    allowHiddenCharacters: parseResult.GetValue(allowHiddenCharactersOption),
+                    cancellationToken
+                );
+                if (result.Value is not { } publication)
+                {
+                    return console.Fail(result.Error);
+                }
 
-            ReportPublication(publication);
-            return 0;
-        });
+                ReportPublication(publication);
+                return 0;
+            }
+        );
 
         return command;
     }

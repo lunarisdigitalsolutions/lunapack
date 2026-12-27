@@ -19,13 +19,15 @@ internal sealed class GitPackCatalogSourceProvider(GitPackDiscovery discovery)
         int sourceOrder,
         IReadOnlyDictionary<string, string?>? requestedPacks,
         ResourceLimits resourceLimits,
-        bool requireComplete
+        bool requireComplete,
+        CancellationToken cancellationToken = default
     ) =>
         discovery.BrowseAsync(
             projectDirectory,
             RequireGit(source),
             sourceOrder,
-            resourceLimits: resourceLimits
+            resourceLimits: resourceLimits,
+            cancellationToken
         );
 
     public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCachedAsync(
