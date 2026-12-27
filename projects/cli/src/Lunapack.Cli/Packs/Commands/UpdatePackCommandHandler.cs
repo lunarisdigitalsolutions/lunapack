@@ -147,12 +147,6 @@ internal sealed class UpdatePackCommandHandler(
             projectDirectory,
             parseResult.GetValue(workspaceOption)
         );
-        var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(workspaceDirectory);
-        if (prerequisiteFailure is not null)
-        {
-            return prerequisiteFailure.Value;
-        }
-
         var dryRun = parseResult.GetValue(dryRunOption);
         var acceptSources = parseResult.GetValue(acceptSourcesOption);
         var promptAllParameters = parseResult.GetValue(promptParametersOption);
@@ -195,9 +189,15 @@ internal sealed class UpdatePackCommandHandler(
         }
 
         var prompt = parseResult.GetValue(promptOption);
-        if (GetPromptOptionError(prompt, references.Count) is { } promptOptionError)
+        var prerequisiteFailure = await CheckPrerequisitesAsync(
+            workspaceDirectory,
+            prompt,
+            references.Count,
+            updateOptions
+        );
+        if (prerequisiteFailure is not null)
         {
-            return console.Fail(promptOptionError);
+            return prerequisiteFailure.Value;
         }
 
         return await ExecuteUpdateAsync(
@@ -215,6 +215,36 @@ internal sealed class UpdatePackCommandHandler(
             parsedTargetRemapping,
             cancellationToken
         );
+    }
+
+    private async Task<int?> CheckPrerequisitesAsync(
+        string workspaceDirectory,
+        bool prompt,
+        int referenceCount,
+        PackUpdateOptions updateOptions
+    )
+    {
+        if (GetPromptOptionError(prompt, referenceCount) is { } promptOptionError)
+        {
+            return console.Fail(promptOptionError);
+        }
+
+        if (prompt && !packUpdatePrompter.CanPrompt)
+        {
+            var inputError = PackInstallationRequest.FindInputError(
+                updateOptions.Parameters,
+                updateOptions.NoVariables,
+                updateOptions.SkippedVariables
+            );
+            if (inputError is not null)
+            {
+                return console.Fail(inputError);
+            }
+
+            return console.Fail("The --prompt option requires an interactive terminal.");
+        }
+
+        return await prerequisiteGuard.RequireSourcesAsync(workspaceDirectory);
     }
 
     private ManifestOperationResult<ManagedFileTargetRemapping> CreateTargetRemapping(

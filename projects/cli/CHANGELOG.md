@@ -46,6 +46,9 @@ Update this section before creating a release tag.
 - `luna install` and `luna update` reject unknown option-like values after
   `--remap-file` and `--remap-directory` before changing anything. Prefix a
   dash-starting mapping source with `./` to use it as a path.
+- `luna update --prompt` now exits with a clear error when standard input is
+  redirected or the terminal is non-interactive, including with `--dry-run`
+  and when no updates are available, instead of failing at a confirmation.
 - `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
   `luna publish` now work with a pack whose external Git source holds many
   files under its source path, also with `--dry-run`. Before, they failed as
