@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Abstractions.TestingHelpers;
+using System.Text.RegularExpressions;
 using Lunapack.Cli.Doctor;
 using Lunapack.Cli.Project;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
@@ -624,12 +625,21 @@ public sealed class CliApplicationTests
         );
 
         var exitCode = await workspace.Application.RunAsync(["install", "example"], workspace.Path);
+        var output = Regex.Replace(
+            ansiConsole.Output,
+            @"\x1B\[[0-?]*[ -/]*[@-~]",
+            "",
+            RegexOptions.NonBacktracking
+        );
+        output = Regex.Replace(output, @"\s+", " ", RegexOptions.NonBacktracking);
 
         await Assert.That(exitCode).IsEqualTo(0);
-        await Assert.That(ansiConsole.Output).Contains("warning:");
-        await Assert.That(ansiConsole.Output).Contains("invalid/pack.yml");
-        await Assert.That(ansiConsole.Output).Contains("Manifest validation");
-        await Assert.That(ansiConsole.Output).DoesNotContain(workspace.Path);
+        await Assert.That(output).Contains("warning:");
+        await Assert
+            .That(output)
+            .Contains("Ignoring invalid pack manifest (pack directory invalid)");
+        await Assert.That(output).Contains("Referenced pack files are missing.");
+        await Assert.That(output).DoesNotContain(workspace.Path);
         await Assert
             .That(File.ReadAllText(Path.Combine(workspace.Path, "example.txt")))
             .IsEqualTo("example");
