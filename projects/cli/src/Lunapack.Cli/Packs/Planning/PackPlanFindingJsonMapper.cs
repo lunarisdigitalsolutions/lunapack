@@ -146,11 +146,6 @@ internal static class PackPlanFindingJsonMapper
                 "source",
                 "The name of the new external source is already in use."
             ),
-            PackPlanRejectionKind.SourceApprovalRequired => (
-                "plan.source.approval-required",
-                "source",
-                "The new external source needs approval. Use --accept-sources to approve it."
-            ),
             PackPlanRejectionKind.SourceDrift => (
                 "plan.source.drift",
                 "source",

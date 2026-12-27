@@ -402,7 +402,7 @@ internal sealed class PackUpdateService(
             nextRequestedRoots,
             update.NextRequestedRoot,
             [outcome],
-            dryRun,
+            dryRun ? UpdateStep.Preview : UpdateStep.Apply,
             scriptMode,
             skipInstructions,
             acceptSources,
@@ -575,13 +575,13 @@ internal sealed class PackUpdateService(
             nextRequestedRoots,
             nextRequestedRoot,
             [outcome],
-            dryRun: true,
+            dryRun ? UpdateStep.Preview : UpdateStep.Check,
             scriptMode,
             skipInstructions,
             acceptSources,
             promptParameters,
             options,
-            savesState: plan => dryRun && plan.Actions.Count > 0,
+            savesState: plan => !IsUnchanged(plan),
             cancellationToken: cancellationToken
         );
         if (preview.Error is not null || preview.IsLifecycleFailure)
@@ -589,7 +589,7 @@ internal sealed class PackUpdateService(
             return preview;
         }
 
-        if (preview.FileChangePlan?.Actions.Count == 0)
+        if (IsUnchanged(preview.FileChangePlan))
         {
             return UpdateResult.Success(
                 [outcome with { IsCurrent = true }],
@@ -779,7 +779,7 @@ internal sealed class PackUpdateService(
             nextRequestedRoots,
             nextRequestedRoots[0],
             outcomes,
-            dryRun,
+            dryRun ? UpdateStep.Preview : UpdateStep.Apply,
             scriptMode,
             skipInstructions,
             acceptSources,
@@ -949,13 +949,13 @@ internal sealed class PackUpdateService(
             nextRequestedRoots,
             externalRefreshRoots[0],
             [.. outcomes, .. externalOutcomes],
-            dryRun: true,
+            dryRun ? UpdateStep.Preview : UpdateStep.Check,
             scriptMode,
             skipInstructions,
             acceptSources,
             promptParameters,
             options,
-            savesState: plan => dryRun && (versionUpdateCount > 0 || plan.Actions.Count > 0),
+            savesState: plan => versionUpdateCount > 0 || !IsUnchanged(plan),
             cancellationToken: cancellationToken
         );
         if (preview.Error is not null || preview.IsLifecycleFailure)
@@ -963,7 +963,7 @@ internal sealed class PackUpdateService(
             return preview;
         }
 
-        if (versionUpdateCount == 0 && preview.FileChangePlan?.Actions.Count == 0)
+        if (versionUpdateCount == 0 && IsUnchanged(preview.FileChangePlan))
         {
             return UpdateResult.Success([], dryRun ? preview.FileChangePlan : null);
         }
@@ -978,16 +978,23 @@ internal sealed class PackUpdateService(
             : null;
     }
 
+    /// <summary>
+    /// A proposed source changes the project even when all its files are the same as before. A
+    /// check without a plan stopped at such a source.
+    /// </summary>
+    private static bool IsUnchanged(PackUpdatePlan? plan) =>
+        plan is { Actions.Count: 0, ExternalSources: null or { Proposed.Count: 0 } };
+
     /// <param name="savesState">
-    /// Decides whether a preview also checks that the planned state can be saved. By default it
-    /// does. A plan without changes is not saved, and the real update checks its state itself.
+    /// Decides whether the preview also checks that the planned state can be saved.
+    /// When null, the preview always checks.
     /// </param>
     private async Task<UpdateResult> ApplyAsync(
         string projectDirectory,
         IReadOnlyList<ProjectConfiguration.RequestedPack> selectedRequestedRoots,
         ProjectConfiguration.RequestedPack updateRequestRoot,
         IReadOnlyList<UpdateOutcome> outcomes,
-        bool dryRun,
+        UpdateStep step,
         ScriptExecutionMode scriptMode,
         bool skipInstructions,
         bool acceptSources,
@@ -1035,14 +1042,31 @@ internal sealed class PackUpdateService(
             updateRequest = updateRequest with { ParameterValues = promptedValues };
         }
 
-        if (dryRun)
+        if (step is not UpdateStep.Apply)
         {
-            var plannedUpdate = await packLifecycleService.DryRunUpdateAsync(
-                projectDirectory,
-                selectedRequestedRoots,
-                updateRequest,
-                savesState
-            );
+            var plannedUpdate =
+                step is UpdateStep.Check
+                    ? await packLifecycleService.CheckUpdateAsync(
+                        projectDirectory,
+                        selectedRequestedRoots,
+                        updateRequest
+                    )
+                    : await packLifecycleService.DryRunUpdateAsync(
+                        projectDirectory,
+                        selectedRequestedRoots,
+                        updateRequest,
+                        savesState
+                    );
+            if (
+                step is UpdateStep.Check
+                && plannedUpdate.ErrorKind
+                    == ManifestOperationErrorKind.ExternalSourceApprovalRequired
+            )
+            {
+                // There is something to apply, and applying it asks for approval.
+                return UpdateResult.Success(outcomes);
+            }
+
             return plannedUpdate.Value is { } updatePlan
                 ? UpdateResult.Success(outcomes, updatePlan, proposedSourceSwitch)
                 : UpdateResult.FailureFrom(plannedUpdate, "Unable to plan pack update.");
@@ -1118,6 +1142,18 @@ internal sealed class PackUpdateService(
             options.SaveRemapping,
             options.AllowHiddenCharacters
         );
+
+    private enum UpdateStep
+    {
+        /// <summary>Change the project. Only this step asks for source approval.</summary>
+        Apply,
+
+        /// <summary>Plan the changes for a dry run.</summary>
+        Preview,
+
+        /// <summary>Find out before a real update whether there is anything to apply.</summary>
+        Check,
+    }
 
     internal sealed record UpdateResult(
         IReadOnlyList<UpdateOutcome> Outcomes,

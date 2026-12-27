@@ -1,0 +1,34 @@
+# Gitleaks configuration of this repository.
+# Reference: https://github.com/gitleaks/gitleaks#configuration
+
+title = "Secret scan configuration"
+
+[extend]
+# Start from the rules that are built into Gitleaks. Rules that you add below
+# with [[rules]] are checked in addition.
+useDefault = true
+
+# Allow list
+#
+# An entry here hides a finding in every scan, so keep each entry as narrow as
+# it can be and write down why it is safe. Prefer the narrowest way that fits:
+#
+# 1. One line: end the line with the comment "gitleaks:allow".
+# 2. One finding that is already in the history: add its fingerprint to a
+#    ".gitleaksignore" file. The scan prints the fingerprint.
+# 3. A value or a file that is not a secret wherever it appears: add an entry
+#    below. A path is a regular expression that is matched against the file
+#    path. A regex is matched against the secret that was found.
+#
+# A real secret that was committed is never allowed here. Revoke it and replace
+# it, because it stays readable in the history.
+#
+# Example:
+#
+# [[allowlists]]
+# description = "Sample keys in the API documentation. They open nothing."
+# paths = ['''^docs/api/samples/.*\.http$''']
+#
+# [[allowlists]]
+# description = "The well-known password of the local development database."
+# regexes = ['''^local-development-only$''']

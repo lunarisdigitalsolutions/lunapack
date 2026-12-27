@@ -1,0 +1,23 @@
+id: repository-codeowners
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add a CODEOWNERS file with a default owner for every file and commented examples for narrower rules.
+tags: [code-owners, review, governance]
+parameters:
+  defaultOwner:
+    type: string
+    required: true
+    displayName: Default owner
+    description: The user or team that owns every file without a narrower rule, such as @octocat or @example-org/maintainers.
+managedFiles:
+  - source: fragments/CODEOWNERS/repository-codeowners.txt
+    target: .github/CODEOWNERS
+    template: true
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

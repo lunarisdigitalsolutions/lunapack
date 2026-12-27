@@ -70,7 +70,9 @@ defaults and explicit values; the preview fails if a required parameter remains
 unresolved. Initialization and source registration do write `lunapack.yml` and
 `lunapack-lock.yml` in the fixture.
 
-When a pack declares additional Git sources, add `--accept-sources` only after
+When a pack declares additional Git sources, `luna install` and `luna update` fail
+in a noninteractive job until the sources are approved. This also applies when a
+new pack version adds or changes a source. Add `--accept-sources` only after
 reviewing them. It approves conflict-free source additions; it does not bypass
 Git authentication, path validation, lifecycle trust, or rollback.
 
@@ -143,10 +145,10 @@ implemented on the development line. Check the release notes and installed help
 before relying on them. Their contracts and restrictions are documented in
 [strict audit JSON](advanced/audit-and-recover.md#read-strict-findings-as-json)
 and [lifecycle plans](cli/commands/lifecycle.md#read-a-plan-as-json).
-In particular, update previews requiring a new source need `--accept-sources`;
-this is not proof that the real update stops at the same place. Source switches
-still require interactive confirmation. These changes do not make a preview an
-authorization to apply.
+Install and update previews can plan a new external source without accepting it;
+the real operation still requires approval. A preview is not proof that the real
+update stops at the same place. Source switches still require interactive
+confirmation. These changes do not make a preview an authorization to apply.
 
 ## Handle results
 

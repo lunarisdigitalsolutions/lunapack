@@ -357,7 +357,6 @@ public sealed class PackPlanJsonMapperTests
     [Arguments("ExistingTarget", "plan.conflict.target-exists", "file")]
     [Arguments("FailedMerge", "plan.conflict.merge-failed", "file")]
     [Arguments("SourceIdentifierConflict", "plan.source.identifier-conflict", "source")]
-    [Arguments("SourceApprovalRequired", "plan.source.approval-required", "source")]
     [Arguments("SourceDrift", "plan.source.drift", "source")]
     [Arguments("PackAlreadyInstalled", "plan.pack.already-installed", "pack")]
     [Arguments("PackNotInstalled", "plan.pack.not-installed", "pack")]

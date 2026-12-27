@@ -57,6 +57,14 @@ this state. An update that would save nothing SHALL NOT be checked.
   `1`
 - **AND** a JSON plan is `rejected` with the finding `plan.state.invalid`
 
+#### Scenario: Preview a source-only update that exceeds a limit
+
+- **WHEN** a named or all-packs update would only add an external source, and
+  the resulting project configuration exceeds its resource limit
+- **THEN** the preview and an update with source approval fail with the same
+  message and exit code `1`
+- **AND** a JSON plan is `rejected` with the finding `plan.state.invalid`
+
 ### Requirement: Limit JSON lifecycle output to one dry run
 
 `luna install`, `luna update`, and `luna uninstall` SHALL reject

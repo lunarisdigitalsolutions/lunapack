@@ -13,7 +13,6 @@ internal enum PackPlanRejectionKind
     ExistingTarget,
     FailedMerge,
     SourceIdentifierConflict,
-    SourceApprovalRequired,
     SourceDrift,
     PackAlreadyInstalled,
     PackNotInstalled,
