@@ -19,6 +19,10 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- `luna install` can now add an installed dependency as a requested pack at its
+  locked release without changing the lock, managed files, local edits, or hook
+  history. `--dry-run` previews the addition, and incompatible requests explain
+  how to proceed.
 - `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
   `luna publish` now work with a pack whose external Git source holds many
   files under its source path, also with `--dry-run`. Before, they failed as

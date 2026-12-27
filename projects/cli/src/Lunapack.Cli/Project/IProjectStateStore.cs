@@ -18,6 +18,11 @@ internal interface IProjectStateStore
 
     Task<ManifestOperationResult<bool>> SaveAsync(string projectDirectory, ProjectState state);
 
+    Task<ManifestOperationResult<bool>> SaveConfigurationAsync(
+        string projectDirectory,
+        ProjectState state
+    );
+
     Task<ManifestOperationResult<bool>> SaveAllowingUnavailableSourcesAsync(
         string projectDirectory,
         ProjectState state

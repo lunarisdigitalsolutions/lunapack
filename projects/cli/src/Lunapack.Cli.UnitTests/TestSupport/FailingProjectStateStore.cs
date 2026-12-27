@@ -23,6 +23,11 @@ internal sealed class FailingProjectStateStore(IProjectStateStore inner) : IProj
         ProjectState state
     ) => Task.FromResult(ManifestOperationResult<bool>.Failure("Simulated state write failure."));
 
+    public Task<ManifestOperationResult<bool>> SaveConfigurationAsync(
+        string projectDirectory,
+        ProjectState state
+    ) => Task.FromResult(ManifestOperationResult<bool>.Failure("Simulated state write failure."));
+
     public Task<ManifestOperationResult<bool>> SaveAllowingUnavailableSourcesAsync(
         string projectDirectory,
         ProjectState state

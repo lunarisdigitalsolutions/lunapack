@@ -17,4 +17,4 @@ internal sealed record PreparedPackInstallation(
     GitPackMaterialization Materialization,
     ExternalSourceMaterialization ExternalMaterialization,
     ExternalSourceRequirementPlan ExternalSources
-);
+) : PreparedInstall;

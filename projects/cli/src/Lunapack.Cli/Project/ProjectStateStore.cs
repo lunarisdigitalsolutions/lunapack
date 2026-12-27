@@ -240,6 +240,41 @@ internal sealed class ProjectStateStore(
         ProjectState state
     ) => await SaveAsync(projectDirectory, state, allowUnconfiguredLockSources: false);
 
+    public async Task<ManifestOperationResult<bool>> SaveConfigurationAsync(
+        string projectDirectory,
+        ProjectState state
+    )
+    {
+        var prepared = await PrepareForSaveAsync(
+            projectDirectory,
+            state,
+            allowUnconfiguredLockSources: false
+        );
+        if (prepared.Value is not { } preparedState)
+        {
+            return ManifestOperationResult<bool>.Failure(prepared.Error!, prepared.ErrorKind);
+        }
+
+        var path = GetDocumentPath(projectDirectory, ConfigurationFileName);
+        try
+        {
+            ProjectMutationPathSecurity.EnsureNoAliases(_fileSystem, projectDirectory, path);
+            ProjectMutationPathSecurity.ReplaceFile(
+                _fileSystem,
+                projectDirectory,
+                path,
+                Encoding.UTF8.GetBytes(preparedState.Contents.Configuration)
+            );
+            return ManifestOperationResult<bool>.Success(true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                $"Unable to write project configuration: {exception.Message}"
+            );
+        }
+    }
+
     public async Task<ManifestOperationResult<bool>> ValidateForSaveAsync(
         string projectDirectory,
         ProjectState state
