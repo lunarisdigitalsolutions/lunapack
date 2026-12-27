@@ -27,24 +27,27 @@ the contribution to work.
 
 ## Which way applies to which file
 
-| File                       | Core pack                               | Way                                              |
-| -------------------------- | --------------------------------------- | ------------------------------------------------ |
-| `.gitignore`               | None needed                             | `merge:section`                                  |
-| `.gitattributes`           | None needed                             | `merge:section`                                  |
-| `.editorconfig`            | None needed                             | `merge:section`                                  |
-| `package.json`             | None needed                             | `merge:json`                                     |
-| `AGENTS.md`                | None needed                             | `merge:section`                                  |
-| `README.md`                | None needed                             | `merge:section`                                  |
-| `.husky/pre-commit`        | `husky`                                 | Fragments in `.husky/pre-commit.d/`              |
-| `.husky/commit-msg`        | `husky-commitlint`                      | Fragments in `.husky/commit-msg.d/`              |
-| `Directory.Build.props`    | The pack that sets up the build         | Fragments in `eng/build/`, loaded by `Import`    |
-| `Directory.Packages.props` | The pack that sets up central packaging | Fragments in `eng/packages/`, loaded by `Import` |
-| Root task scripts          | `repository-tasks`                      | Fragments in `eng/tasks/<task>.d/`               |
-| `cspell.json`              | None needed                             | `merge:json`                                     |
-| `.remarkrc.json`           | None needed                             | `merge:json`                                     |
-| `index.md` below `docs/`   | None needed                             | `merge:section`                                  |
-| `SECURITY.md`              | None needed                             | `merge:section`                                  |
-| `.github/CODEOWNERS`       | None needed                             | `merge:section`                                  |
+| File                              | Core pack                               | Way                                              |
+| --------------------------------- | --------------------------------------- | ------------------------------------------------ |
+| `.gitignore`                      | None needed                             | `merge:section`                                  |
+| `.gitattributes`                  | None needed                             | `merge:section`                                  |
+| `.editorconfig`                   | None needed                             | `merge:section`                                  |
+| `package.json`                    | None needed                             | `merge:json`                                     |
+| `AGENTS.md`                       | None needed                             | `merge:section`                                  |
+| `README.md`                       | None needed                             | `merge:section`                                  |
+| `.husky/pre-commit`               | `husky`                                 | Fragments in `.husky/pre-commit.d/`              |
+| `.husky/commit-msg`               | `husky-commitlint`                      | Fragments in `.husky/commit-msg.d/`              |
+| `Directory.Build.props`           | The pack that sets up the build         | Fragments in `eng/build/`, loaded by `Import`    |
+| `Directory.Packages.props`        | The pack that sets up central packaging | Fragments in `eng/packages/`, loaded by `Import` |
+| Root task scripts                 | `repository-tasks`                      | Fragments in `eng/tasks/<task>.d/`               |
+| `cspell.json`                     | None needed                             | `merge:json`                                     |
+| `.remarkrc.json`                  | None needed                             | `merge:json`                                     |
+| `index.md` below `docs/`          | None needed                             | `merge:section`                                  |
+| `SECURITY.md`                     | None needed                             | `merge:section`                                  |
+| `.github/CODEOWNERS`              | None needed                             | `merge:section`                                  |
+| `CLAUDE.md`                       | None needed                             | `merge:section`                                  |
+| `.github/copilot-instructions.md` | None needed                             | `merge:section`                                  |
+| `.mcp.json`, `.vscode/mcp.json`   | None needed                             | `merge:json`                                     |
 
 Prefer `merge:section` over `merge:lines` for text files. Luna removes a marker
 section on uninstall, but it leaves merged lines and merged JSON values in the
@@ -129,6 +132,21 @@ the whole file. The page of
 says how the two packs install together. Files that a project maintains after
 the install, such as `.gitleaks.toml` or a licence policy, are not shared:
 the pack that owns one copies it with `skip-if-exists`.
+
+### Agent files: rules in one file, pointers in the others
+
+`agent-instructions` adds general rules to `AGENTS.md` as a marked section.
+A pack with rules for one technology adds its own section to `AGENTS.md`,
+and never to `CLAUDE.md` or `.github/copilot-instructions.md`: those two
+files hold only the import and the pointer to `AGENTS.md`. The section of
+`agent-instructions` brings the title of the file, so a pack that needs the
+title above its section is installed after it.
+
+`agent-mcp-config` merges the key with the server list into `.mcp.json` and
+`.vscode/mcp.json`. A pack that adds a server merges one entry under that
+key, with an exact version and without a secret. The page of
+[`agent-mcp-config`](../reference/packs/agent-mcp-config.md) has the two
+formats.
 
 ### `cspell.json` and `.remarkrc.json`: lists that grow
 

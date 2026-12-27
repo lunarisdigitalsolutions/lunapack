@@ -241,6 +241,14 @@ const sidebars = {
                 'packs/reference/packs/github-workflow-hygiene',
                 'packs/reference/packs/github-required-check'
               ]
+            },
+            {
+              type: 'category',
+              label: 'Coding agents',
+              items: [
+                'packs/reference/packs/agent-instructions',
+                'packs/reference/packs/agent-mcp-config'
+              ]
             }
           ]
         }
