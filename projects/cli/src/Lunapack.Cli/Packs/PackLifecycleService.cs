@@ -281,6 +281,13 @@ internal sealed class PackLifecycleService(
                 );
             }
 
+            var plan = preparedInstallation.UpdatePlan with
+            {
+                Lifecycle = dryRunLifecycle,
+                ExternalSources = preparedInstallation.ExternalSources,
+            };
+            installationRequest.Trace?.UpdatePlan = plan;
+
             var preflight = await PreflightPreviewAsync(projectDirectory, preparedInstallation);
             if (!preflight.IsSuccess)
             {
@@ -293,11 +300,7 @@ internal sealed class PackLifecycleService(
             return ManifestOperationResult<PackInstallDryRunResult>.Success(
                 new PackInstallDryRunResult(
                     preparedInstallation.SelectedRelease,
-                    preparedInstallation.UpdatePlan with
-                    {
-                        Lifecycle = dryRunLifecycle,
-                        ExternalSources = preparedInstallation.ExternalSources,
-                    },
+                    plan,
                     preparedInstallation.SourceSelection
                 )
             );
@@ -1252,6 +1255,7 @@ internal sealed class PackLifecycleService(
                 Lifecycle = dryRunLifecycle,
                 ExternalSources = preparedUpdate.ExternalSources,
             };
+            updateRequest.Trace?.UpdatePlan = plan;
             var isPreview = consentMode == ExternalSourceConsentMode.Preview;
             if (isPreview && savesState?.Invoke(plan) is not false)
             {

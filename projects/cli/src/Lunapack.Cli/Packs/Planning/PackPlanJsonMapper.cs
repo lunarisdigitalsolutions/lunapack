@@ -110,7 +110,7 @@ internal static class PackPlanJsonMapper
             PackPlanFileJsonMapper.MapRemappings(files.Remappings),
             PackPlanFileJsonMapper.MapFiles(files),
             sources,
-            MapHooks(plan?.Lifecycle),
+            MapHooks(files.Lifecycle),
             requestedId,
             failure,
             areHooksUnavailable: false

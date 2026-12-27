@@ -87,11 +87,11 @@ are omitted when no pack was renamed.
 ## Preview and failure behavior
 
 Dry runs do not write files or project state and do not execute lifecycle
-scripts. Required parameters, hidden Unicode findings, external source approval,
-resource limits, conflicts, project policy, and trust policies can stop planning before
-mutation. A preview also fails when the resulting `lunapack.yml` or
-`lunapack-lock.yml` could not be saved, for example because it exceeds a resource
-limit.
+scripts. Missing required parameters, hidden Unicode findings, unavailable
+sources, resource limits, file conflicts, and blocking project policy can reject
+a preview. A preview also fails when the resulting `lunapack.yml` or
+`lunapack-lock.yml` exceeds a resource limit or otherwise cannot be saved.
+Approval to add a new external source is required when you apply the change.
 
 ## Read a plan as JSON
 
@@ -196,7 +196,8 @@ Exit codes are the same as for a text preview. Check `outcome` too, because a
 `complete` is `true` only for `planned`. It does not mean that the command runs
 without questions. Check these entries before you run it in a script:
 
-- A source with `change: "add"` needs `--accept-sources`.
+- For a source with `change: "add"`, approve it at the real command's prompt or
+  pass `--accept-sources` to the real command.
 - A source with `change: "switch"` can only be confirmed in a terminal.
   `--accept-sources` does not confirm it, and without a terminal the update
   fails. The plan then has the finding `plan.source.switch-confirmation-required`.
@@ -347,11 +348,11 @@ finding for the script mode has the kind `policy-subject` with the waiver value.
 - Files, sources, and settings can change after the preview. The real command
   plans again. It can also fail later, for example in a script or when a file
   cannot be written.
-- Install and update previews can plan changes from a new external source without
-  `--accept-sources`. They fetch its content into a temporary folder and remove
-  it before returning. A complete preview returns `planned` and exit code `0`,
-  with `approvalRequired: true` for the new source. To apply the change, approve
-  the source interactively or pass `--accept-sources` to the real command.
+- Install and update previews can fetch a new external source into a temporary
+  folder to plan file changes. They remove the folder before returning and never
+  ask for or record source approval. A complete preview returns `planned` and
+  exit code `0`, with `approvalRequired: true` for the new source even if you
+  pass `--accept-sources` to the preview.
 - Earlier LunaPack versions reject `--format` for these commands.
 
 Within schema version 1, new fields, enum values, and finding codes are

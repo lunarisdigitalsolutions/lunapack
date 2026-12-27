@@ -171,17 +171,42 @@ public sealed class PackPlanRejectionTests
         using var workspace = await CreateWorkspaceAsync();
         WritePack(workspace, "owner", "shared.txt");
         await RunAsync(workspace, "install", "owner");
-        WritePack(workspace, "owner", $"{new string('a', 100)}.txt", version: "2.0.0");
-        WritePack(workspace, "example", "example.txt");
+        WritePack(
+            workspace,
+            "owner",
+            $"{new string('a', 100)}.txt",
+            "hooks:\n  preUpdate:\n    - type: script\n      command: echo\n",
+            version: "2.0.0"
+        );
+        WritePack(
+            workspace,
+            "example",
+            "example.txt",
+            "hooks:\n  preInstall:\n    - type: script\n      command: echo\n"
+        );
         var limit = new FileInfo(Path.Combine(workspace.Path, "lunapack-lock.yml")).Length + 50;
         await RunAsync(workspace, "config", "set", "resource-limits.lock-file-bytes", $"{limit}");
         var error = $"lunapack-lock.yml serialized content exceeds its {limit} byte limit";
         var expected = new PackPlanRejection(PackPlanRejectionKind.InvalidState);
         var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
 
-        var install = await PreviewInstallAsync(workspace, "example");
+        var installTrace = new PackPlanTrace();
+        var updateTrace = new PackPlanTrace();
+        var install = await CreateLifecycleService(workspace)
+            .DryRunInstallAsync(
+                workspace.Path,
+                CreateRequest("example") with
+                {
+                    Trace = installTrace,
+                }
+            );
         var update = await CreateUpdateService(workspace)
-            .UpdateAsync(workspace.Path, null, dryRun: true);
+            .UpdateAsync(
+                workspace.Path,
+                null,
+                dryRun: true,
+                options: new PackUpdateOptions { Trace = updateTrace }
+            );
         var unsaved = await CreateLifecycleService(workspace)
             .DryRunUpdateAsync(
                 workspace.Path,
@@ -192,8 +217,10 @@ public sealed class PackPlanRejectionTests
 
         await Assert.That(install.Error).Contains(error);
         await Assert.That(install.Rejection).IsEqualTo(expected);
+        await Assert.That(installTrace.UpdatePlan?.Lifecycle?.PreMutation.Count).IsEqualTo(1);
         await Assert.That(update.Error).Contains(error);
         await Assert.That(update.Rejection).IsEqualTo(expected);
+        await Assert.That(updateTrace.UpdatePlan?.Lifecycle?.PreMutation.Count).IsEqualTo(1);
         await Assert.That(unsaved.IsSuccess).IsTrue();
         await Assert
             .That(await workspace.Application.RunAsync(["install", "example"], workspace.Path))

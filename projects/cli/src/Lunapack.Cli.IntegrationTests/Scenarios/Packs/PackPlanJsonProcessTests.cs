@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
@@ -38,6 +39,107 @@ public sealed class PackPlanJsonProcessTests
     [Arguments("uninstall-kept-dependency")]
     public Task Plan_WhenFormatIsJson_MatchesDocumentTextPreviewAndRealCommand(string name) =>
         AssertPlanAsync(name);
+
+    [Test]
+    public async Task Update_WhenSourceSwitchHasAFileConflict_KeepsTheSwitchInTheRejectedPlan()
+    {
+        using var scenario = await PackPlanScenario.CreateAsync("update-source-switch");
+        var directory = scenario.Workspace.Path;
+        File.AppendAllText(
+            Path.Combine(directory, "second", "base", "pack.yml"),
+            "  - source: base.txt\n    target: occupied.txt\n"
+        );
+        File.WriteAllText(Path.Combine(directory, "occupied.txt"), "written by the user");
+        var before = WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(directory));
+
+        var json = await CliProcess.InvokeAsync(
+            directory,
+            [.. scenario.Command, "--dry-run", "--format", "json", .. scenario.Consent]
+        );
+
+        await Assert.That(json.ExitCode).IsEqualTo(1).Because(json.StandardError);
+        using var document = JsonDocument.Parse(json.StandardOutput);
+        var plan = document.RootElement.GetProperty("result");
+        await Assert.That(plan.GetProperty("outcome").GetString()).IsEqualTo("rejected");
+        var findings = document
+            .RootElement.GetProperty("findings")
+            .EnumerateArray()
+            .Select(finding =>
+                $"{finding.GetProperty("code").GetString()} ({finding.GetProperty("disposition").GetString()})"
+            );
+        await Assert
+            .That(findings)
+            .IsEquivalentTo([
+                "plan.conflict.unmanaged-target (blocking)",
+                "plan.source.switch-confirmation-required (report-only)",
+            ]);
+        var sources = plan.GetProperty("sources");
+        await Assert.That(sources.GetArrayLength()).IsEqualTo(1);
+        var source = sources[0];
+        await Assert.That(source.GetProperty("change").GetString()).IsEqualTo("switch");
+        await Assert.That(source.GetProperty("packId").GetString()).IsEqualTo("base");
+        await Assert.That(source.GetProperty("name").GetString()).IsEqualTo("second");
+        await Assert.That(source.GetProperty("previousName").GetString()).IsEqualTo("local");
+        await Assert.That(source.GetProperty("approvalRequired").GetBoolean()).IsTrue();
+        await Assert
+            .That(WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(directory)))
+            .IsEqualTo(before);
+    }
+
+    [Test]
+    [Arguments("install-hook-confirmation", "install")]
+    [Arguments("update-hook-confirmation", "update")]
+    public async Task Plan_WhenResultingStateIsTooLarge_KeepsComputedHookDispositions(
+        string name,
+        string command
+    )
+    {
+        using var scenario = await PackPlanScenario.CreateAsync(name);
+        var directory = scenario.Workspace.Path;
+        var lockFile = new FileInfo(Path.Combine(directory, "lunapack-lock.yml"));
+        var lockSize = lockFile.Exists ? lockFile.Length : 0;
+        await PackPlanScenario.RunAsync(
+            directory,
+            "config",
+            "set",
+            "resource-limits.lock-file-bytes",
+            Math.Max(190, lockSize).ToString(CultureInfo.InvariantCulture)
+        );
+        var before = WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(directory));
+
+        var json = await CliProcess.InvokeAsync(
+            directory,
+            [.. scenario.Command, "--dry-run", "--format", "json", .. scenario.Consent]
+        );
+        var actual = await CliProcess.InvokeAsync(
+            directory,
+            [.. scenario.Command, .. scenario.Consent]
+        );
+
+        await Assert.That(json.ExitCode).IsEqualTo(1).Because(json.StandardError);
+        using var document = JsonDocument.Parse(json.StandardOutput);
+        var plan = document.RootElement.GetProperty("result");
+        await Assert.That(plan.GetProperty("outcome").GetString()).IsEqualTo("rejected");
+        var finding = document.RootElement.GetProperty("findings").EnumerateArray().Single();
+        await Assert.That(finding.GetProperty("code").GetString()).IsEqualTo("plan.state.invalid");
+        var hooks = plan.GetProperty("hooks")
+            .EnumerateArray()
+            .Select(hook =>
+                $"{hook.GetProperty("event").GetString()}: {hook.GetProperty("disposition").GetString()}"
+            );
+        await Assert
+            .That(string.Join('\n', hooks))
+            .IsEqualTo(
+                $"pre-{command}: allowed\npre-{command}: shown\npost-{command}: allowed\npost-{command}: shown"
+            );
+        await Assert.That(actual.ExitCode).IsEqualTo(1).Because(actual.StandardError);
+        await Assert
+            .That(ReadErrors(actual))
+            .Contains("lunapack-lock.yml serialized content exceeds its");
+        await Assert
+            .That(WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(directory)))
+            .IsEqualTo(before);
+    }
 
     [Test]
     [NotInParallel(nameof(GitProcess))]
