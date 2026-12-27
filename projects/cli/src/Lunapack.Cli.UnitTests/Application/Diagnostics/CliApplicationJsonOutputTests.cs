@@ -428,7 +428,7 @@ public sealed class CliApplicationJsonOutputTests
     {
         using var workspace = new TestWorkspace();
         await AddLocalPackAsync(workspace, createSourceFile: true);
-        var invalid = Path.Combine(workspace.Path, "source", "invalid");
+        var invalid = Path.Combine(workspace.Path, "source", "token=secretvalue");
         Directory.CreateDirectory(invalid);
         await File.WriteAllTextAsync(
             Path.Combine(invalid, "pack.yml"),
@@ -449,9 +449,53 @@ public sealed class CliApplicationJsonOutputTests
         var packs = document.RootElement.GetProperty("result").GetProperty("packs");
         await Assert.That(packs.GetArrayLength()).IsEqualTo(1);
         await Assert.That(packs[0].GetProperty("id").GetString()).IsEqualTo("example");
-        await Assert.That(error.ToString()).Contains("invalid/pack.yml");
-        await Assert.That(error.ToString()).Contains("YAML is malformed");
+        await Assert.That(error.ToString()).Contains("identifier");
+        await Assert.That(error.ToString()).Contains("malformed or contains an invalid field type");
         await Assert.That(error.ToString()).DoesNotContain("secret-value");
+        await Assert.That(error.ToString()).DoesNotContain("secretvalue");
+        await Assert.That(error.ToString()).DoesNotContain(workspace.Path);
+    }
+
+    [Test]
+    public async Task Scenario_DiscoverJsonWithValidationIssues_ReportsSafeCategories()
+    {
+        using var workspace = new TestWorkspace();
+        await AddLocalPackAsync(workspace, createSourceFile: true);
+        var invalid = Path.Combine(workspace.Path, "source", "invalid");
+        Directory.CreateDirectory(invalid);
+        await File.WriteAllTextAsync(
+            Path.Combine(invalid, "pack.yml"),
+            """
+            id: secret-id
+            version: 1.0.0
+            managedFiles:
+              - source: secret-file
+                target: target
+                strategy:
+                  type: secret-strategy
+                  method: secret-method
+            """
+        );
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["discover", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsZero();
+        using var document = JsonDocument.Parse(output.ToString());
+        await Assert
+            .That(document.RootElement.GetProperty("result").GetProperty("packs").GetArrayLength())
+            .IsEqualTo(1);
+        var warning = error.ToString().ReplaceLineEndings("");
+        await Assert.That(warning).Contains("fields are missing.");
+        await Assert.That(warning).Contains("strategy is unsupported.");
+        await Assert.That(warning).Contains("Referenced pack");
+        await Assert.That(error.ToString()).DoesNotContain("secret-");
         await Assert.That(error.ToString()).DoesNotContain(workspace.Path);
     }
 

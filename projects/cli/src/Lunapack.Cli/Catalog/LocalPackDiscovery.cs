@@ -1,4 +1,6 @@
 using System.IO.Abstractions;
+using System.Security.Cryptography;
+using System.Text;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
@@ -63,6 +65,16 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
                     discovered.Error ?? "Local pack manifest exceeds its configured byte limit.",
                     discovered.ErrorKind
                 );
+            }
+
+            if (!discovered.IsSuccess)
+            {
+                WarnIgnoredManifest(
+                    sourcePath,
+                    manifestPath,
+                    "Manifest or pack files could not be read."
+                );
+                continue;
             }
 
             if (discovered.Value is { } pack)
@@ -151,22 +163,8 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
             || !NuGetVersion.TryParse(pack.Version, out var version)
         )
         {
-            var relativePath = _fileSystem.Path.GetRelativePath(sourcePath, manifestPath);
-            var safePath = string.Concat(
-                    relativePath
-                        .Take(200)
-                        .Select(c =>
-                            char.IsAsciiLetterOrDigit(c) || c is '/' or '\\' or '.' or '-' or '_'
-                                ? c
-                                : '_'
-                        )
-                )
-                .Replace('\\', '/');
-            var reason = validation.DiscoveryReason
-                ?? "Manifest validation failed; check its fields and referenced files.";
-            _console.Warning(
-                $"Ignoring invalid pack manifest '{safePath}': {reason} Run 'luna pack validate' in the pack directory."
-            );
+            var reason = validation.DiscoveryReason ?? GetValidationReason(validation.Issues);
+            WarnIgnoredManifest(sourcePath, manifestPath, reason);
             return ManifestOperationResult<CatalogPack?>.Success(null);
         }
 
@@ -185,6 +183,63 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
                     ManifestByteCount: validation.ManifestByteCount
                 )
         );
+    }
+
+    private void WarnIgnoredManifest(string sourcePath, string manifestPath, string reason)
+    {
+        var relativePath = _fileSystem.Path.GetRelativePath(sourcePath, manifestPath);
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(relativePath));
+        var identifier = Convert.ToHexString(digest)[..12];
+        _console.Warning(
+            $"Ignoring invalid pack manifest (identifier {identifier}): {reason} Run 'luna pack validate' in the pack directory."
+        );
+    }
+
+    private static string GetValidationReason(IReadOnlyList<string> issues)
+    {
+        var categories = new List<string>();
+        if (
+            issues.Any(issue =>
+                issue
+                    is "Pack id is required."
+                        or "Pack version is required."
+                        or "Pack author is required."
+                        or "Pack license is required."
+                        or "Managed file target is required."
+                        or "Managed file is required."
+            )
+        )
+        {
+            categories.Add("Required fields are missing.");
+        }
+
+        if (
+            issues.Contains(
+                "Managed file strategy has an invalid type and method combination.",
+                StringComparer.Ordinal
+            )
+        )
+        {
+            categories.Add("A managed file strategy is unsupported.");
+        }
+
+        if (
+            issues.Any(issue =>
+                issue.StartsWith("Pack '", StringComparison.Ordinal)
+                && (
+                    issue.EndsWith("' is unavailable.", StringComparison.Ordinal)
+                    || issue.EndsWith("' contains no files.", StringComparison.Ordinal)
+                    || issue.EndsWith("' matches no files.", StringComparison.Ordinal)
+                )
+            )
+        )
+        {
+            categories.Add("Referenced pack files are missing.");
+        }
+
+        return categories.Count > 0
+            ? string.Join(" ", categories)
+            : "Manifest validation failed; check its fields and referenced files.";
     }
 
     private ManifestOperationResult<List<string>> EnumerateManifestPaths(
