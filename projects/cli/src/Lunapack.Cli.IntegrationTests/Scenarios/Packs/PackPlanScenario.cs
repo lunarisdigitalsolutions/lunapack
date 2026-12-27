@@ -148,6 +148,11 @@ internal sealed class PackPlanScenario : IDisposable
                 RealError = "lunapack-lock.yml serialized content exceeds its",
             },
             "update-no-changes" => new() { Command = ["update"] },
+            "update-hook-confirmation" => new()
+            {
+                Command = ["update", "hooked"],
+                Consent = ["--scripts", "run"],
+            },
             "update-files" => new()
             {
                 Command = ["update", "--parameter", $"token={ParameterSentinel}"],
@@ -234,6 +239,10 @@ internal sealed class PackPlanScenario : IDisposable
                 );
                 WriteProjectFile("second/base/base.txt", "base 2.0.0");
                 await RunAsync(Workspace.Path, "sources", "add", "local", "second", "second");
+                return;
+            case "update-hook-confirmation":
+                await RunAsync(Workspace.Path, "install", "hooked", "--scripts", "skip");
+                WriteHooked("1.0.100");
                 return;
             case "install-state-too-large":
                 await RunAsync(

@@ -60,6 +60,8 @@ Update this section before creating a release tag.
 
 - A rejected JSON update plan now retains a selected pack source switch and its
   confirmation warning alongside the reason for rejection.
+- Rejected JSON install and update plans retain hook dispositions when the
+  resulting project state cannot be saved.
 - `luna update` and `luna outdated` now detect when an installed release starts
   requiring its first external source without changing version.
 - `luna install --dry-run` and `luna update --dry-run` now fail with the error of
