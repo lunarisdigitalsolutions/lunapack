@@ -55,7 +55,13 @@ internal sealed class CliConsole(
 
     public void Render(IRenderable renderable) => ansiConsole.Write(renderable);
 
-    public bool Confirm(string prompt, bool defaultValue = true)
+    /// <summary>
+    /// Asks for a confirmation. Enter selects the default. An unreadable answer declines.
+    /// </summary>
+    public bool Confirm(string prompt, bool defaultValue) =>
+        ReadAnswer(prompt, defaultValue, unreadableValue: false);
+
+    private bool ReadAnswer(string prompt, bool defaultValue, bool unreadableValue)
     {
         var defaultChoice = defaultValue ? "Y" : "N";
         ansiConsole.Markup(
@@ -64,16 +70,16 @@ internal sealed class CliConsole(
         var response = ansiConsole.Input.ReadKey(intercept: false);
         ansiConsole.WriteLine();
 
-        return response is null || response.Value.Key == ConsoleKey.Enter
-            ? defaultValue
-            : response.Value.KeyChar is 'y' or 'Y';
+        return response switch
+        {
+            null => unreadableValue,
+            { Key: ConsoleKey.Enter } => defaultValue,
+            { KeyChar: 'y' or 'Y' } => true,
+            _ => false,
+        };
     }
 
-    public bool ConfirmWithDetails(
-        string prompt,
-        IEnumerable<string> details,
-        bool defaultValue = true
-    )
+    public bool ConfirmWithDetails(string prompt, IEnumerable<string> details, bool defaultValue)
     {
         WriteDetails(details);
         return Confirm(prompt, defaultValue);
@@ -114,9 +120,10 @@ internal sealed class CliConsole(
             PackParameterType.String => ansiConsole.Prompt(
                 CreateTextPrompt(prompt, parameter.Definition.Default as string)
             ),
-            PackParameterType.Bool => Confirm(prompt, parameter.Definition.Default as bool? ?? true)
-                .ToString()
-                .ToLowerInvariant(),
+            PackParameterType.Bool => PromptBoolean(
+                prompt,
+                parameter.Definition.Default as bool? ?? true
+            ),
             PackParameterType.Enum => ansiConsole.Prompt(
                 new SelectionPrompt<string>()
                     .Title(prompt)
@@ -176,6 +183,10 @@ internal sealed class CliConsole(
                 .Spinner(Spinner.Known.Dots)
                 .StartAsync(Sanitize(description), _ => action())
             : action();
+
+    // A parameter value is not a consent decision, so an unreadable answer keeps the default.
+    private string PromptBoolean(string prompt, bool defaultValue) =>
+        ReadAnswer(prompt, defaultValue, unreadableValue: defaultValue) ? "true" : "false";
 
     private bool IsEnabled(CliLogLevel level) => level >= minimumLevel;
 

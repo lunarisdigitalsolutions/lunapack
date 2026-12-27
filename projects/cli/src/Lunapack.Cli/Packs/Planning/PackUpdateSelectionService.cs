@@ -347,7 +347,7 @@ internal sealed class PackUpdateSelectionService(
                 continue;
             }
 
-            var preview = await packLifecycleService.DryRunUpdateAsync(
+            var preview = await packLifecycleService.CheckUpdateAsync(
                 projectDirectory,
                 state.Configuration.Packs,
                 new PackInstallationRequest(
@@ -361,7 +361,10 @@ internal sealed class PackUpdateSelectionService(
             );
             if (preview.Value is not { } plan)
             {
-                var reason = GetExternalSourceFailureReason(preview.Error);
+                var reason =
+                    preview.ErrorKind == ManifestOperationErrorKind.ExternalSourceApprovalRequired
+                        ? "external source approval required"
+                        : GetExternalSourceFailureReason(preview.Error);
                 if (reason is null)
                 {
                     return ManifestOperationResult<IReadOnlyList<AvailablePackUpdate>>.Failure(

@@ -1,0 +1,7 @@
+# Existing Dependabot configuration that must stay.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly

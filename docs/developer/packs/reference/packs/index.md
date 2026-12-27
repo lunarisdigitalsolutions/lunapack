@@ -6,6 +6,16 @@ has, how it shares files with other packs, and what uninstall leaves behind.
 The [maintained pack catalog][catalog] lists every pack. A pack has a page here
 once its behavior needs more than the one-line description in the catalog.
 
+## Starters
+
+A starter sets up a new project of one kind with one command. It combines
+foundations and single packs, and adds no file of its own.
+
+- [`starter-repository`](starter-repository.md): a new repository on GitHub
+  with the three foundations below, the pull request checks, the protection
+  of the default branch as a file, dependency updates, and instructions for
+  coding agents.
+
 ## Repository foundation
 
 Install [`foundation-repository`](foundation-repository.md) to set up a
@@ -74,7 +84,9 @@ GitHub Actions, and you install them next to it:
 ## GitHub governance and CI
 
 These packs set up how a repository on GitHub is reviewed, merged, and kept
-up to date. Each pack installs on its own, and no composite combines them.
+up to date. Each pack installs on its own, and
+[`starter-repository`](starter-repository.md) installs them together, with
+one of the two update tools, and with the code owners when you name an owner.
 None of them changes a setting on GitHub during the install.
 
 Review:
@@ -116,8 +128,8 @@ wait for, or fail on, the other. The page of `github-required-check`
 ## Coding agents
 
 These packs set up what a coding agent reads from a repository. Each pack
-installs on its own, and no composite combines them. They do not depend on
-one agent or one platform.
+installs on its own, and [`starter-repository`](starter-repository.md)
+installs both. They do not depend on one agent or one platform.
 
 - [`agent-instructions`](agent-instructions.md): `AGENTS.md` as the one file
   with instructions, with an import in `CLAUDE.md` and a pointer for GitHub
