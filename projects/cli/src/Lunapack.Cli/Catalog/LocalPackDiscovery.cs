@@ -189,10 +189,59 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
     {
         var relativePath = _fileSystem.Path.GetRelativePath(sourcePath, manifestPath);
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes(relativePath));
-        var identifier = Convert.ToHexString(digest)[..12];
+        var opaqueIdentifier = Convert.ToHexString(digest)[..12];
+        var parts = relativePath.Split([
+            _fileSystem.Path.DirectorySeparatorChar,
+            _fileSystem.Path.AltDirectorySeparatorChar,
+        ]);
+        var directories = parts[..^1];
+        var identifier =
+            directories.Length is > 0 and <= 3 && directories.All(IsSafeDirectoryName)
+                ? $"pack directory {string.Join("/", directories)}"
+                : $"identifier {opaqueIdentifier}";
         _console.Warning(
-            $"Ignoring invalid pack manifest (identifier {identifier}): {reason} Run 'luna pack validate' in the pack directory."
+            $"Ignoring invalid pack manifest ({identifier}): {reason} Run 'luna pack validate' in the pack directory."
         );
+    }
+
+    private static bool IsSafeDirectoryName(string name)
+    {
+        if (
+            name.Length <= 16
+            && name.Count(c => c == '.') == 2
+            && name.Split('.')
+                .All(part => part.Length is > 0 and <= 3 && part.All(char.IsAsciiDigit))
+        )
+        {
+            return true;
+        }
+
+        if (name.Length is < 1 or > 32 || !char.IsAsciiLetterLower(name[0]))
+        {
+            return false;
+        }
+
+        if (name.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '-'))
+        {
+            return false;
+        }
+
+        string[] sensitive =
+        [
+            "secret",
+            "token",
+            "password",
+            "passwd",
+            "credential",
+            "apikey",
+            "api-key",
+            "private",
+            "auth",
+            "bearer",
+            "key",
+        ];
+        return !sensitive.Any(word => name.Contains(word, StringComparison.Ordinal))
+            && !name.Any(char.IsAsciiDigit);
     }
 
     private static string GetValidationReason(IReadOnlyList<string> issues)

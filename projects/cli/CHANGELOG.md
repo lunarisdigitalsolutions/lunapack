@@ -44,9 +44,10 @@ Update this section before creating a release tag.
 ### Fixed
 
 - Local catalog discovery now warns about invalid pack manifests and continues
-  with valid packs. The warning identifies the source-relative manifest and
-  gives a safe reason and a validation command; previously it appeared only
-  at debug level.
+  with valid packs. The warning gives a readable source-relative pack directory
+  for conservative ordinary names, or an opaque identifier for suspicious
+  paths, along with a safe reason and validation command; previously it
+  appeared only at debug level.
 - `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
   `luna publish` now work with a pack whose external Git source holds many
   files under its source path, also with `--dry-run`. Before, they failed as
