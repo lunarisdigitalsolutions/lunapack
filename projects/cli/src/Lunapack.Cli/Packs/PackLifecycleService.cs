@@ -46,6 +46,7 @@ internal sealed class PackLifecycleService(
     private readonly GitPackMaterializer _gitPackMaterializer = configuredGitPackMaterializer
         ?? new GitPackMaterializer(fileSystem, new GitProcessRunner(), console, transportPolicy);
     private readonly CliConsole _console = console;
+    private readonly PackLifecycleReporter _reporter = new(console);
     private readonly ProjectPolicyEvaluator _policyEvaluator = configuredPolicyEvaluator
         ?? new ProjectPolicyEvaluator();
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
@@ -146,14 +147,6 @@ internal sealed class PackLifecycleService(
         _policyEvaluator.EvaluateConfiguration(state.Configuration).Value
             is { HasBlockingFindings: false };
 
-    private void WriteRenames(IReadOnlyList<PackRename> renames)
-    {
-        foreach (var rename in renames)
-        {
-            _console.Info(rename.Describe());
-        }
-    }
-
     private async Task CarryRenamedTrustAsync(
         string projectDirectory,
         IReadOnlyList<PackRename> renames
@@ -209,9 +202,9 @@ internal sealed class PackLifecycleService(
             return _console.Fail(preparation.Error);
         }
 
-        WriteRenames(preparedInstallation.State.Renames);
-        WriteManagedFileTemplateDiagnostics(preparedInstallation.InstallationPlan);
-        WriteManagedFileRemappings(preparedInstallation.UpdatePlan.Remappings);
+        _reporter.WriteRenames(preparedInstallation.State.Renames);
+        _reporter.WriteManagedFileTemplateDiagnostics(preparedInstallation.InstallationPlan);
+        _reporter.WriteManagedFileRemappings(preparedInstallation.UpdatePlan.Remappings);
 
         await using (preparedInstallation.Materialization)
         await using (preparedInstallation.ExternalMaterialization)
@@ -306,7 +299,7 @@ internal sealed class PackLifecycleService(
     )
     {
         installationRequest.Trace?.UpdatePlan = preparedInstallation.UpdatePlan;
-        WriteManagedFileTemplateDiagnostics(preparedInstallation.InstallationPlan);
+        _reporter.WriteManagedFileTemplateDiagnostics(preparedInstallation.InstallationPlan);
 
         await using (preparedInstallation.Materialization)
         await using (preparedInstallation.ExternalMaterialization)
@@ -1092,9 +1085,9 @@ internal sealed class PackLifecycleService(
             return _console.Fail(preparation.Error);
         }
 
-        WriteRenames(preparedUpdate.State.Renames);
-        WriteManagedFileTemplateDiagnostics(preparedUpdate.InstallationPlan);
-        WriteManagedFileRemappings(preparedUpdate.UpdatePlan.Remappings);
+        _reporter.WriteRenames(preparedUpdate.State.Renames);
+        _reporter.WriteManagedFileTemplateDiagnostics(preparedUpdate.InstallationPlan);
+        _reporter.WriteManagedFileRemappings(preparedUpdate.UpdatePlan.Remappings);
 
         await using (preparedUpdate.Materialization)
         await using (preparedUpdate.ExternalMaterialization)
@@ -1298,7 +1291,7 @@ internal sealed class PackLifecycleService(
         }
 
         updateRequest.Trace?.UpdatePlan = preparedUpdate.UpdatePlan;
-        WriteManagedFileTemplateDiagnostics(preparedUpdate.InstallationPlan);
+        _reporter.WriteManagedFileTemplateDiagnostics(preparedUpdate.InstallationPlan);
 
         await using (preparedUpdate.Materialization)
         await using (preparedUpdate.ExternalMaterialization)
@@ -1971,24 +1964,6 @@ internal sealed class PackLifecycleService(
             );
     }
 
-    private void WriteManagedFileTemplateDiagnostics(PackInstallationPlan installationPlan)
-    {
-        foreach (var diagnostic in installationPlan.Diagnostics)
-        {
-            _console.Warning(
-                $"Managed file target '{diagnostic.ReferencedDeclaredTarget}' could not be resolved while rendering '{diagnostic.CurrentEffectiveTarget}'."
-            );
-        }
-    }
-
-    private void WriteManagedFileRemappings(IReadOnlyList<ManagedFileRemapping> remappings)
-    {
-        foreach (var remapping in remappings)
-        {
-            _console.Info(ManagedFileRemappingFormatter.Format(remapping));
-        }
-    }
-
     private ManifestOperationResult<bool> ScreenPlannedContent(
         PackUpdatePlan updatePlan,
         bool allowHiddenCharacters
@@ -2563,7 +2538,7 @@ internal sealed class PackLifecycleService(
             state = migratedState;
             if (!isPreview)
             {
-                WriteRenames(state.Renames);
+                _reporter.WriteRenames(state.Renames);
             }
         }
         else
@@ -2755,7 +2730,7 @@ internal sealed class PackLifecycleService(
                 );
             }
 
-            WarnUninstallHooksUnavailable(requestedRoot.Id, graph.Error);
+            _reporter.WarnUninstallHooksUnavailable(requestedRoot.Id, graph.Error);
             return ManifestOperationResult<GitPackMaterialization?>.Success(null);
         }
 
@@ -2779,19 +2754,11 @@ internal sealed class PackLifecycleService(
                 );
             }
 
-            WarnUninstallHooksUnavailable(requestedRoot.Id, materialization.Error);
+            _reporter.WarnUninstallHooksUnavailable(requestedRoot.Id, materialization.Error);
             return ManifestOperationResult<GitPackMaterialization?>.Success(null);
         }
 
         return ManifestOperationResult<GitPackMaterialization?>.Success(snapshot);
-    }
-
-    private void WarnUninstallHooksUnavailable(string packId, string? reason)
-    {
-        _console.Warning(
-            $"Uninstall hooks for pack '{packId}' are unavailable; continuing without them. {reason ?? "The configured source could not be loaded."}"
-        );
-        _console.Info(string.Empty);
     }
 
     private static ManifestOperationResult<ProjectConfiguration.RequestedPack> ValidateUninstallRequest(
@@ -2937,24 +2904,7 @@ internal sealed class PackLifecycleService(
             await CarryRenamedTrustAsync(projectDirectory, state.Renames);
         }
 
-        return ReportUpdateCompletion(operationError, rollbackResult, updatePlan);
-    }
-
-    private int ReportUpdateCompletion(
-        string? operationError,
-        PackUpdateRollbackResult rollbackResult,
-        PackUpdatePlan updatePlan
-    )
-    {
-        if (operationError is not null)
-        {
-            return _console.FailLines(
-                PackUpdateRollbackFormatter.Format(operationError, rollbackResult)
-            );
-        }
-
-        WritePreservedTargetWarnings(updatePlan);
-        return 0;
+        return _reporter.ReportUpdateCompletion(operationError, rollbackResult, updatePlan);
     }
 
     private async Task<PackUpdateRollbackResult> RestoreFailedUpdateAsync(
@@ -2988,16 +2938,6 @@ internal sealed class PackLifecycleService(
 
         RestoreManifestSnapshot(projectDirectory, manifestSnapshot);
         return rollback.TryRestore();
-    }
-
-    private void WritePreservedTargetWarnings(PackUpdatePlan updatePlan)
-    {
-        foreach (var action in updatePlan.Actions.OfType<PreserveManagedFileUpdateAction>())
-        {
-            _console.Warning(
-                $"Preserved locally modified target '{action.TargetPathRelativeToProject}'; it is no longer managed by LunaPack."
-            );
-        }
     }
 
     private async Task<ManifestOperationResult<ManifestSnapshot>> PreparePreMutationAsync(
