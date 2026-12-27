@@ -639,7 +639,7 @@ test('Scenario_CliBuild_CoverageIsInstrumentedAndPublishedToSummary', () => {
 test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', () => {
   const testStep = dotnetBuildAction.slice(
     dotnetBuildAction.indexOf('- name: Run tests'),
-    dotnetBuildAction.indexOf('- name: Retain test host diagnostics')
+    dotnetBuildAction.indexOf('- name: Upload test report')
   )
   assert.match(
     testStep,
@@ -647,7 +647,7 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
   )
   assert.match(
     testStep,
-    /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'25m'/
+    /'--'\s+'--minimum-expected-tests'\s+'1'\s+'--timeout'\s+'15m'/
   )
   assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category!=IsolatedProcess\]'/)
   assert.match(testStep, /'\/\*\/\*\/\*\/\*\[Category=IsolatedProcess\]'/)
@@ -679,6 +679,39 @@ test('Scenario_CliBuild_TestFailuresAreSummarizedWithoutBlockingOtherSuites', ()
     reportStep,
     /fail-on-empty: \$\{\{ steps\.tests\.outcome == 'success' \}\}/
   )
+})
+
+test('Scenario_CliVerify_KeepsTestHostDiagnosticsAfterTimeout', () => {
+  const buildJob = verifyWorkflow.slice(verifyWorkflow.indexOf('\n  build:'))
+  const buildStep = buildJob.slice(
+    buildJob.indexOf('- name: Build Luna CLI'),
+    buildJob.indexOf('- name: Retain test host diagnostics')
+  )
+  const diagnosticsStep = buildJob.slice(
+    buildJob.indexOf('- name: Retain test host diagnostics'),
+    buildJob.indexOf('- name: Run CLI sanity check')
+  )
+  const minutes = (text, indent) =>
+    Number(
+      new RegExp(`\\n {${indent}}timeout-minutes: ([0-9]+)\\r?\\n`).exec(
+        text
+      )[1]
+    )
+
+  // The step must end first. After the job limit, GitHub allows only a short cleanup.
+  assert.ok(
+    minutes(buildJob, 4) - minutes(buildStep, 8) >= minutes(diagnosticsStep, 8)
+  )
+  assert.match(buildStep, /\n {8}id: build\r?\n/)
+  assert.match(
+    diagnosticsStep,
+    /if: \$\{\{ \(failure\(\) \|\| cancelled\(\)\) && steps\.build\.outcome != 'success' \}\}/
+  )
+  assert.match(diagnosticsStep, /dotnet-test-results\/\*\*\/\*\.diag/)
+  assert.match(diagnosticsStep, /dotnet-test-results\/\*\*\/\*\.trx/)
+
+  // A timeout of the action skips its remaining steps, so it must not own the upload.
+  assert.doesNotMatch(dotnetBuildAction, /name: test-host-/)
 })
 
 test('Scenario_CliBuild_OnlyLinuxX64CollectsCoverage', () => {

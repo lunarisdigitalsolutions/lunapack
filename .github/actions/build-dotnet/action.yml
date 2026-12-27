@@ -231,7 +231,7 @@ runs:
             '--minimum-expected-tests'
             '1'
             '--timeout'
-            '25m'
+            '15m'
           )
           if ($target.Phase -eq 'isolated') {
             # OS guards can skip every selected case. An empty selection still exits with code 8.
@@ -294,16 +294,6 @@ runs:
           ) >> $env:GITHUB_STEP_SUMMARY
           exit 1
         }
-
-    - name: Retain test host diagnostics on failure
-      if: ${{ failure() && steps.tests.outcome == 'failure' }}
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: test-host-${{ runner.os }}-${{ runner.arch }}-${{ github.run_attempt }}
-        path: |
-          ${{ runner.temp }}/dotnet-test-results/**/*.diag
-          ${{ runner.temp }}/dotnet-test-results/**/*.trx
-        retention-days: 3
 
     - name: Upload test report
       if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
