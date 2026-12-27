@@ -8,7 +8,7 @@ public sealed class UnknownOptionValidationTests
     /// <summary>
     /// Commands whose repeated argument may contain values that start with a dash.
     /// </summary>
-    private static readonly string[] _exemptCommands =
+    private static readonly string[] _repeatedArgumentExemptions =
     [
         // Script arguments are passed on to the script.
         "pack add hook script command",
@@ -140,15 +140,28 @@ public sealed class UnknownOptionValidationTests
     {
         using var workspace = new TestWorkspace();
         var root = workspace.Application.CreateCommandTree(workspace.Path);
-        var commands = FindCommandsWithRepeatedArgument(root, []).ToList();
+        var commands = WalkCommandTree(root, [], [])
+            .Where(entry =>
+                entry.Command.Arguments.Any(argument => argument.Arity.MaximumNumberOfValues > 1)
+            )
+            .ToList();
         var paths = commands.ConvertAll(command => string.Join(' ', command.Path));
 
         await Assert.That(paths).Contains("install");
         await Assert.That(paths).Contains("update");
         await Assert.That(paths).Contains("uninstall");
-        await Assert.That(_exemptCommands.Except(paths, StringComparer.Ordinal)).IsEmpty();
-        foreach (var (path, _) in commands.Where(command => !IsExempt(command.Path)))
+        await Assert
+            .That(_repeatedArgumentExemptions.Except(paths, StringComparer.Ordinal))
+            .IsEmpty();
+        foreach (var (path, _, _) in commands)
         {
+            if (
+                _repeatedArgumentExemptions.Contains(string.Join(' ', path), StringComparer.Ordinal)
+            )
+            {
+                continue;
+            }
+
             var parseResult = root.Parse([.. path, "value", "--bogus"]);
 
             await Assert
@@ -159,94 +172,200 @@ public sealed class UnknownOptionValidationTests
     }
 
     [Test]
-    public async Task Commands_WhenArgumentAcceptsSeveralValues_RejectOptionsAsOptionValues()
+    public async Task CommandTree_WhenOptionTakesAValue_RejectsOptionsAsValuesUnlessExempt()
     {
         using var workspace = new TestWorkspace();
         var root = workspace.Application.CreateCommandTree(workspace.Path);
-        var checkedOptions = new List<string>();
-        var commands = FindCommandsWithRepeatedArgument(root, [])
-            .Where(command => !IsExempt(command.Path));
-        foreach (var (path, command) in commands)
+        foreach (var (path, command, options) in WalkCommandTree(root, [], []))
         {
-            var options = OptionsInScope(root, path);
+            var commandName = string.Join(' ', path);
+            var guardedCommand =
+                commandName
+                is "install"
+                    or "update"
+                    or "uninstall"
+                    or "trust pack"
+                    or "trust revoke pack";
             var names = options
                 .SelectMany(option => option.Aliases.Append(option.Name))
                 .Where(name => name.StartsWith('-'))
-                .ToList();
-            foreach (var option in options.Where(option => option.Arity.MinimumNumberOfValues > 0))
-            {
-                checkedOptions.Add($"{string.Join(' ', path)} {option.Name}");
-                foreach (var name in names)
-                {
-                    var parseResult = root.Parse([.. path, "value", option.Name, name]);
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var positionals = command.Arguments.SelectMany(argument =>
+                Enumerable.Repeat(
+                    "value",
+                    argument.Arity.MaximumNumberOfValues > 1
+                        ? Math.Max(1, argument.Arity.MinimumNumberOfValues)
+                        : argument.Arity.MinimumNumberOfValues
+                )
+            );
+            string[] invocation = [.. path, .. positionals];
 
-                    // Directory options use another wording and explain the './' escape.
-                    await Assert
-                        .That(parseResult.Errors.Select(error => error.Message))
-                        .Contains(message =>
-                            message.StartsWith(
-                                $"Option '{option.Name}' requires a ",
-                                StringComparison.Ordinal
-                            ) && message.Contains($"'{name}'", StringComparison.Ordinal)
-                        )
-                        .Because(string.Join(' ', path));
+            foreach (var option in options.Where(TakesValue))
+            {
+                // Workspace paths may start with a dash. Log level is checked at bootstrap.
+                var exemptGlobal =
+                    root.Options.Contains(option) && option.Name is "--workspace" or "--log-level";
+                var exempt = exemptGlobal || IsUnknownOptionValueExempt(commandName, option.Name);
+                var numeric = option.ValueType == typeof(int) || option.ValueType == typeof(int?);
+                // Keep checking known option names in the guard's scope, even for
+                // globals or trust source names that are exempt from the unknown-value rule.
+                if (guardedCommand || (!exempt && !numeric))
+                {
+                    foreach (var name in names)
+                    {
+                        await AssertOptionValueRejected(
+                            root,
+                            invocation,
+                            commandName,
+                            option,
+                            name
+                        );
+                    }
                 }
 
-                // Workspace and log level are resolved before the command tree is parsed.
-                // Trust source names are arbitrary configured names, including dash-prefixed ones.
-                if (
-                    string.Equals(option.Name, "--workspace", StringComparison.Ordinal)
-                    || string.Equals(option.Name, "--log-level", StringComparison.Ordinal)
-                    || (
-                        string.Join(' ', path).StartsWith("trust ", StringComparison.Ordinal)
-                        && string.Equals(option.Name, "--source", StringComparison.Ordinal)
-                    )
-                )
+                if (exempt)
                 {
                     continue;
                 }
 
-                var unknown = root.Parse([.. path, "value", option.Name, "--bogus=x"]);
-                await Assert
-                    .That(unknown.Errors.Select(error => error.Message))
-                    .Contains(message =>
-                        message.StartsWith(
-                            $"Option '{option.Name}' requires a ",
-                            StringComparison.Ordinal
-                        ) && message.Contains("'--bogus=x'", StringComparison.Ordinal)
-                    )
-                    .Because($"{string.Join(' ', path)} {option.Name}");
+                const string unknownOption = "--bogus=x";
+                if (numeric)
+                {
+                    await AssertNumericOptionValueRejected(
+                        root,
+                        invocation,
+                        commandName,
+                        option,
+                        unknownOption
+                    );
+                    continue;
+                }
+
+                await AssertOptionValueRejected(
+                    root,
+                    invocation,
+                    commandName,
+                    option,
+                    unknownOption
+                );
             }
         }
-
-        await Assert.That(checkedOptions).Contains("install --destination");
-        await Assert.That(checkedOptions).Contains("update --parameter");
-        await Assert.That(checkedOptions).Contains("uninstall --skip-variable");
-        // Shows that recursive options are covered in the parse tree. Users never see this error,
-        // because the CLI resolves --workspace before it parses the command.
-        await Assert.That(checkedOptions).Contains("uninstall --workspace");
-        await Assert.That(checkedOptions).Contains("trust pack --source");
-        await Assert.That(checkedOptions).Contains("install --remap-file");
-        await Assert.That(checkedOptions).Contains("update --remap-directory");
     }
 
-    private static Option[] OptionsInScope(Command root, string[] path)
-    {
-        var ancestors = new List<Command>();
-        var command = root;
-        foreach (var segment in path)
-        {
-            ancestors.Add(command);
-            command = command.Subcommands.Single(child =>
-                string.Equals(child.Name, segment, StringComparison.Ordinal)
-            );
-        }
+    // Boolean switches with an optional true/false assignment do not take arbitrary values.
+    private static bool TakesValue(Option option) =>
+        option.Arity.MaximumNumberOfValues > 0
+        && (option.Arity.MinimumNumberOfValues > 0 || option.ValueType != typeof(bool));
 
-        return
-        [
-            .. command.Options,
-            .. ancestors.SelectMany(parent => parent.Options.Where(option => option.Recursive)),
-        ];
+    private static bool IsUnknownOptionValueExempt(string command, string option) =>
+        (command, option) switch
+        {
+            // Trust uses configured source names, which may start with a dash.
+            ("trust pack" or "trust revoke pack", "--source") => true,
+            // These handlers check their output format before running.
+            ("audit" or "discover" or "outdated" or "search" or "validate", "--format") => true,
+            // Source/link setup, publishing, and SBOM generation have separate input rules;
+            // paths, names, and patterns can be dash-prefixed.
+            ("sources add git" or "sources add github", "--ref" or "--path") => true,
+            ("sources add oci", "--path" or "--username") => true,
+            (
+                "links add",
+                "--source"
+                    or "--include"
+                    or "--exclude"
+                    or "--path"
+                    or "--target"
+                    or "--ref"
+                    or "--strip-prefix"
+            ) => true,
+            ("publish" or "sbom", "--target") or ("sbom", "--output") => true,
+            // Pack authoring keeps its existing manifest input rules, including
+            // literal dash-prefixed text, paths, parameter values, and mappings.
+            ("pack init", "--id" or "--version" or "--author" or "--license") => true,
+            (
+                "pack add hook script command"
+                    or "pack add hook script file",
+                "--description"
+                    or "--condition"
+            ) => true,
+            ("pack add hook instruction", "--condition") => true,
+            (
+                "pack add source git"
+                    or "pack add source github",
+                "--ref"
+                    or "--path"
+                    or "--description"
+                    or "--manifest"
+            ) => true,
+            (
+                "pack add file"
+                    or "pack add directory"
+                    or "pack add glob",
+                "--target"
+                    or "--strategy"
+                    or "--condition"
+                    or "--source"
+                    or "--exclude"
+            ) => true,
+            (
+                "pack add reference"
+                    or "pack set reference",
+                "--parameter"
+                    or "--condition"
+                    or "--disable-hook"
+                    or "--remap-directory"
+                    or "--remap-file"
+            ) => true,
+            (
+                "pack set parameter",
+                "--value"
+                    or "--required-when"
+                    or "--default"
+                    or "--display-name"
+                    or "--description"
+            ) => true,
+            _ => false,
+        };
+
+    private static async Task AssertOptionValueRejected(
+        RootCommand root,
+        string[] invocation,
+        string commandName,
+        Option option,
+        string value
+    )
+    {
+        var result = root.Parse([.. invocation, option.Name, value]);
+        // Directory options use another wording and explain the './' escape.
+        await Assert
+            .That(result.Errors.Select(error => error.Message))
+            .Contains(message =>
+                message.StartsWith($"Option '{option.Name}' requires a ", StringComparison.Ordinal)
+                && message.Contains($"'{value}'", StringComparison.Ordinal)
+            )
+            .Because($"{commandName} {option.Name} {value}");
+    }
+
+    private static async Task AssertNumericOptionValueRejected(
+        RootCommand root,
+        string[] invocation,
+        string commandName,
+        Option option,
+        string value
+    )
+    {
+        // Numeric options reject option-like text during conversion.
+        var result = root.Parse([.. invocation, option.Name, value]);
+        await Assert
+            .That(result.Errors.Select(error => error.Message))
+            .Contains(message =>
+                message.StartsWith(
+                    $"Cannot parse argument '{value}' for option '{option.Name}'",
+                    StringComparison.Ordinal
+                )
+            )
+            .Because($"{commandName} {option.Name} {value}");
     }
 
     private static RootCommand CreateRootCommand()
@@ -283,25 +402,26 @@ public sealed class UnknownOptionValidationTests
         };
     }
 
-    private static bool IsExempt(string[] path) =>
-        _exemptCommands.Contains(string.Join(' ', path), StringComparer.Ordinal);
-
-    private static IEnumerable<(string[] Path, Command Command)> FindCommandsWithRepeatedArgument(
+    private static IEnumerable<(string[] Path, Command Command, Option[] Options)> WalkCommandTree(
         Command command,
-        string[] path
+        string[] path,
+        Option[] inheritedOptions
     )
     {
-        if (command.Arguments.Any(argument => argument.Arity.MaximumNumberOfValues > 1))
-        {
-            yield return (path, command);
-        }
+        yield return (path, command, [.. command.Options, .. inheritedOptions]);
 
+        Option[] recursiveOptions =
+        [
+            .. command.Options.Where(option => option.Recursive),
+            .. inheritedOptions,
+        ];
         foreach (var subcommand in command.Subcommands)
         {
             foreach (
-                var match in FindCommandsWithRepeatedArgument(
+                var match in WalkCommandTree(
                     subcommand,
-                    [.. path, subcommand.Name]
+                    [.. path, subcommand.Name],
+                    recursiveOptions
                 )
             )
             {
