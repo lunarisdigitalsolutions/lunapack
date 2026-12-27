@@ -38,8 +38,9 @@ tests anyway.
 
 ### Consequences
 
-- Good, because a difference between the managed and the native build fails a
-  test on every platform.
+- Good, because a difference between the managed and the native build can fail a
+  test: every process test runs the binary on four platforms, and the
+  `NativeBuild` tests run it on Linux x64.
 - Good, because four platforms no longer build a second time or run
   instrumented code.
 - Bad, because the reports no longer show code that runs only on Windows or
