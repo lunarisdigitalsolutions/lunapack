@@ -51,7 +51,8 @@ internal sealed class CliApplication(
         string[] args,
         string projectDirectory,
         TextWriter? commandOutput = null,
-        TextWriter? commandError = null
+        TextWriter? commandError = null,
+        CancellationToken cancellationToken = default
     )
     {
         var streams = CliInvocationStreams.Create(args, ansiConsole, commandOutput, commandError);
@@ -66,6 +67,7 @@ internal sealed class CliApplication(
         {
             return bootstrap.ExitCode;
         }
+        using var sourceProgress = console.SourceProgress;
 
         DebugUnlessSbom(
             console,
@@ -122,16 +124,14 @@ internal sealed class CliApplication(
             return exitCode;
         }
 
-        if (args.Length == 0)
-        {
-            await rootCommand.Parse(["--help"]).InvokeAsync(invocationConfiguration);
-        }
-
-        var commandExitCode = await parseResult.InvokeAsync(invocationConfiguration);
-        var completionMessage = $"CLI command completed with exit code {commandExitCode}";
-        DebugUnlessSbom(console, streams, completionMessage);
-
-        return commandExitCode;
+        return await InvokeCommandAsync(
+            parseResult,
+            invocationConfiguration,
+            console,
+            streams,
+            showDefaultHelp: args.Length == 0,
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -181,7 +181,8 @@ internal sealed class CliApplication(
                 new CliConsole(
                     streams.DiagnosticConsole,
                     minimumLevel,
-                    sanitizeOutput: streams.RoutesDiagnosticsToError
+                    sanitizeOutput: streams.RoutesDiagnosticsToError,
+                    sourceProgress: streams.CreateSourceProgress(minimumLevel)
                 ),
                 0
             );
@@ -264,6 +265,27 @@ internal sealed class CliApplication(
             CliJsonWriter.WriteFailure(streams.CommandOutput, jsonCommand);
         }
 
+        return exitCode;
+    }
+
+    private static async Task<int> InvokeCommandAsync(
+        ParseResult parseResult,
+        InvocationConfiguration configuration,
+        CliConsole console,
+        CliInvocationStreams streams,
+        bool showDefaultHelp,
+        CancellationToken cancellationToken
+    )
+    {
+        if (showDefaultHelp)
+        {
+            await parseResult
+                .RootCommandResult.Command.Parse(["--help"])
+                .InvokeAsync(configuration, cancellationToken);
+        }
+
+        var exitCode = await parseResult.InvokeAsync(configuration, cancellationToken);
+        DebugUnlessSbom(console, streams, $"CLI command completed with exit code {exitCode}");
         return exitCode;
     }
 
@@ -665,7 +687,7 @@ internal sealed class CliApplication(
         var sourceIgnoreService = preferences.SourceIgnoreService;
         var workspaceDirectoryResolver = new WorkspaceDirectoryResolver(fileSystem);
         var effectiveGitProcessRunner = gitProcessRunner ?? new GitProcessRunner();
-        var gitRefResolver = new GitRefResolver(effectiveGitProcessRunner);
+        var gitRefResolver = CreateGitRefResolver(effectiveGitProcessRunner, console);
         var ociPackSource = CreateOciPackSource(console, effectiveUserSettingsStore);
         var packCatalog = CreatePackCatalog(
             console,
@@ -754,6 +776,11 @@ internal sealed class CliApplication(
             new ConfiguredSourceIgnoreService(fileSystem, effectiveUserSettingsStore)
         );
     }
+
+    private static GitRefResolver CreateGitRefResolver(
+        IGitProcessRunner runner,
+        CliConsole console
+    ) => new(runner, sourceProgress: console.SourceProgress);
 
     private LifecycleHookHistoryStore CreateLifecycleHookHistoryStore(
         UserSettingsStore userSettingsStore
@@ -1450,7 +1477,8 @@ internal sealed class CliApplication(
                     gitProcessRunner,
                     new GitRefResolver(gitProcessRunner),
                     new GitLinkCache(fileSystem, LinkSourceCacheRoot.Resolve(fileSystem)),
-                    transportPolicy
+                    transportPolicy,
+                    console.SourceProgress
                 ),
             ],
             sourceIgnoreService

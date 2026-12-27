@@ -49,7 +49,8 @@ internal sealed class LinkCommandDispatcher(
         string name,
         bool adoptExisting,
         ManagedFileTargetRemapping targetRemapping,
-        bool saveRemapping
+        bool saveRemapping,
+        CancellationToken cancellationToken = default
     )
     {
         if (!await IsConfiguredLinkAsync(projectDirectory, name))
@@ -64,7 +65,8 @@ internal sealed class LinkCommandDispatcher(
             adoptExisting,
             targetRemapping: targetRemapping,
             saveRemapping: saveRemapping,
-            onManagedFileChangesApplied: duration => managedFileChangesDuration = duration
+            onManagedFileChangesApplied: duration => managedFileChangesDuration = duration,
+            cancellationToken: cancellationToken
         );
         if (exitCode != 0)
         {
@@ -82,7 +84,8 @@ internal sealed class LinkCommandDispatcher(
         string projectDirectory,
         string name,
         ManagedFileTargetRemapping targetRemapping,
-        bool saveRemapping
+        bool saveRemapping,
+        CancellationToken cancellationToken = default
     )
     {
         if (!await IsConfiguredLinkAsync(projectDirectory, name))
@@ -94,7 +97,8 @@ internal sealed class LinkCommandDispatcher(
             projectDirectory,
             name,
             targetRemapping,
-            saveRemapping
+            saveRemapping,
+            cancellationToken
         );
         if (exitCode == 0)
         {

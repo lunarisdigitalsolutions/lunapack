@@ -17,6 +17,28 @@ paths and Git refs, and use `luna validate <id>@<version>` for a known candidate
 An omitted version selects the highest Semantic Version across configured
 sources; equal versions prefer the earliest configured source.
 
+## A Git or OCI source is taking a long time
+
+On an interactive terminal, Luna starts reporting source work on standard
+error after two seconds. Each update shows the configured source alias, the
+current phase and the elapsed time for that source operation. If several
+sources are active, updates rotate between them, at most once per second
+overall. When Luna knows the total for a batch, it shows completed items and
+the total, such as `1/3` for an OCI upload. It does not estimate percentages
+or time remaining.
+
+This covers catalog discovery and pack downloads from Git and OCI, external
+Git sources declared by packs, Git links and OCI publishing. If Luna cannot
+safely display an alias, it uses `(unnamed)`. These lines contain no source
+URLs, credentials, query strings, local or repository paths, or raw Git
+output.
+
+Fast operations, redirected streams, JSON output and `--log-level warning`
+or `--log-level error` do not show periodic updates. At the default log
+level, a source failure, cancellation or timeout adds a phase-specific
+next step on standard error. Use the existing error or JSON result to
+determine the outcome; exit codes and JSON fields stay the same.
+
 ## Git source fails or times out
 
 Confirm `git` is on the process path and the repository can be fetched with the

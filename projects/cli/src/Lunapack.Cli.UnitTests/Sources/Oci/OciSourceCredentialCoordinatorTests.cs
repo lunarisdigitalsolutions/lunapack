@@ -4,8 +4,10 @@ using System.Net.Http;
 using System.Text;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources.Oci;
+using Lunapack.Cli.UnitTests.TestSupport;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
 
 namespace Lunapack.Cli.UnitTests.Sources.Oci;
@@ -438,6 +440,155 @@ public sealed class OciSourceCredentialCoordinatorTests
     }
 
     [Test]
+    public async Task ExecuteAsync_WhenDifferentSourcesAuthenticate_SerializesPromptsAndSuspendsProgress()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Capabilities.Interactive = true;
+        using var output = new StringWriter();
+        using var clock = new ProgressClock();
+        using var progress = new SourceProgressReporter(output, clock);
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info, sourceProgress: progress);
+        using var prompt = new BlockingCredentialPrompt(progress);
+        using var coordinator = CreateCoordinator(new FakeCredentialStore(), prompt, console);
+        var slowCompletion = new TaskCompletionSource<ManifestOperationResult<int>>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var slow = progress.TrackAsync("slow", SourcePhase.ListOciTags, () => slowCompletion.Task);
+        var first = Task.Run(() =>
+            coordinator.ExecuteAsync(
+                _projectDirectory,
+                CreateSource(),
+                Authenticate,
+                CancellationToken.None
+            )
+        );
+        await prompt.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        using var cancellation = new CancellationTokenSource();
+        var secondStarted = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var secondSource = new ProjectConfiguration.OciSource
+        {
+            Name = "other",
+            Url = "https://other.example.test",
+        };
+        var second = Task.Run(() =>
+            coordinator.ExecuteAsync(
+                _projectDirectory,
+                secondSource,
+                credential =>
+                {
+                    secondStarted.TrySetResult();
+                    return Authenticate(credential);
+                },
+                cancellation.Token
+            )
+        );
+        try
+        {
+            await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await AssertWaitingAsync(second);
+            await progress.TrackAsync("failed", SourcePhase.ReadOciManifest, () =>
+                Task.FromResult(ManifestOperationResult<int>.Failure("failed"))
+            );
+            clock.Advance(TimeSpan.FromSeconds(3));
+            await Assert.That(output.ToString()).IsEmpty();
+            cancellation.Cancel();
+            await Assert.That(async () => await second).Throws<OperationCanceledException>();
+            await Assert.That(prompt.Calls).IsEqualTo(1);
+        }
+        finally
+        {
+            prompt.Release.Set();
+        }
+
+        await Assert.That((await first).IsSuccess).IsTrue();
+        await Assert
+            .That(output.ToString())
+            .Contains("Source failed: Read OCI manifest did not complete.");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(output.ToString()).Contains("Source slow: List OCI tags (4s)");
+        slowCompletion.SetResult(ManifestOperationResult<int>.Success(1));
+        await slow;
+
+        var retried = await coordinator.ExecuteAsync(
+            _projectDirectory,
+            secondSource,
+            Authenticate,
+            CancellationToken.None
+        );
+        await Assert.That(retried.IsSuccess).IsTrue();
+        await Assert.That(prompt.Calls).IsEqualTo(2);
+        await Assert.That(prompt.MaximumConcurrent).IsEqualTo(1);
+    }
+
+    private static async Task AssertWaitingAsync(Task task)
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(150));
+        await Assert.That(task.IsCompleted).IsFalse();
+    }
+
+    private static Task<OciRegistryResult<OciRegistryUnit>> Authenticate(
+        OciRegistryCredential? credential
+    ) =>
+        Task.FromResult(
+            credential is null
+                ? OciRegistryResult<OciRegistryUnit>.Failed(
+                    new(OciRegistryFailureKind.AuthenticationRequired, "authentication required")
+                )
+                : OciRegistryResult<OciRegistryUnit>.Succeeded(new())
+        );
+
+    private sealed class BlockingCredentialPrompt(SourceProgressReporter progress)
+        : IOciCredentialPrompt,
+            IDisposable
+    {
+        private int _calls;
+        private int _active;
+        private int _maximumConcurrent;
+        private readonly Lock _gate = new();
+        public int Calls => Volatile.Read(ref _calls);
+        public int MaximumConcurrent => Volatile.Read(ref _maximumConcurrent);
+        public TaskCompletionSource Entered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ManualResetEventSlim Release { get; } = new(false);
+
+        public ManifestOperationResult<OciRegistryCredential?> Prompt(
+            ProjectConfiguration.OciSource source
+        )
+        {
+            using var pause = progress.Suspend();
+            var active = Interlocked.Increment(ref _active);
+            lock (_gate)
+            {
+                _maximumConcurrent = Math.Max(_maximumConcurrent, active);
+            }
+            try
+            {
+                if (Interlocked.Increment(ref _calls) == 1)
+                {
+                    Entered.TrySetResult();
+                    if (!Release.Wait(TimeSpan.FromSeconds(10)))
+                    {
+                        throw new TimeoutException("Test prompt was not released.");
+                    }
+                }
+
+                return ManifestOperationResult<OciRegistryCredential?>.Success(
+                    new("user", "secret")
+                );
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _active);
+            }
+        }
+
+        public void Dispose() => Release.Dispose();
+    }
+
+    [Test]
     public async Task ExecuteAsync_WhenAnonymousRegistryReturnsForbiddenChallenge_PromptsAndRetries()
     {
         var source = CreateSource();
@@ -556,7 +707,7 @@ public sealed class OciSourceCredentialCoordinatorTests
 
     private static OciSourceCredentialCoordinator CreateCoordinator(
         FakeCredentialStore store,
-        FakeCredentialPrompt prompt,
+        IOciCredentialPrompt prompt,
         CliConsole? console = null
     )
     {

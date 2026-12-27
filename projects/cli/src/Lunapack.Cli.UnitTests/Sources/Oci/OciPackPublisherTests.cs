@@ -3,6 +3,7 @@ using System.IO.Abstractions.TestingHelpers;
 using System.Text.Json;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Catalog;
@@ -29,6 +30,199 @@ public sealed partial class OciPackPublisherTests
     private static readonly string _packDirectory = OperatingSystem.IsWindows()
         ? @"C:\project\checkout"
         : "/project/checkout";
+
+    [Test]
+    [Arguments(false, "List OCI tags")]
+    [Arguments(true, "Read OCI manifest")]
+    public async Task Discovery_WhenFailurePrecedesSuccessfulRelease_ReportsFailurePhase(
+        bool failManifest,
+        string expectedPhase
+    )
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient { ReturnPublishedRepositories = true };
+        var source = CreateSource();
+        await PublishPackVersionAsync(fileSystem, registry, source, "1.0.0");
+        registry.SeedManifest("team/packs/aaa", "1.0.0", "sha256:missing");
+        registry.FindTagListFailure = repository =>
+            !failManifest && repository.EndsWith("/aaa", StringComparison.Ordinal)
+                ? new(OciRegistryFailureKind.AuthorizationDenied, "denied")
+                : null;
+        registry.FindFetchFailure = (repository, _) =>
+            failManifest && repository.EndsWith("/aaa", StringComparison.Ordinal)
+                ? new(OciRegistryFailureKind.AuthorizationDenied, "denied")
+                : null;
+        using var output = new StringWriter();
+        using var progress = new SourceProgressReporter(output, TimeProvider.System);
+        var console = new CliConsole(
+            TestConsole.CreateAnsiConsole(),
+            CliLogLevel.Info,
+            sourceProgress: progress
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            console,
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+
+        var result = await packSource.BrowseForUpdatesAsync(
+            _projectDirectory,
+            source,
+            0,
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["backend"] = null },
+            requireComplete: true
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("discovery is incomplete");
+        await Assert
+            .That(output.ToString())
+            .Contains($"Source private: {expectedPhase} did not complete.");
+    }
+
+    [Test]
+    public async Task Discovery_WhenFailedTagPrecedesSuccessfulTag_ReportsManifestPhase()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient { ReturnPublishedRepositories = true };
+        var source = CreateSource();
+        await PublishPackVersionAsync(fileSystem, registry, source, "1.0.0");
+        registry.SeedManifest("team/packs/backend", "2.0.0", "sha256:missing");
+        registry.FindFetchFailure = (_, reference) =>
+            string.Equals(reference, "2.0.0", StringComparison.Ordinal)
+                ? new(OciRegistryFailureKind.AuthorizationDenied, "denied")
+                : null;
+        using var output = new StringWriter();
+        using var progress = new SourceProgressReporter(output, TimeProvider.System);
+        var console = new CliConsole(
+            TestConsole.CreateAnsiConsole(),
+            CliLogLevel.Info,
+            sourceProgress: progress
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            console,
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+
+        var result = await packSource.BrowseForUpdatesAsync(
+            _projectDirectory,
+            source,
+            0,
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["backend"] = null },
+            requireComplete: true
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(output.ToString())
+            .Contains("Source private: Read OCI manifest did not complete.");
+    }
+
+    [Test]
+    public async Task Discovery_WhenCatalogDeniedAndDirectLookupSucceeds_ReportsCatalogPhase()
+    {
+        var fileSystem = CreateFileSystem();
+        var registry = new FakeOciRegistryClient();
+        var source = CreateSource();
+        await PublishPackVersionAsync(fileSystem, registry, source, "1.0.0");
+        registry.DenyRepositoryEnumeration = true;
+        using var output = new StringWriter();
+        using var progress = new SourceProgressReporter(output, TimeProvider.System);
+        var console = new CliConsole(
+            TestConsole.CreateAnsiConsole(),
+            CliLogLevel.Info,
+            sourceProgress: progress
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            console,
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+
+        var result = await packSource.BrowseForUpdatesAsync(
+            _projectDirectory,
+            source,
+            0,
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["backend"] = null },
+            requireComplete: true
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert
+            .That(output.ToString())
+            .Contains("Source private: List OCI repositories did not complete.");
+    }
+
+    [Test]
+    public async Task OciSource_WhenProviderIsSlow_ReportsPublishingDiscoveryAndDownload()
+    {
+        var fileSystem = CreateFileSystem();
+        using var output = new StringWriter();
+        using var clock = new ProgressClock();
+        using var progress = new SourceProgressReporter(output, clock);
+        var console = new CliConsole(
+            TestConsole.CreateAnsiConsole(),
+            CliLogLevel.Info,
+            sourceProgress: progress
+        );
+        var registry = new FakeOciRegistryClient
+        {
+            ReturnPublishedRepositories = true,
+            FindBlobPushFailure = _ =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                return null;
+            },
+            FindTagListFailure = _ =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                return null;
+            },
+            BeforeFetchBlob = () => clock.Advance(TimeSpan.FromSeconds(1)),
+        };
+        using var coordinator = CreateCoordinator();
+        var publisher = CreatePublisher(fileSystem, registry, coordinator, console: console);
+        var source = CreateSource();
+        var published = await publisher.PublishAsync(
+            _projectDirectory,
+            _packDirectory,
+            source,
+            CancellationToken.None
+        );
+        using var packSource = new OciPackSource(
+            fileSystem,
+            console,
+            registry,
+            new FakeCredentialStore(),
+            new FakeCredentialPrompt(null),
+            operationSnapshotSecurity: new NoOpOperationSnapshotSecurity()
+        );
+        var catalog = await packSource.BrowseAsync(_projectDirectory, source, sourceOrder: 0);
+
+        await Assert.That(published.IsSuccess).IsTrue().Because(published.Error ?? string.Empty);
+        await Assert.That(catalog.RequireValue().Count).IsEqualTo(1);
+        await Assert
+            .That(output.ToString())
+            .Contains("Source private: Upload OCI publication (2s; 0/3)");
+        await Assert
+            .That(output.ToString())
+            .Contains("Source private: Upload OCI publication (3s; 1/3)");
+        await Assert.That(output.ToString()).Contains("Source private: List OCI tags (2s)");
+        await Assert
+            .That(output.ToString())
+            .Contains("Source private: Download OCI content (3s; 0/1)");
+        await Assert.That(output.ToString()).DoesNotContain("registry.example.test");
+    }
 
     [Test]
     public async Task FetchReleaseAsync_WhenCacheHits_ReusesValidatedPackContent()
@@ -1202,7 +1396,8 @@ public sealed partial class OciPackPublisherTests
             new PackManifestStore(fileSystem),
             authoringValidationService,
             sourceMetadataRunner ?? new StubGitProcessRunner(),
-            new NoOpOperationSnapshotSecurity()
+            new NoOpOperationSnapshotSecurity(),
+            console?.SourceProgress
         );
     }
 
@@ -1459,7 +1654,13 @@ public sealed partial class OciPackPublisherTests
 
         public Func<string, OciRegistryFailure?>? FindBlobPushFailure { get; set; }
 
+        public Func<string, OciRegistryFailure?>? FindBlobFetchFailure { get; set; }
+
         public Func<string, OciRegistryFailure?>? FindTagListFailure { get; set; }
+
+        public Action? BeforeFetchBlob { get; set; }
+
+        public Action? BeforeFetchManifest { get; set; }
 
         public int RequestCalls { get; private set; }
 
@@ -1593,6 +1794,7 @@ public sealed partial class OciPackPublisherTests
             CancellationToken cancellationToken
         )
         {
+            BeforeFetchManifest?.Invoke();
             RequestCalls++;
             if (FindFetchFailure?.Invoke(repository, reference) is { } fetchFailure)
             {
@@ -1630,8 +1832,14 @@ public sealed partial class OciPackPublisherTests
             CancellationToken cancellationToken
         )
         {
+            BeforeFetchBlob?.Invoke();
             RequestCalls++;
             FetchedBlobCount++;
+            if (FindBlobFetchFailure?.Invoke(repository) is { } fetchFailure)
+            {
+                return Task.FromResult(OciRegistryResult<OciBlobTransfer>.Failed(fetchFailure));
+            }
+
             if (
                 !_blobs.TryGetValue($"{repository}:{descriptor.Digest}", out var bytes)
                 || bytes.LongLength > maximumBytes

@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Catalog;
@@ -20,6 +21,7 @@ internal sealed class OciPackSource : IDisposable
     private readonly OciPackDiscovery _discovery;
     private readonly IOciRegistryClient _registryClient;
     private readonly OciPackReleaseLoader _releaseLoader;
+    private readonly SourceProgressReporter _progress;
 
     public OciPackSource(
         IFileSystem fileSystem,
@@ -32,6 +34,7 @@ internal sealed class OciPackSource : IDisposable
         PackContentCache? packContentCache = null
     )
     {
+        _progress = console.SourceProgress;
         _registryClient = registryClient
             ?? new OciDistributionRegistryClient(accessTokenProvider: accessTokenProvider);
         _credentialCoordinator = new OciSourceCredentialCoordinator(
@@ -45,7 +48,8 @@ internal sealed class OciPackSource : IDisposable
             _registryClient,
             _credentialCoordinator,
             new PackManifestStore(fileSystem),
-            packContentCache ?? new PackContentCache(fileSystem)
+            packContentCache ?? new PackContentCache(fileSystem),
+            _progress
         );
         _discovery = new OciPackDiscovery(
             fileSystem,
@@ -69,7 +73,8 @@ internal sealed class OciPackSource : IDisposable
             _credentialCoordinator,
             packManifestStore,
             authoringValidationService,
-            gitProcessRunner
+            gitProcessRunner,
+            sourceProgress: _progress
         );
 
     public Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseAsync(
@@ -79,12 +84,18 @@ internal sealed class OciPackSource : IDisposable
         ResourceLimits? resourceLimits = null,
         CancellationToken cancellationToken = default
     ) =>
-        _discovery.BrowseAsync(
-            projectDirectory,
-            source,
-            sourceOrder,
-            resourceLimits,
-            requireComplete: false,
+        _progress.TrackAsync(
+            source.Name,
+            SourcePhase.ListOciRepositories,
+            () =>
+                _discovery.BrowseAsync(
+                    projectDirectory,
+                    source,
+                    sourceOrder,
+                    resourceLimits,
+                    requireComplete: false,
+                    cancellationToken
+                ),
             cancellationToken
         );
 
@@ -97,13 +108,19 @@ internal sealed class OciPackSource : IDisposable
         bool requireComplete = false,
         CancellationToken cancellationToken = default
     ) =>
-        _discovery.BrowseForUpdatesAsync(
-            projectDirectory,
-            source,
-            sourceOrder,
-            requestedPacks,
-            resourceLimits,
-            requireComplete,
+        _progress.TrackAsync(
+            source.Name,
+            SourcePhase.ListOciRepositories,
+            () =>
+                _discovery.BrowseForUpdatesAsync(
+                    projectDirectory,
+                    source,
+                    sourceOrder,
+                    requestedPacks,
+                    resourceLimits,
+                    requireComplete,
+                    cancellationToken
+                ),
             cancellationToken
         );
 
@@ -121,14 +138,20 @@ internal sealed class OciPackSource : IDisposable
         bool followRedirects = true,
         CancellationToken cancellationToken = default
     ) =>
-        _discovery.ResolveCandidatesAsync(
-            projectDirectory,
-            source,
-            sourceOrder,
-            packId,
-            requestedVersion,
-            resourceLimits,
-            followRedirects,
+        _progress.TrackAsync(
+            source.Name,
+            SourcePhase.ReadOciManifest,
+            () =>
+                _discovery.ResolveCandidatesAsync(
+                    projectDirectory,
+                    source,
+                    sourceOrder,
+                    packId,
+                    requestedVersion,
+                    resourceLimits,
+                    followRedirects,
+                    cancellationToken
+                ),
             cancellationToken
         );
 
@@ -139,12 +162,14 @@ internal sealed class OciPackSource : IDisposable
         IReadOnlyList<PackRedirectRequest> requests,
         ResourceLimits resourceLimits
     ) =>
-        _discovery.BrowseRedirectsAsync(
-            projectDirectory,
-            source,
-            sourceOrder,
-            requests,
-            resourceLimits
+        _progress.TrackAsync(source.Name, SourcePhase.ReadOciManifest, () =>
+            _discovery.BrowseRedirectsAsync(
+                projectDirectory,
+                source,
+                sourceOrder,
+                requests,
+                resourceLimits
+            )
         );
 
     public Task<ManifestOperationResult<OciPackRelease?>> FetchReleaseAsync(
@@ -159,16 +184,22 @@ internal sealed class OciPackSource : IDisposable
         ResourceLimits? resourceLimits = null,
         CancellationToken cancellationToken = default
     ) =>
-        _releaseLoader.FetchAsync(
-            projectDirectory,
-            source,
-            repository,
-            repositoryPackId,
-            tag,
-            workspace,
-            expectedManifestDigest,
-            expectedContentDigest,
-            resourceLimits,
+        _progress.TrackAsync(
+            source.Name,
+            SourcePhase.ReadOciManifest,
+            () =>
+                _releaseLoader.FetchAsync(
+                    projectDirectory,
+                    source,
+                    repository,
+                    repositoryPackId,
+                    tag,
+                    workspace,
+                    expectedManifestDigest,
+                    expectedContentDigest,
+                    resourceLimits,
+                    cancellationToken
+                ),
             cancellationToken
         );
 

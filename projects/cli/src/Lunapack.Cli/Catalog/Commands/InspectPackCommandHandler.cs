@@ -26,33 +26,40 @@ internal sealed class InspectPackCommandHandler(
         };
         packReferenceArgument.CompletionSources.Add(completionProvider.GetAvailablePackIds);
         var command = new Command("inspect", "Show a pack manifest.") { packReferenceArgument };
-        command.SetAction(async parseResult =>
-        {
-            var packReferenceValue = parseResult.GetValue(packReferenceArgument);
-            if (packReferenceValue is null)
+        command.SetAction(
+            async (parseResult, cancellationToken) =>
             {
-                return console.Fail("A pack ID is required.");
-            }
+                var packReferenceValue = parseResult.GetValue(packReferenceArgument);
+                if (packReferenceValue is null)
+                {
+                    return console.Fail("A pack ID is required.");
+                }
 
-            var packReference = PackReference.Parse(packReferenceValue);
-            if (packReference.Value is not { } reference)
-            {
-                return console.Fail(packReference.Error);
-            }
+                var packReference = PackReference.Parse(packReferenceValue);
+                if (packReference.Value is not { } reference)
+                {
+                    return console.Fail(packReference.Error);
+                }
 
-            return await InspectAsync(
-                workspaceDirectoryResolver.Resolve(
-                    projectDirectory,
-                    parseResult.GetValue(workspaceOption)
-                ),
-                reference
-            );
-        });
+                return await InspectAsync(
+                    workspaceDirectoryResolver.Resolve(
+                        projectDirectory,
+                        parseResult.GetValue(workspaceOption)
+                    ),
+                    reference,
+                    cancellationToken
+                );
+            }
+        );
 
         return command;
     }
 
-    private async Task<int> InspectAsync(string projectDirectory, PackReference packReference)
+    private async Task<int> InspectAsync(
+        string projectDirectory,
+        PackReference packReference,
+        CancellationToken cancellationToken
+    )
     {
         var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(projectDirectory);
         if (prerequisiteFailure is not null)
@@ -60,9 +67,7 @@ internal sealed class InspectPackCommandHandler(
             return prerequisiteFailure.Value;
         }
 
-        var catalog = await console.RunWithStatusAsync($"Inspecting {packReference.Id}...", () =>
-            catalogService.LoadAsync(projectDirectory)
-        );
+        var catalog = await catalogService.LoadAsync(projectDirectory, cancellationToken);
         if (catalog.Value is not { } catalogPacks)
         {
             return console.Fail(catalog.Error);
