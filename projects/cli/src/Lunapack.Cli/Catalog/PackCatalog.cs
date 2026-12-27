@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Packs.Manifest;
@@ -1091,19 +1092,35 @@ internal sealed class PackCatalog : IDisposable
         ProjectConfiguration configuration,
         ProjectLockFile.ResolvedPack lockedPack,
         ResourceLimits? resourceLimits = null,
-        CatalogManifestBudget? workBudget = null
+        CatalogManifestBudget? workBudget = null,
+        bool requireExactRelease = false
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
         if (lockedPack.OciSource is not null)
         {
-            return await ResolveLockedOciAsync(
+            var resolution = await ResolveLockedOciAsync(
                 projectDirectory,
                 configuration,
                 lockedPack,
                 resourceLimits: effectiveResourceLimits,
                 workBudget: workBudget
             );
+            return
+                requireExactRelease
+                && resolution.Value is { } release
+                && (
+                    !string.Equals(
+                        release.Manifest.Version,
+                        lockedPack.Version,
+                        StringComparison.Ordinal
+                    ) || !string.Equals(lockedPack.PackPath, ".", StringComparison.Ordinal)
+                )
+                ? ManifestOperationResult<DiscoveredPack>.Failure(
+                    $"Locked OCI pack '{lockedPack.Id}@{lockedPack.Version}' does not match the recorded version and pack path.",
+                    ManifestOperationErrorKind.SourceIntegrityMismatch
+                )
+                : resolution;
         }
 
         return await ResolveLockedConfiguredSourceAsync(
@@ -1111,7 +1128,8 @@ internal sealed class PackCatalog : IDisposable
             configuration,
             lockedPack,
             effectiveResourceLimits,
-            workBudget
+            workBudget,
+            requireExactRelease
         );
     }
 
@@ -1120,7 +1138,8 @@ internal sealed class PackCatalog : IDisposable
         ProjectConfiguration configuration,
         ProjectLockFile.ResolvedPack lockedPack,
         ResourceLimits resourceLimits,
-        CatalogManifestBudget? workBudget
+        CatalogManifestBudget? workBudget,
+        bool requireExactRelease
     )
     {
         if (lockedPack.SourceIdentity is not { } sourceIdentity)
@@ -1193,11 +1212,45 @@ internal sealed class PackCatalog : IDisposable
             );
         }
 
-        var resolved = ResolveFromCatalog(candidates, lockedPack.Id, lockedPack.Version);
+        return ResolveFromLockedCatalog(candidates, source.Name, lockedPack, requireExactRelease);
+    }
+
+    private ManifestOperationResult<DiscoveredPack> ResolveFromLockedCatalog(
+        IReadOnlyList<CatalogPack> candidates,
+        string sourceName,
+        ProjectLockFile.ResolvedPack lockedPack,
+        bool requireExactRelease
+    )
+    {
+        var eligible = requireExactRelease
+            ? candidates
+                .Where(candidate =>
+                    string.Equals(candidate.Manifest.Id, lockedPack.Id, StringComparison.Ordinal)
+                    && string.Equals(
+                        candidate.Manifest.Version,
+                        lockedPack.Version,
+                        StringComparison.Ordinal
+                    )
+                    && string.Equals(
+                        candidate.RepositoryPath
+                            ?? ProjectPath.Normalize(
+                                _fileSystem.Path.GetRelativePath(
+                                    candidate.SourcePath,
+                                    candidate.PackDirectory
+                                )
+                            ),
+                        lockedPack.PackPath,
+                        StringComparison.Ordinal
+                    )
+                )
+                .ToArray()
+            : candidates;
+        var resolved = ResolveFromCatalog(eligible, lockedPack.Id, lockedPack.Version);
+        var location = requireExactRelease ? " at its recorded pack path" : string.Empty;
         return resolved.Value is { } pack
             ? ManifestOperationResult<DiscoveredPack>.Success(pack)
             : ManifestOperationResult<DiscoveredPack>.Failure(
-                $"Locked pack '{lockedPack.Id}@{lockedPack.Version}' is unavailable from source '{source.Name}'.",
+                $"Locked pack '{lockedPack.Id}@{lockedPack.Version}' is unavailable from source '{sourceName}'{location}.",
                 resolved.ErrorKind
             );
     }

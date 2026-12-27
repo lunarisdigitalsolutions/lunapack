@@ -52,6 +52,10 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- `luna install` can now add an installed dependency as a requested pack at its
+  locked release without changing the lock, managed files, local edits, or hook
+  history. `--dry-run` previews the addition, and incompatible requests explain
+  how to proceed.
 - `luna install` and `luna update` reject unknown option-like values after
   `--remap-file` and `--remap-directory` before changing anything. Prefix a
   dash-starting mapping source with `./` to use it as a path.

@@ -20,6 +20,14 @@ approval, script authorization, hook execution, or mutation. With
 `policy.enforcement: report`, findings warn and planning continues. With
 `block`, planning stops unless the exact finding has an active waiver.
 
+If a pack is already installed as a dependency, `luna install <pack-id>` adds
+it as a requested pack in `lunapack.yml` at its locked release. The release
+must still be available from its recorded source and directly installable.
+`--dry-run` previews the addition. Luna leaves the lock, managed files, and
+local edits untouched and runs no hooks. An explicit version or destination
+must match the lock. Omit adoption, parameter, variable, and remapping options
+when promoting; change those settings separately if needed.
+
 A `--destination` that starts with a dash is rejected, because it is usually a
 misplaced option. For a directory with such a name, put `./` before it, as in
 `--destination ./-drafts`. See

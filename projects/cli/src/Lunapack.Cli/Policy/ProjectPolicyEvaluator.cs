@@ -48,9 +48,12 @@ internal sealed class ProjectPolicyEvaluator(TimeProvider? timeProvider = null)
             );
     }
 
-    public ManifestOperationResult<ProjectPolicyEvaluation> EvaluateState(ProjectState state)
+    public ManifestOperationResult<ProjectPolicyEvaluation> EvaluateState(
+        ProjectState state,
+        ScriptExecutionMode? scriptMode = null
+    )
     {
-        var configured = EvaluateConfiguration(state.Configuration);
+        var configured = EvaluateConfiguration(state.Configuration, scriptMode);
         if (!configured.IsSuccess)
         {
             return configured;

@@ -57,6 +57,12 @@ release because dependency resolution uses the complete catalog. See the
 [manifest reference](packs/reference/manifest.md#direct-installability) for the
 metadata's default and compatibility limits.
 
+If a composite installed a directly installable dependency that you want to
+keep on its own, run `luna install <dependency-id> --dry-run` to preview adding
+it as a requested root. Remove `--dry-run` to make the change. Luna keeps
+the locked release, existing files, and local edits. See the [install command
+reference](cli/commands/lifecycle.md#luna-install) for options and conflicts.
+
 ## Read the Result
 
 Dry runs group source changes, managed-file actions, and lifecycle actions

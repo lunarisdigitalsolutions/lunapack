@@ -26,6 +26,12 @@ internal static class PackDryRunFormatter
         {
             lines.Add(FormatSourceSelection(dryRun.SourceSelection));
         }
+        if (dryRun.IsDependencyPromotion)
+        {
+            lines.Add(
+                "[cyan]*[/] Add the installed dependency as a requested pack in lunapack.yml."
+            );
+        }
         AddSection(lines, "Renamed packs", FormatRenames(dryRun.UpdatePlan.Renames));
         AddSection(
             lines,

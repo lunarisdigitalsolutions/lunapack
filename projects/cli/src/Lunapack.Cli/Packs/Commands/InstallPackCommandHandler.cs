@@ -43,7 +43,10 @@ internal sealed class InstallPackCommandHandler(
         var scriptsOption = CreateScriptsOption();
         var skipInstructionsOption = CreateSkipInstructionsOption();
         var allowHiddenCharactersOption = CreateAllowHiddenCharactersOption();
-        var command = new Command("install", "Install a pack.")
+        var command = new Command(
+            "install",
+            "Install a pack or add an installed dependency as a requested pack."
+        )
         {
             packReferenceArgument,
             destinationOption,
@@ -181,7 +184,9 @@ internal sealed class InstallPackCommandHandler(
                 parseResult.GetValue(saveRemapOption),
                 parseResult.GetValue(adoptExistingOption),
                 parseResult.GetValue(parameterOption) ?? [],
-                promptParameters || (dryRun && !skipParameters),
+                promptParameters ? true
+                    : skipParameters ? false
+                    : null,
                 parseResult.GetValue(noVariablesOption),
                 parseResult.GetValue(skipVariableOption) ?? [],
                 parsedScriptMode,
@@ -380,7 +385,7 @@ internal sealed class InstallPackCommandHandler(
         bool saveRemapping,
         bool adoptExisting,
         string[] parameters,
-        bool promptParameters,
+        bool? promptParameters,
         bool noVariables,
         string[] skippedVariables,
         ScriptExecutionMode scriptMode,
@@ -477,7 +482,7 @@ internal sealed class InstallPackCommandHandler(
         bool saveRemapping,
         bool adoptExisting,
         string[] parameters,
-        bool promptParameters,
+        bool? promptParameters,
         bool noVariables,
         string[] skippedVariables,
         ScriptExecutionMode scriptMode,
@@ -513,6 +518,7 @@ internal sealed class InstallPackCommandHandler(
         {
             AcceptSources = acceptSources,
             AllowHiddenCharacters = allowHiddenCharacters,
+            PromptParameters = promptParameters == true,
         };
         return await RunPreparedInstallAsync(
             workspaceDirectory,
@@ -520,7 +526,7 @@ internal sealed class InstallPackCommandHandler(
             dryRun,
             noFileChangeOutput,
             skipInstalledRoots,
-            promptParameters,
+            promptParameters ?? dryRun,
             cancellationToken
         );
     }

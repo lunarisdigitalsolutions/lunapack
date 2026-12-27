@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using System.Text;
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
@@ -239,6 +240,41 @@ internal sealed class ProjectStateStore(
         string projectDirectory,
         ProjectState state
     ) => await SaveAsync(projectDirectory, state, allowUnconfiguredLockSources: false);
+
+    public async Task<ManifestOperationResult<bool>> SaveConfigurationAsync(
+        string projectDirectory,
+        ProjectState state
+    )
+    {
+        var prepared = await PrepareForSaveAsync(
+            projectDirectory,
+            state,
+            allowUnconfiguredLockSources: false
+        );
+        if (prepared.Value is not { } preparedState)
+        {
+            return ManifestOperationResult<bool>.Failure(prepared.Error!, prepared.ErrorKind);
+        }
+
+        var path = GetDocumentPath(projectDirectory, ConfigurationFileName);
+        try
+        {
+            ProjectMutationPathSecurity.EnsureNoAliases(_fileSystem, projectDirectory, path);
+            ProjectMutationPathSecurity.ReplaceFile(
+                _fileSystem,
+                projectDirectory,
+                path,
+                Encoding.UTF8.GetBytes(preparedState.Contents.Configuration)
+            );
+            return ManifestOperationResult<bool>.Success(true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return ManifestOperationResult<bool>.Failure(
+                $"Unable to write project configuration: {exception.Message}"
+            );
+        }
+    }
 
     public async Task<ManifestOperationResult<bool>> ValidateForSaveAsync(
         string projectDirectory,
@@ -1069,7 +1105,8 @@ internal sealed class ProjectStateStore(
                 && !MatchesConfiguredSourceIdentity(configuration.Sources, resolvedPack);
             if (usesUnconfiguredSource)
             {
-                return "Lock file contains a source that is not configured.";
+                var sourceName = TerminalText.EncodeControls(resolvedPack.SourceName ?? "unknown");
+                return $"Lock file source '{sourceName}' is not configured. Restore its original configuration before retrying.";
             }
         }
 
