@@ -1,0 +1,95 @@
+id: starter-repository
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Set up a new repository on GitHub with the repository, documentation, and security foundations, pull request checks, dependency updates, and agent instructions, with more added by tier.
+tags: [starter, repository, github, composite]
+parameters:
+  tier:
+    type: enum
+    required: false
+    default: foundational
+    displayName: Tier
+    description: How much to install. Each tier includes the tiers before it. The three foundations get the same tier.
+    values:
+      - foundational
+      - core
+      - advanced
+  projectName:
+    type: string
+    required: true
+    displayName: Project name
+    description: Title of README.md and AGENTS.md, which the starter creates in a new repository.
+  updater:
+    type: enum
+    required: false
+    default: dependabot
+    displayName: Dependency updater
+    description: The tool that opens pull requests for dependency updates. Use none when the repository gets its updates another way.
+    values:
+      - dependabot
+      - renovate
+      - none
+  ecosystems:
+    type: enum
+    multiple: true
+    required: false
+    default: [github-actions, npm]
+    displayName: Package ecosystems
+    description: The package ecosystems that Dependabot updates. The default covers the workflows and the package.json that the starter installs. Used with the updater dependabot only.
+    values: [github-actions, npm, nuget, docker]
+packs:
+  # The order is the order of the sections in README.md and of the steps in
+  # shared files. The repository foundation comes first, because its README
+  # pack writes the title that every later section stands below.
+  - id: foundation-repository
+    version: 1.0.0
+  - id: foundation-documentation
+    version: 1.0.0
+  - id: foundation-security
+    version: 1.0.0
+  # The agent section names the root task scripts, which the repository
+  # foundation installed, and gets the project name as the title of AGENTS.md.
+  - id: agent-instructions
+    version: 1.0.0
+    parameters:
+      title: '${{ projectName }}'
+      rootTasks: true
+  - id: agent-mcp-config
+    version: 1.0.0
+  - id: repository-pull-request-template
+    version: 1.0.0
+  # Settings as files. Nothing is applied to GitHub by the install.
+  - id: github-ruleset
+    version: 1.0.0
+  - id: github-labels
+    version: 1.0.0
+  # The checks of every pull request. The job of github-required-check has the
+  # name that the ruleset requires.
+  - id: github-required-check
+    version: 1.0.0
+  - id: github-format-check
+    version: 1.0.0
+  - id: github-workflow-hygiene
+    version: 1.0.0
+  - id: github-gitleaks-workflow
+    version: 1.0.0
+  - id: github-dependency-scan-workflow
+    version: 1.0.0
+  - id: github-dependabot
+    version: 1.0.0
+    condition: updater == "dependabot"
+  - id: repository-renovate-config
+    version: 1.0.0
+    condition: updater == "renovate"
+  - id: github-license-check-workflow
+    version: 1.0.0
+    condition: tier == "core" || tier == "advanced"
+  - id: repository-codeowners
+    version: 1.0.0
+    condition: tier == "advanced"
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
+      templating: true

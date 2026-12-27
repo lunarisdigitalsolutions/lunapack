@@ -537,6 +537,11 @@ for (const composite of composites) {
 
   const existingRepository = () => {
     const existingFiles = existingFilesFor(targetsOf(graph))
+    // Files that the settings name for this composite: a file that the packs
+    // keep when it exists, or a file next to the ones that they install.
+    for (const path of settings.existingFiles?.[composite.id] ?? []) {
+      existingFiles.set(path, fixtureFor(path))
+    }
     // A file that no pack touches must stay unchanged too.
     existingFiles.set(
       'docs/existing-notes.md',
