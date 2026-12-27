@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Lunapack.Cli.Sources.Git;
 using Lunapack.Cli.Trust;
 
@@ -219,8 +220,8 @@ public sealed class CliProcessTests
         using var workspace = new TestWorkspace();
         var scriptCommand = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
         var scriptArguments = OperatingSystem.IsWindows()
-            ? "        - /c\n        - 'echo ran>hook-ran.txt & echo # changed>>lunapack.yml & ping -n 10 127.0.0.1 > nul'"
-            : "        - -c\n        - 'printf ran > hook-ran.txt; printf \"\\n# changed\\n\" >> lunapack.yml; sleep 10'";
+            ? "        - /c\n        - 'echo ran>hook-ran.txt & echo # changed>>lunapack.yml & ping -n 60 127.0.0.1 > nul'"
+            : "        - -c\n        - 'printf ran > hook-ran.txt; printf \"\\n# changed\\n\" >> lunapack.yml; sleep 60'";
         var sourcePath = CreateInstructionPackSource(
             workspace.Path,
             "example",
@@ -228,22 +229,49 @@ public sealed class CliProcessTests
             new Dictionary<string, string>(StringComparer.Ordinal)
         );
         await InitializeAndAddSourceAsync(workspace.Path, sourcePath);
-        var configurationPath = Path.Combine(workspace.Path, "lunapack.yml");
-        var lockPath = Path.Combine(workspace.Path, "lunapack-lock.yml");
+
+        // The limit includes the start of the script process, which can take longer on a busy
+        // machine. Only an attempt that stops a script that already changed files is conclusive.
+        foreach (var timeoutSeconds in new[] { 1, 5, 20 })
+        {
+            await AssertHookTimeoutRestoresProjectAsync(workspace.Path, timeoutSeconds);
+            if (File.Exists(Path.Combine(workspace.Path, "hook-ran.txt")))
+            {
+                return;
+            }
+        }
+
+        Assert.Fail("The hook did not start within 20 seconds.");
+    }
+
+    private static async Task AssertHookTimeoutRestoresProjectAsync(
+        string projectDirectory,
+        int timeoutSeconds
+    )
+    {
+        var configurationPath = Path.Combine(projectDirectory, "lunapack.yml");
+        var lockPath = Path.Combine(projectDirectory, "lunapack-lock.yml");
         var configuration = File.ReadAllText(configurationPath);
-        File.WriteAllText(
-            configurationPath,
-            configuration.Replace(
-                "  sources: []",
-                "  sources: []\n  scripts:\n    timeoutSeconds: 1",
-                StringComparison.Ordinal
+        var initialConfiguration = configuration.Contains(
+            "timeoutSeconds:",
+            StringComparison.Ordinal
+        )
+            ? Regex.Replace(
+                configuration,
+                "timeoutSeconds: [0-9]+",
+                $"timeoutSeconds: {timeoutSeconds}",
+                RegexOptions.NonBacktracking
             )
-        );
-        var initialConfiguration = File.ReadAllText(configurationPath);
+            : configuration.Replace(
+                "  sources: []",
+                $"  sources: []\n  scripts:\n    timeoutSeconds: {timeoutSeconds}",
+                StringComparison.Ordinal
+            );
+        File.WriteAllText(configurationPath, initialConfiguration);
         var initialLock = File.ReadAllText(lockPath);
 
         var install = await CliProcess.InvokeAsync(
-            workspace.Path,
+            projectDirectory,
             "install",
             "example",
             "--scripts",
@@ -262,10 +290,9 @@ public sealed class CliProcessTests
         await Assert.That(install.ExitCode).IsEqualTo(1);
         await Assert
             .That(outputTail)
-            .Contains("exceeded its 1-second timeout")
+            .Contains($"exceeded its {timeoutSeconds}-second timeout")
             .Because($"output tail: {outputTail}");
-        await Assert.That(File.Exists(Path.Combine(workspace.Path, "hook-ran.txt"))).IsTrue();
-        await Assert.That(File.Exists(Path.Combine(workspace.Path, ".pack"))).IsFalse();
+        await Assert.That(File.Exists(Path.Combine(projectDirectory, ".pack"))).IsFalse();
         await Assert.That(File.ReadAllText(configurationPath)).IsEqualTo(initialConfiguration);
         await Assert.That(File.ReadAllText(lockPath)).IsEqualTo(initialLock);
     }
