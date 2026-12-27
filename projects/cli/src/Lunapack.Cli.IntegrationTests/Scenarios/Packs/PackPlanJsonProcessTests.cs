@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
 
@@ -225,7 +226,21 @@ public sealed class PackPlanJsonProcessTests
         await PackPlanScenario.RunAsync(directory, scenario.Command);
 
         var after = WorkspaceSnapshot.ReadProject(directory);
-        await Assert.That(preview.StandardOutput).Contains("Keep    base@1.0.0");
+        var plainOutput = Regex.Replace(
+            preview.StandardOutput,
+            "\u001b\\[[0-9;]*m",
+            string.Empty,
+            RegexOptions.NonBacktracking
+        );
+        var unwrappedOutput = string.Join(
+            ' ',
+            plainOutput.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+        );
+        await Assert
+            .That(unwrappedOutput)
+            .Contains(
+                "Keep base@1.0.0 (required by another pack; only its entry in lunapack.yml is removed)"
+            );
         await Assert.That(after["lunapack.yml"]).IsNotEqualTo(before["lunapack.yml"]);
         after["lunapack.yml"] = before["lunapack.yml"];
         await Assert
