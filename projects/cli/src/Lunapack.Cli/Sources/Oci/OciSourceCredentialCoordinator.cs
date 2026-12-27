@@ -16,6 +16,7 @@ internal sealed class OciSourceCredentialCoordinator(
     private readonly ConcurrentDictionary<string, AuthenticationSession> _sessions = new(
         StringComparer.Ordinal
     );
+    private readonly SemaphoreSlim _promptGate = new(1, 1);
 
     public async Task<OciRegistryResult<T>> ExecuteAsync<T>(
         string projectDirectory,
@@ -72,6 +73,7 @@ internal sealed class OciSourceCredentialCoordinator(
         {
             session.Dispose();
         }
+        _promptGate.Dispose();
     }
 
     private async Task<OciRegistryResult<T>> RetryAfterAuthenticationFailureAsync<T>(
@@ -112,8 +114,7 @@ internal sealed class OciSourceCredentialCoordinator(
                 return failedResult;
             }
 
-            session.PromptAttempted = true;
-            var prompted = credentialPrompt.Prompt(source);
+            var prompted = await PromptAsync(session, source, cancellationToken);
             if (prompted.Value is not { } replacement)
             {
                 return prompted.Error is null
@@ -157,6 +158,24 @@ internal sealed class OciSourceCredentialCoordinator(
         finally
         {
             session.Gate.Release();
+        }
+    }
+
+    private async Task<ManifestOperationResult<OciRegistryCredential?>> PromptAsync(
+        AuthenticationSession session,
+        ProjectConfiguration.OciSource source,
+        CancellationToken cancellationToken
+    )
+    {
+        await _promptGate.WaitAsync(cancellationToken);
+        try
+        {
+            session.PromptAttempted = true;
+            return credentialPrompt.Prompt(source);
+        }
+        finally
+        {
+            _promptGate.Release();
         }
     }
 

@@ -73,6 +73,33 @@ public sealed class SourceProgressReporterTests
     }
 
     [Test]
+    public async Task ConcurrentSuspensions_WhenOneEnds_KeepGuidanceAndUpdatesPaused()
+    {
+        using var output = new StringWriter();
+        using var clock = new ProgressClock();
+        using var progress = new SourceProgressReporter(output, clock);
+        var completion = new TaskCompletionSource<ManifestOperationResult<int>>();
+        var slow = progress.TrackAsync("slow", SourcePhase.ListOciTags, () => completion.Task);
+        var first = progress.Suspend();
+        var second = progress.Suspend();
+        await progress.TrackAsync("failed", SourcePhase.DownloadOciContent, () =>
+            Task.FromResult(ManifestOperationResult<int>.Failure("failed"))
+        );
+
+        first?.Dispose();
+        clock.Advance(TimeSpan.FromSeconds(3));
+        await Assert.That(output.ToString()).IsEmpty();
+        second?.Dispose();
+        await Assert
+            .That(output.ToString())
+            .Contains("Source failed: Download OCI content did not complete.");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(output.ToString()).Contains("Source slow: List OCI tags (4s)");
+        completion.SetResult(ManifestOperationResult<int>.Success(1));
+        await slow;
+    }
+
+    [Test]
     [Arguments(null)]
     [Arguments(@"C:\private\repository")]
     [Arguments("ssh://alice:secret@example.com/repo?credential=secret")]
