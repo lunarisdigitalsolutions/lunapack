@@ -1,0 +1,19 @@
+id: github-labels
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Keep the issue and pull request labels of a GitHub repository in a file, with a script that shows the difference to the repository and changes labels only on request.
+tags: [github, labels, issues]
+managedFiles:
+  # The project owns its labels. An existing file stays as it is.
+  - source: targets/.github/labels.json
+    target: .github/labels.json
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/eng/github/sync-labels.ps1
+    target: eng/github/sync-labels.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, and the checks of the security foundation.
+description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, and the GitHub governance packs.
 
 runs:
   using: composite
@@ -165,3 +165,12 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
         ACTIONLINT: ${{ runner.temp }}/actionlint/actionlint
       run: node --test scripts/packs/tests/foundation-security.test.mjs
+
+    # The governance test downloads actionlint and zizmor itself, with the
+    # script of the pack under test. The scripts that change GitHub settings
+    # run against a stand-in for the GitHub CLI.
+    - name: Test the GitHub governance packs
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/github-governance.test.mjs

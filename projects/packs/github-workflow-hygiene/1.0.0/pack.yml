@@ -1,0 +1,32 @@
+id: github-workflow-hygiene
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check GitHub Actions workflows on every pull request with pinned, checksum-verified actionlint and zizmor, and fail when an action is not pinned to a full commit SHA.
+tags: [github-actions, security, lint]
+managedFiles:
+  - source: targets/.github/workflows/workflow-hygiene.yml
+    target: .github/workflows/workflow-hygiene.yml
+  - source: targets/eng/github/workflow-hygiene.ps1
+    target: eng/github/workflow-hygiene.ps1
+  # The project owns both configurations. An existing file stays as it is.
+  - source: targets/.github/actionlint.yaml
+    target: .github/actionlint.yaml
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/.github/zizmor.yml
+    target: .github/zizmor.yml
+    strategy:
+      type: copy
+      method: skip-if-exists
+  # The script keeps the downloaded programs in .tools/.
+  - source: fragments/.gitignore/github-workflow-hygiene.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

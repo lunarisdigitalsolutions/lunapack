@@ -1,0 +1,17 @@
+id: repository-renovate-config
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add a Renovate configuration with weekly grouped updates, conventional commits, pinned action digests, lock file maintenance, and a five-day minimum release age.
+tags: [renovate, dependencies, updates]
+managedFiles:
+  # The project owns the configuration. An existing file stays as it is.
+  - source: targets/renovate.json
+    target: renovate.json
+    strategy:
+      type: copy
+      method: skip-if-exists
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

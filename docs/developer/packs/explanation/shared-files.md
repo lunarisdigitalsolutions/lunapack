@@ -44,6 +44,7 @@ the contribution to work.
 | `.remarkrc.json`           | None needed                             | `merge:json`                                     |
 | `index.md` below `docs/`   | None needed                             | `merge:section`                                  |
 | `SECURITY.md`              | None needed                             | `merge:section`                                  |
+| `.github/CODEOWNERS`       | None needed                             | `merge:section`                                  |
 
 Prefer `merge:section` over `merge:lines` for text files. Luna removes a marker
 section on uninstall, but it leaves merged lines and merged JSON values in the
