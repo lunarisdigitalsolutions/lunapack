@@ -99,6 +99,23 @@ public sealed class CliProcessTests
     }
 
     [Test]
+    public async Task UpdatePrompt_WhenInvalidParameterAndInputRedirected_ReportsOptionError()
+    {
+        using var workspace = new TestWorkspace();
+        var result = await CliProcess.InvokeAsync(
+            workspace.Path,
+            "update",
+            "--prompt",
+            "--parameter",
+            "invalid"
+        );
+        var output = result.StandardOutput + result.StandardError;
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(output).Contains("Invalid parameter 'invalid'");
+        await Assert.That(output).DoesNotContain("interactive terminal");
+    }
+
+    [Test]
     public async Task UpdatePrompt_WhenNoSourcesAndInputRedirected_ReportsTerminalError()
     {
         using var workspace = new TestWorkspace();
