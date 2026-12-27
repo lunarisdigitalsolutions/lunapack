@@ -139,14 +139,16 @@ internal sealed class PackCatalog : IDisposable
         ProjectConfiguration configuration,
         IReadOnlyDictionary<string, string?> requestedPacks,
         ResourceLimits? resourceLimits = null,
-        bool requireComplete = false
+        bool requireComplete = false,
+        CancellationToken cancellationToken = default
     ) =>
         BrowseAsync(
             projectDirectory,
             configuration,
             requestedPacks,
             resourceLimits,
-            requireComplete
+            requireComplete,
+            cancellationToken
         );
 
     private async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseAsync(
@@ -240,7 +242,7 @@ internal sealed class PackCatalog : IDisposable
 
         for (
             var batchStart = 0;
-            batchStart < activeSources.Count;
+            batchStart < activeSources.Count && !cancellationToken.IsCancellationRequested;
             batchStart += MaximumConcurrentSourceBrowses
         )
         {
@@ -289,9 +291,19 @@ internal sealed class PackCatalog : IDisposable
             activeSources.Count,
             successfulSourceCount,
             failedSources,
-            requireComplete
+            requireComplete,
+            cancellationToken
         );
     }
+
+    private static ManifestOperationResult<IReadOnlyList<CatalogPack>> CancelledCatalog(
+        List<string> failedSources
+    ) =>
+        ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+            failedSources.Count > 0
+                ? string.Join(Environment.NewLine, failedSources)
+                : "Pack source browsing was cancelled."
+        );
 
     private ManifestOperationResult<bool> MergeSourceCatalog(
         ProjectConfiguration.Source source,
@@ -330,9 +342,15 @@ internal sealed class PackCatalog : IDisposable
         int activeSourceCount,
         int successfulSourceCount,
         List<string> failedSources,
-        bool requireComplete
+        bool requireComplete,
+        CancellationToken cancellationToken
     )
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return CancelledCatalog(failedSources);
+        }
+
         if (activeSourceCount == 0 && configuredSourceCount > 0)
         {
             _console.Info("All configured pack sources are ignored locally.");

@@ -27,7 +27,8 @@ internal sealed class PackUpdateSelectionService(
         string projectDirectory,
         bool offline = false,
         bool allowHiddenCharacters = true,
-        ScriptExecutionMode? scriptMode = null
+        ScriptExecutionMode? scriptMode = null,
+        CancellationToken cancellationToken = default
     )
     {
         var loadedState = await projectStateStore.LoadAsync(projectDirectory);
@@ -70,7 +71,7 @@ internal sealed class PackUpdateSelectionService(
         }
 
         state = migratedState;
-        var catalog = await BrowseAvailableCatalogAsync(projectDirectory, state);
+        var catalog = await BrowseAvailableCatalogAsync(projectDirectory, state, cancellationToken);
         if (catalog.Value is not { } catalogPacks)
         {
             return ManifestOperationResult<PackUpdateAvailability>.Failure(
@@ -199,7 +200,11 @@ internal sealed class PackUpdateSelectionService(
 
     private async Task<
         ManifestOperationResult<IReadOnlyList<CatalogPack>>
-    > BrowseAvailableCatalogAsync(string projectDirectory, ProjectState state)
+    > BrowseAvailableCatalogAsync(
+        string projectDirectory,
+        ProjectState state,
+        CancellationToken cancellationToken
+    )
     {
         var ignoredRootError = await FindIgnoredRootPackErrorAsync(projectDirectory, state);
         if (!ignoredRootError.IsSuccess)
@@ -224,7 +229,8 @@ internal sealed class PackUpdateSelectionService(
             state.Configuration,
             requestedPacks,
             state.EffectiveResourceLimits,
-            requireComplete: true
+            requireComplete: true,
+            cancellationToken
         );
     }
 

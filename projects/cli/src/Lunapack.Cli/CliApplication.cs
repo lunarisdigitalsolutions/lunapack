@@ -51,7 +51,8 @@ internal sealed class CliApplication(
         string[] args,
         string projectDirectory,
         TextWriter? commandOutput = null,
-        TextWriter? commandError = null
+        TextWriter? commandError = null,
+        CancellationToken cancellationToken = default
     )
     {
         var streams = CliInvocationStreams.Create(args, ansiConsole, commandOutput, commandError);
@@ -123,16 +124,14 @@ internal sealed class CliApplication(
             return exitCode;
         }
 
-        if (args.Length == 0)
-        {
-            await rootCommand.Parse(["--help"]).InvokeAsync(invocationConfiguration);
-        }
-
-        var commandExitCode = await parseResult.InvokeAsync(invocationConfiguration);
-        var completionMessage = $"CLI command completed with exit code {commandExitCode}";
-        DebugUnlessSbom(console, streams, completionMessage);
-
-        return commandExitCode;
+        return await InvokeCommandAsync(
+            parseResult,
+            invocationConfiguration,
+            console,
+            streams,
+            showDefaultHelp: args.Length == 0,
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -266,6 +265,27 @@ internal sealed class CliApplication(
             CliJsonWriter.WriteFailure(streams.CommandOutput, jsonCommand);
         }
 
+        return exitCode;
+    }
+
+    private static async Task<int> InvokeCommandAsync(
+        ParseResult parseResult,
+        InvocationConfiguration configuration,
+        CliConsole console,
+        CliInvocationStreams streams,
+        bool showDefaultHelp,
+        CancellationToken cancellationToken
+    )
+    {
+        if (showDefaultHelp)
+        {
+            await parseResult
+                .RootCommandResult.Command.Parse(["--help"])
+                .InvokeAsync(configuration, cancellationToken);
+        }
+
+        var exitCode = await parseResult.InvokeAsync(configuration, cancellationToken);
+        DebugUnlessSbom(console, streams, $"CLI command completed with exit code {exitCode}");
         return exitCode;
     }
 
