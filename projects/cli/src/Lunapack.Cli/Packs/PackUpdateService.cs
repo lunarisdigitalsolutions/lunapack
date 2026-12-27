@@ -425,7 +425,10 @@ internal sealed class PackUpdateService(
             // The operation may only apply renames of other packs.
             IsCurrent: isRenameOnly
                 && renamedFrom is null
-                && update.CurrentPack.ExternalSources.Count == 0,
+                && !PackUpdateSelectionService.NeedsExternalSourceRefresh(
+                    update.CurrentPack,
+                    update.SelectedPack
+                ),
             update.SourceSelection,
             renamedFrom
         );
@@ -524,7 +527,14 @@ internal sealed class PackUpdateService(
         bool dryRun
     )
     {
-        if (update.IsCurrent && !isRenameOnly && update.CurrentPack.ExternalSources.Count == 0)
+        if (
+            update.IsCurrent
+            && !isRenameOnly
+            && !PackUpdateSelectionService.NeedsExternalSourceRefresh(
+                update.CurrentPack,
+                update.SelectedPack
+            )
+        )
         {
             return UpdateResult.Success(
                 [
@@ -735,15 +745,13 @@ internal sealed class PackUpdateService(
 
         var externalRefreshRoots = SelectExternalRefreshRoots(
             state,
+            catalog,
             selectedUpdateIds,
             versionUpdateIds,
             currentPacks
         );
-        if (
-            updates.Count == 0
-            && externalRefreshRoots.Count == 0
-            && (state.Renames.Count == 0 || state.Configuration.Packs.Count == 0)
-        )
+        var hasRenames = state.Renames.Count > 0 && state.Configuration.Packs.Count > 0;
+        if (updates.Count == 0 && externalRefreshRoots.Count == 0 && !hasRenames)
         {
             return UpdateResult.Success([], dryRun ? new PackUpdatePlan([]) : null);
         }
@@ -906,6 +914,7 @@ internal sealed class PackUpdateService(
 
     private static List<ProjectConfiguration.RequestedPack> SelectExternalRefreshRoots(
         ProjectState state,
+        IReadOnlyList<CatalogPack> catalog,
         IReadOnlySet<string>? selectedUpdateIds,
         HashSet<string> versionUpdateIds,
         Dictionary<string, ProjectLockFile.ResolvedPack> currentPacks
@@ -915,7 +924,10 @@ internal sealed class PackUpdateService(
                 !versionUpdateIds.Contains(root.Id)
                 && (selectedUpdateIds is null || selectedUpdateIds.Contains(root.Id))
                 && currentPacks.TryGetValue(root.Id, out var current)
-                && current.ExternalSources.Count > 0
+                && PackUpdateSelectionService.NeedsExternalSourceRefresh(
+                    current,
+                    LockedSourceUpdateSelector.SelectOrdinary(current, catalog)
+                )
             ),
         ];
 

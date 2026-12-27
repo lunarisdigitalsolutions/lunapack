@@ -58,6 +58,8 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- `luna update` and `luna outdated` now detect when an installed release starts
+  requiring its first external source without changing version.
 - `luna install --dry-run` and `luna update --dry-run` now fail with the error of
   the real command when the resulting `lunapack.yml` or `lunapack-lock.yml` could
   not be saved, for example because it exceeds `resource-limits.lock-file-bytes`.
