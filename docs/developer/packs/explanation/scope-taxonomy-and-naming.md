@@ -75,7 +75,7 @@ made while naming one pack.
 | `security`     | Scanning, software bills of materials, and vulnerability management                                                      | `security-disclosure`     |
 | `release`      | Versioning, release notes, and publishing                                                                                | No public pack yet        |
 | `ops`          | Running a system: monitoring, runbooks, and incident handling                                                            | No public pack yet        |
-| `agent`        | Coding-agent setup that does not depend on one platform                                                                  | No public pack yet        |
+| `agent`        | Coding-agent setup that does not depend on one platform                                                                  | `agent-instructions`      |
 | `lint-staged`  | lint-staged and its per-language tasks                                                                                   | `lint-staged-css`         |
 | `husky`        | Husky and its hook integrations                                                                                          | `husky-lint-staged`       |
 | `lunapack`     | LunaPack itself: authoring, CLI guidance, and test packs                                                                 | `lunapack-pack-authoring` |
