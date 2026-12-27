@@ -44,6 +44,75 @@ for Markdown. Each of the packs below also installs on its own.
 - [`docs-link-check`](docs-link-check.md): a check of links between Markdown
   files.
 
+## Security foundation
+
+Install [`foundation-security`](foundation-security.md) to set up the security
+checks of a repository: a secret scan before every commit and a scan of the
+dependencies, and with the `core` tier a licence check and a security policy.
+Each of the packs below also installs on its own.
+
+- [`security-secret-scanning-gitleaks`](security-secret-scanning-gitleaks.md):
+  a secret scan of the Git history with Gitleaks and a project allow list.
+- [`husky-gitleaks`](husky-gitleaks.md): the secret scan before every commit.
+- [`security-dependency-scan`](security-dependency-scan.md): a check of npm
+  and NuGet dependencies for known vulnerabilities.
+- [`security-license-check`](security-license-check.md): a check of dependency
+  licences against a policy.
+- [`security-disclosure`](security-disclosure.md): a `SECURITY.md` and a
+  `security.txt`.
+
+The foundation does not depend on a platform. These packs run its checks in
+GitHub Actions, and you install them next to it:
+
+- [`github-gitleaks-workflow`](github-gitleaks-workflow.md): the secret scan
+  for every pull request and every push to the default branch.
+- [`github-dependency-scan-workflow`](github-dependency-scan-workflow.md): the
+  dependency scan for every pull request and once a day.
+- [`github-license-check-workflow`](github-license-check-workflow.md): the
+  licence check for every pull request.
+
+## GitHub governance and CI
+
+These packs set up how a repository on GitHub is reviewed, merged, and kept
+up to date. Each pack installs on its own, and no composite combines them.
+None of them changes a setting on GitHub during the install.
+
+Review:
+
+- [`repository-codeowners`](repository-codeowners.md): a `CODEOWNERS` file
+  with a default owner for every file.
+- [`repository-pull-request-template`](repository-pull-request-template.md): a
+  pull request template with a short author checklist.
+
+Settings that live in a file, each with a script that shows the difference to
+GitHub and changes GitHub only with `-Apply`:
+
+- [`github-ruleset`](github-ruleset.md): the protection of the default branch
+  as a ruleset.
+- [`github-labels`](github-labels.md): the labels of the repository.
+
+Dependency updates. Install one of the two, not both:
+
+- [`github-dependabot`](github-dependabot.md): a Dependabot configuration
+  with grouped weekly updates and a wait of five days for a new release.
+- [`repository-renovate-config`](repository-renovate-config.md): a Renovate
+  configuration with the same wait.
+
+Checks for every pull request:
+
+- [`github-format-check`](github-format-check.md): fails when the format task
+  would change a file.
+- [`github-workflow-hygiene`](github-workflow-hygiene.md): checks the
+  workflows with actionlint and zizmor, and that every action is pinned to a
+  full commit SHA.
+- [`github-required-check`](github-required-check.md): one job that waits for
+  all other checks, for a ruleset to require.
+
+Install `github-required-check` or the earlier pack
+`github-pull-request-gate-workflow`, not both. Each of the two jobs would
+wait for, or fail on, the other. The page of `github-required-check`
+[compares them](github-required-check.md#with-github-pull-request-gate-workflow).
+
 ## What every page says about uninstall
 
 Luna removes a file or a marked section only while the file still has the

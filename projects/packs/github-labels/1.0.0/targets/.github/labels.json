@@ -1,0 +1,52 @@
+[
+  {
+    "name": "bug",
+    "color": "d73a4a",
+    "description": "Something does not work as described."
+  },
+  {
+    "name": "enhancement",
+    "color": "a2eeef",
+    "description": "A new feature or an improvement."
+  },
+  {
+    "name": "documentation",
+    "color": "0075ca",
+    "description": "A change to the documentation."
+  },
+  {
+    "name": "priority: high",
+    "color": "b60205",
+    "description": "Do this before other work."
+  },
+  {
+    "name": "priority: medium",
+    "color": "fbca04",
+    "description": "Do this in the normal order."
+  },
+  {
+    "name": "priority: low",
+    "color": "0e8a16",
+    "description": "Do this when there is time."
+  },
+  {
+    "name": "needs-triage",
+    "color": "ededed",
+    "description": "Nobody has looked at this yet."
+  },
+  {
+    "name": "blocked",
+    "color": "5c5c5c",
+    "description": "Cannot continue until something else is done."
+  },
+  {
+    "name": "dependencies",
+    "color": "0366d6",
+    "description": "Updates a dependency."
+  },
+  {
+    "name": "security",
+    "color": "ee0701",
+    "description": "Concerns the security of the project."
+  }
+]

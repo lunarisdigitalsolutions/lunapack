@@ -13,7 +13,10 @@
     "README.md",
     "cspell.json",
     "cspell-dictionary.txt",
-    ".remarkrc.json"
+    ".remarkrc.json",
+    ".gitleaks.toml",
+    "eng/security/license-policy.json",
+    "eng/security/dependency-scan-exceptions.json"
   ],
   "parameters": {},
   "variants": {
@@ -72,6 +75,80 @@
         "name": "tier=advanced",
         "parameters": { "tier": "advanced" },
         "installs": [".git-blame-ignore-revs"]
+      }
+    ],
+    "foundation-security": [
+      {
+        "name": "default tier",
+        "installs": [
+          ".husky/pre-commit.d/20-gitleaks.sh",
+          ".gitleaks.toml",
+          "eng/security/secret-scan.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/security/dependency-scan-exceptions.json"
+        ],
+        "omits": [
+          "eng/security/license-check.ps1",
+          "eng/security/license-policy.json",
+          "SECURITY.md",
+          ".well-known/security.txt"
+        ]
+      },
+      {
+        "name": "tier=core",
+        "parameters": {
+          "tier": "core",
+          "securityContact": "mailto:security@example.com"
+        },
+        "installs": [
+          ".husky/pre-commit.d/20-gitleaks.sh",
+          ".gitleaks.toml",
+          "eng/security/secret-scan.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/security/dependency-scan-exceptions.json",
+          "eng/security/license-check.ps1",
+          "eng/security/license-policy.json",
+          "SECURITY.md"
+        ],
+        "omits": [".well-known/security.txt"]
+      },
+      {
+        "name": "tier=advanced",
+        "parameters": {
+          "tier": "advanced",
+          "securityContact": "mailto:security@example.com"
+        },
+        "installs": [
+          ".husky/pre-commit.d/20-gitleaks.sh",
+          ".gitleaks.toml",
+          "eng/security/secret-scan.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/security/dependency-scan-exceptions.json",
+          "eng/security/license-check.ps1",
+          "eng/security/license-policy.json",
+          "SECURITY.md"
+        ],
+        "omits": [".well-known/security.txt"]
+      },
+      {
+        "name": "tier=core with security.txt",
+        "parameters": {
+          "tier": "core",
+          "securityContact": "mailto:security@example.com",
+          "securityTxt": "true",
+          "securityTxtExpires": "2027-06-30T00:00:00Z"
+        },
+        "installs": [
+          ".husky/pre-commit.d/20-gitleaks.sh",
+          ".gitleaks.toml",
+          "eng/security/secret-scan.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/security/dependency-scan-exceptions.json",
+          "eng/security/license-check.ps1",
+          "eng/security/license-policy.json",
+          "SECURITY.md",
+          ".well-known/security.txt"
+        ]
       }
     ]
   },

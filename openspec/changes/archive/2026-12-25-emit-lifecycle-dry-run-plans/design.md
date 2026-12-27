@@ -99,7 +99,7 @@ interactive: defaults apply, and a missing required parameter rejects the plan.
 
 - **A plan can be outdated when it is applied:** Files, sources, and trust can
   change after the preview. The command plans again.
-- **Update previews are stricter than updates for new sources:** An update
-  preview without `--accept-sources` is rejected when a release adds a source.
-  Text output already behaves this way, and JSON must not differ from it.
+- **A planned update may still require source approval:** A preview can fetch
+  new source content temporarily to plan changes without acquiring consent.
+  The plan reports `approvalRequired: true`; consent is needed to apply it.
 - **New actions can appear:** Consumers must accept unknown enum values.

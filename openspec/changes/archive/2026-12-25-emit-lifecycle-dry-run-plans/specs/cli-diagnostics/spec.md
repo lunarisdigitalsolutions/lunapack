@@ -106,6 +106,14 @@ unavailable values SHALL be `null`. Text and JSON SHALL render the same plan.
 - **WHEN** a plan adds or switches a source
 - **THEN** `approvalRequired` is `true`, also with `--accept-sources`
 
+#### Scenario: Plan an update that adds a source without approval
+
+- **WHEN** an update preview needs a new external source and has no other
+  planning blocker or undetermined part
+- **THEN** the JSON preview has outcome `planned` and exit code `0` with
+  `approvalRequired: true` for the new source, even without `--accept-sources`
+- **AND** the real update still requires approval
+
 #### Scenario: List conditional hooks
 
 - **WHEN** a hook has a condition that uses only parameters
@@ -171,7 +179,6 @@ fixed texts without paths, locations, or values.
   | The strategy forbids replacing a target | `plan.conflict.target-exists` |
   | Contents cannot be merged | `plan.conflict.merge-failed` |
   | A source identifier is in use | `plan.source.identifier-conflict` |
-  | A new source is not approved | `plan.source.approval-required` |
   | A configured source changed its identity | `plan.source.drift` |
   | The pack is already installed | `plan.pack.already-installed` |
   | The pack is not installed | `plan.pack.not-installed` |

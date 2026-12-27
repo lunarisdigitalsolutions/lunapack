@@ -43,6 +43,9 @@ public sealed class PackPlanJsonProcessTests
     [NotInParallel(nameof(GitProcess))]
     [Arguments("install-external-source")]
     [Arguments("update-known-source")]
+    [Arguments("update-new-source")]
+    [Arguments("update-source-only")]
+    [Arguments("update-source-only-state-too-large")]
     [Arguments("uninstall-unused-source")]
     public Task Plan_WhenPackHasExternalSource_MatchesDocumentTextPreviewAndRealCommand(
         string name
@@ -50,24 +53,60 @@ public sealed class PackPlanJsonProcessTests
 
     [Test]
     [NotInParallel(nameof(GitProcess))]
-    public async Task Update_WhenNewSourceIsNotApproved_IsRejectedInBothFormats()
+    [Arguments("update-new-source")]
+    [Arguments("update-source-only")]
+    public async Task Update_WhenNewSourceIsNotApproved_PlansTheSourceAndChangesNothing(string name)
     {
-        using var scenario = await PackPlanScenario.CreateAsync("update-source-not-approved");
+        using var scenario = await PackPlanScenario.CreateAsync(name);
+        var directory = scenario.Workspace.Path;
+        var before = WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(directory));
+        string[] preview = [.. scenario.Command, "--dry-run", "--format", "json"];
+
+        var json = await CliProcess.InvokeAsync(directory, preview);
+        var accepting = await CliProcess.InvokeAsync(directory, [.. preview, .. scenario.Consent]);
+        var actual = await CliProcess.InvokeAsync(directory, scenario.Command);
+
+        await Assert.That(json.ExitCode).IsEqualTo(0).Because(json.StandardError);
+        await Assert.That(accepting.StandardOutput).IsEqualTo(json.StandardOutput);
+        using var document = JsonDocument.Parse(json.StandardOutput);
+        var source = document.RootElement.GetProperty("result").GetProperty("sources")[0];
+        await Assert.That(source.GetProperty("change").GetString()).IsEqualTo("add");
+        await Assert.That(source.GetProperty("approvalRequired").GetBoolean()).IsTrue();
+        await Assert.That(document.RootElement.GetProperty("findings").GetArrayLength()).IsZero();
+        await Assert.That(actual.ExitCode).IsEqualTo(1).Because(actual.StandardOutput);
+        await Assert.That(ReadErrors(actual)).Contains("External source approval was declined.");
+        await Assert
+            .That(WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(directory)))
+            .IsEqualTo(before);
+    }
+
+    [Test]
+    [NotInParallel(nameof(GitProcess))]
+    public async Task UpdateAll_WhenOnlyTheSourceChangesAndStateIsTooLarge_IsRejected()
+    {
+        using var scenario = await PackPlanScenario.CreateAsync(
+            "update-source-only-state-too-large"
+        );
         var directory = scenario.Workspace.Path;
 
         var json = await CliProcess.InvokeAsync(
             directory,
-            [.. scenario.Command, "--dry-run", "--format", "json"]
+            "update",
+            "--dry-run",
+            "--format",
+            "json"
         );
-        var text = await CliProcess.InvokeAsync(directory, [.. scenario.Command, "--dry-run"]);
+        var actual = await CliProcess.InvokeAsync(directory, "update", "--accept-sources");
 
         using var document = JsonDocument.Parse(json.StandardOutput);
-        await Assert
-            .That(document.RootElement.GetProperty("findings")[0].GetProperty("code").GetString())
-            .IsEqualTo("plan.source.approval-required");
+        var findings = document.RootElement.GetProperty("findings");
         await Assert.That(json.ExitCode).IsEqualTo(1);
-        await Assert.That(text.ExitCode).IsEqualTo(1);
-        await AssertContainsNoSensitiveValueAsync(json.StandardOutput, scenario);
+        await Assert.That(findings.GetArrayLength()).IsEqualTo(1);
+        await Assert
+            .That(findings[0].GetProperty("code").GetString())
+            .IsEqualTo("plan.state.invalid");
+        await Assert.That(actual.ExitCode).IsEqualTo(1);
+        await Assert.That(ReadErrors(actual)).Contains(scenario.RealError!);
     }
 
     [Test]

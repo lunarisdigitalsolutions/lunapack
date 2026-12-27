@@ -31,6 +31,31 @@ Update this section before creating a release tag.
   no project files or state and runs no hook. It fails for a link, and in the same
   cases as the uninstall, for example when a file to delete was modified.
 
+### Security
+
+- `luna update` now asks for approval before it adds an external Git source that
+  a pack or one of its dependencies newly requires, as `luna install` does.
+  Before, it added the source and installed its files without asking. Without an
+  interactive terminal, the update now fails with exit code `1`, changes nothing,
+  and does not fetch the source content. Packs and links that the same command
+  updated before stay updated. Review the source with `luna update --dry-run`,
+  which fetches the content into a temporary folder and removes it, then pass
+  `--accept-sources`. Sources that `lunapack.yml` already configures need no new
+  approval. A changed repository URL, ref, or path counts as a new source.
+- `luna update --dry-run` now lists such a source as "approval required", as
+  `luna install --dry-run` does, and never asks for approval. A complete JSON
+  preview exits with code `0` and reports `approvalRequired: true`. Before,
+  the text preview asked for approval or failed without an interactive terminal.
+- `luna outdated` no longer asks for approval of a new external source and no
+  longer fails without an interactive terminal. It lists the pack with the reason
+  `external source approval required`. It resolves the ref of the source but does
+  not fetch the content.
+- These confirmations now default to no, so pressing Enter declines them: adding
+  external sources (as already documented), granting script trust or resetting a
+  script denial with `luna trust`, and switching a pack to another source in
+  `luna update`. Before, pressing Enter accepted them. Press `y` to accept. The
+  confirmation of each update in `luna update --prompt` still defaults to yes.
+
 ### Fixed
 
 - `luna install --dry-run` and `luna update --dry-run` now fail with the error of
@@ -54,7 +79,7 @@ Update this section before creating a release tag.
   before they change anything, with exit code `1` and "Unrecognized command or
   argument '--dryrun'". Before, they read it as a pack ID and failed only after
   they had processed the packs and links before it. For example,
-  `luna uninstall <pack> --dry-run` removed the pack. `luna trust pack` and
+  `luna uninstall <pack> --dryrun` removed the pack. `luna trust pack` and
   `luna trust revoke pack` now reject unknown options too.
 - The same commands now reject an option in place of an option value. This also
   covers short aliases, bundles such as `-Da`, and the forms `-d=-D`, `-d:-D`, and

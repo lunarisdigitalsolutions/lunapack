@@ -40,6 +40,11 @@ Key options include `--prompt`, `--dry-run`, `--format`, `--remove-modified`,
 Locally modified managed files that are no longer declared are preserved by
 default. `--remove-modified` deletes them explicitly.
 
+An update that needs a new or changed external source requires approval, as an
+install does. Without an interactive terminal, it fails unless you pass
+`--accept-sources`. See
+[Approve pack-defined external sources](../../advanced/approve-external-sources.md).
+
 ## `luna uninstall`
 
 ```text
@@ -237,8 +242,8 @@ Some values need an explanation:
   `lunapack.yml`, but the pack and its files stay because another pack requires
   it.
 - An `unused` source stays configured after an uninstall.
-- `approvalRequired` says whether a source needs approval at all. It stays `true`
-  with `--accept-sources`. `hooks[].disposition` does reflect `--scripts`.
+- `approvalRequired` says whether the real command needs approval. It stays
+  `true` with `--accept-sources`. `hooks[].disposition` reflects `--scripts`.
 - For a `switch`, `name` is the new source, `previousName` the current one, and
   `packId` the pack that changes its source.
 
@@ -288,7 +293,6 @@ switch or unavailable hooks come last.
 | `plan.conflict.target-exists`              | The target exists and its strategy does not replace it.                                 |
 | `plan.conflict.merge-failed`               | The pack content cannot be merged into the target.                                      |
 | `plan.source.identifier-conflict`          | The name of a new external source is already in use.                                    |
-| `plan.source.approval-required`            | A new external source needs `--accept-sources`.                                         |
 | `plan.source.drift`                        | A configured source does not match the lock file.                                       |
 | `plan.source.switch-confirmation-required` | Warning. A pack changes its source, which only an answer in a terminal confirms.        |
 | `plan.pack.already-installed`              | The pack is already installed.                                                          |
@@ -335,11 +339,11 @@ finding for the script mode has the kind `policy-subject` with the waiver value.
 - Files, sources, and settings can change after the preview. The real command
   plans again. It can also fail later, for example in a script or when a file
   cannot be written.
-- `luna update` previews reject a new external source without
-  `--accept-sources`, in text and JSON. For `update`,
-  `plan.source.approval-required` reflects this check of the preview. It does not
-  prove that the real update would stop at the same place. Pass
-  `--accept-sources` to the preview to see the rest of the plan.
+- Install and update previews can plan changes from a new external source without
+  `--accept-sources`. They fetch its content into a temporary folder and remove
+  it before returning. A complete preview returns `planned` and exit code `0`,
+  with `approvalRequired: true` for the new source. To apply the change, approve
+  the source interactively or pass `--accept-sources` to the real command.
 - Earlier LunaPack versions reject `--format` for these commands.
 
 Within schema version 1, new fields, enum values, and finding codes are

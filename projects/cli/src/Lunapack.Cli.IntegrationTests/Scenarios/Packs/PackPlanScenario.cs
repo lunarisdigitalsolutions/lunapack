@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
 
 /// <summary>
@@ -133,9 +135,17 @@ internal sealed class PackPlanScenario : IDisposable
         name switch
         {
             "uninstall-source-unavailable" => new() { Command = ["uninstall", "hooked"] },
-            "update-known-source" or "update-source-not-approved" => new()
+            "update-known-source" => new() { Command = ["update", "external"] },
+            "update-new-source" or "update-source-only" => new()
             {
                 Command = ["update", "external"],
+                Consent = ["--accept-sources"],
+            },
+            "update-source-only-state-too-large" => new()
+            {
+                Command = ["update", "external"],
+                Consent = ["--accept-sources"],
+                RealError = "lunapack-lock.yml serialized content exceeds its",
             },
             "update-no-changes" => new() { Command = ["update"] },
             "update-files" => new()
@@ -202,7 +212,7 @@ internal sealed class PackPlanScenario : IDisposable
                 );
                 WritePackFile("conditional", "next.md", $"# Next\n\n{ContentSentinel}\n");
                 break;
-            case "update-source-not-approved":
+            case "update-new-source":
                 WritePack("external", "0.9.0", string.Empty);
                 await RunAsync(Workspace.Path, "install", "external");
                 await WriteExternalAsync();
@@ -210,14 +220,11 @@ internal sealed class PackPlanScenario : IDisposable
             case "install-external-source":
                 await WriteExternalAsync();
                 break;
-            case "uninstall-unused-source" or "update-known-source":
-                await WriteExternalAsync();
-                await RunAsync(Workspace.Path, "install", "external", "--accept-sources");
-                if (name is "update-known-source")
-                {
-                    WriteExternalPack("1.1.0", "moved.txt");
-                }
-
+            case "uninstall-unused-source"
+            or "update-known-source"
+            or "update-source-only"
+            or "update-source-only-state-too-large":
+                await PrepareExternalAsync(name);
                 return;
             case "update-source-switch":
                 await RunAsync(Workspace.Path, "install", "base");
@@ -293,6 +300,35 @@ internal sealed class PackPlanScenario : IDisposable
             case "uninstall-modified":
                 WriteProjectFile("docs/guide.txt", "edited by the user");
                 break;
+        }
+    }
+
+    private async Task PrepareExternalAsync(string name)
+    {
+        await WriteExternalAsync();
+        await RunAsync(Workspace.Path, "install", "external", "--accept-sources");
+        if (name is "update-known-source")
+        {
+            WriteExternalPack("1.1.0", "moved.txt");
+        }
+        else if (name.StartsWith("update-source-only", StringComparison.Ordinal))
+        {
+            // The other branch has the same content, so only the source itself changes.
+            await GitProcess.InvokeAsync(RepositoryPath, "branch", "mirror");
+            WriteExternalPack("1.0.0", "external.txt", "upstream-mirror", "mirror");
+        }
+
+        if (name is "update-source-only-state-too-large")
+        {
+            // The current lock file just fits. The longer source name does not.
+            var lockFile = new FileInfo(Path.Combine(Workspace.Path, "lunapack-lock.yml"));
+            await RunAsync(
+                Workspace.Path,
+                "config",
+                "set",
+                "resource-limits.lock-file-bytes",
+                lockFile.Length.ToString(CultureInfo.InvariantCulture)
+            );
         }
     }
 
@@ -425,11 +461,16 @@ internal sealed class PackPlanScenario : IDisposable
         WriteExternalPack("1.0.0", "external.txt");
     }
 
-    private void WriteExternalPack(string version, string target) =>
+    private void WriteExternalPack(
+        string version,
+        string target,
+        string source = "upstream",
+        string branch = "main"
+    ) =>
         WritePack(
             "external",
             version,
-            $"sources:\n  upstream:\n    type: git\n    url: '{RepositoryPath}'\n    ref: refs/heads/main\nmanagedFiles:\n  - source: upstream\n    path: standards/external.txt\n    target: {target}\n"
+            $"sources:\n  {source}:\n    type: git\n    url: '{RepositoryPath}'\n    ref: refs/heads/{branch}\nmanagedFiles:\n  - source: {source}\n    path: standards/external.txt\n    target: {target}\n"
         );
 
     private void WritePolicy() =>

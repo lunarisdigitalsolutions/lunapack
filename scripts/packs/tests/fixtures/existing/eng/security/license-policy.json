@@ -1,0 +1,6 @@
+{
+  "allowed": ["MIT", "Existing-License"],
+  "exceptions": [
+    { "package": "existing-package", "reason": "Existing exception" }
+  ]
+}

@@ -146,7 +146,11 @@ export function readCatalog(catalogFolder) {
         version:
           dependency.version === undefined || dependency.version === null
             ? null
-            : String(dependency.version)
+            : String(dependency.version),
+        condition:
+          dependency.condition === undefined || dependency.condition === null
+            ? null
+            : String(dependency.condition)
       })),
       parameters: manifest.parameters ?? {},
       externalSources: manifest.sources ?? null,
@@ -180,8 +184,10 @@ export function isComposite(release) {
 }
 
 // Returns the releases a release pulls in, itself first, dependencies in
-// declaration order, each release once.
-export function resolveGraph(releases, root) {
+// declaration order, each release once. "isActive" can leave out a dependency,
+// for example one whose condition is false. It receives the dependency and
+// the release that declares it.
+export function resolveGraph(releases, root, isActive = () => true) {
   const byReference = new Map(
     releases.map((release) => [`${release.id}@${release.version}`, release])
   )
@@ -198,6 +204,9 @@ export function resolveGraph(releases, root) {
     seen.add(reference)
     graph.push(release)
     for (const dependency of release.dependencies) {
+      if (!isActive(dependency, release)) {
+        continue
+      }
       const target = dependency.version
         ? byReference.get(`${dependency.id}@${dependency.version}`)
         : latest.get(dependency.id)

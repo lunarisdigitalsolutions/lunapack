@@ -67,6 +67,11 @@ decisions move into a planner that the real command executes.
 - A switch of a pack to another source stays a valid plan, because a user can
   confirm it in a terminal. No option confirms it, so the plan has a report-only
   finding that tells automation not to run the update.
+- A new external source also stays a valid plan. An install or update preview
+  can fetch its content temporarily without approval and sets
+  `approvalRequired: true`. The real command requires consent before fetching
+  the content. The preview checks the resulting state even when adding a source
+  is the only change.
 - Enumerated values are open. A new value is a compatible change, and consumers
   must not assume a meaning for a value they do not know.
 - JSON mode never prompts. It behaves like a terminal that is not interactive.
@@ -84,8 +89,7 @@ the caches in the user profile, but it writes nothing to the project.
 - Neutral, because a plan describes the state at the time of the preview. The
   command plans again when it runs.
 - Neutral, because a planned preview does not prove that the command succeeds. A
-  script can fail, a user can decline a question, and an update preview checks the
-  approval of new sources separately from the update.
+  script can fail or a user can decline a question, including source approval.
 - Bad, because several conflicts need several runs.
 - Bad, because links have no preview, so scripts must treat them separately.
 
@@ -102,12 +106,14 @@ before and after. The tests then run the real command in the same workspace:
   with their versions, and configured sources must equal the state before the
   command plus the changes in the plan.
 - For a source switch, the command must fail without a terminal.
+- For a new external source, the preview must work without approval. The update
+  must then fail unchanged without consent and match the plan with
+  `--accept-sources`.
 
 The scenarios cover every file action and every pack and source change of the
 contract. They do not compare the content that a merge writes, the lock entries of
-files, remappings, or the order of hooks with the plan. An update that adds an
-unapproved source is only previewed. Leak tests search standard output for paths,
-source locations, parameter values, and hook commands.
+files, remappings, or the order of hooks with the plan. Leak tests search
+standard output for paths, source locations, parameter values, and hook commands.
 
 ## Pros and Cons of the Options
 

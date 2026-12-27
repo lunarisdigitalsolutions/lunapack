@@ -1,0 +1,7 @@
+# Existing secret scan configuration
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Existing allow list entry"
+paths = ['''^existing/samples/''']
