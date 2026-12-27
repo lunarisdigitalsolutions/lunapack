@@ -48,7 +48,9 @@
       },
       {
         "name": "tier=core",
-        "parameters": { "tier": "core" },
+        "parameters": {
+          "tier": "core"
+        },
         "installs": [
           "docs/architecture/01-introduction-and-goals.md",
           "docs/architecture/12-glossary.md",
@@ -59,7 +61,9 @@
       },
       {
         "name": "tier=advanced",
-        "parameters": { "tier": "advanced" },
+        "parameters": {
+          "tier": "advanced"
+        },
         "installs": [
           "docs/architecture/01-introduction-and-goals.md",
           "docs/architecture/12-glossary.md",
@@ -76,12 +80,16 @@
       },
       {
         "name": "tier=core",
-        "parameters": { "tier": "core" },
+        "parameters": {
+          "tier": "core"
+        },
         "installs": [".git-blame-ignore-revs"]
       },
       {
         "name": "tier=advanced",
-        "parameters": { "tier": "advanced" },
+        "parameters": {
+          "tier": "advanced"
+        },
         "installs": [".git-blame-ignore-revs"]
       }
     ],
@@ -162,7 +170,9 @@
     "starter-repository": [
       {
         "name": "default tier",
-        "parameters": { "projectName": "Fixture project" },
+        "parameters": {
+          "projectName": "Fixture project"
+        },
         "installs": [
           "README.md",
           "init.ps1",
@@ -212,14 +222,49 @@
           "eng/tasks/lint.d/60-link-check.ps1",
           "eng/security/license-check.ps1",
           "SECURITY.md",
-          ".github/workflows/license-check.yml",
           ".github/workflows/required-check.yml",
           ".github/dependabot.yml"
         ],
-        "omits": [".github/CODEOWNERS", "renovate.json"]
+        "omits": [
+          ".github/CODEOWNERS",
+          ".github/workflows/license-check.yml",
+          "renovate.json"
+        ]
       },
       {
         "name": "tier=advanced",
+        "parameters": {
+          "projectName": "Fixture project",
+          "tier": "advanced",
+          "securityContact": "mailto:security@example.com"
+        },
+        "installs": [
+          ".git-blame-ignore-revs",
+          "docs/architecture/01-introduction-and-goals.md",
+          "eng/security/license-check.ps1",
+          "SECURITY.md",
+          ".github/dependabot.yml"
+        ],
+        "omits": [
+          ".github/CODEOWNERS",
+          ".github/workflows/license-check.yml",
+          "renovate.json"
+        ]
+      },
+      {
+        "name": "defaultOwner",
+        "parameters": {
+          "projectName": "Fixture project",
+          "defaultOwner": "@example-org/maintainers"
+        },
+        "installs": [
+          ".github/CODEOWNERS",
+          ".github/rulesets/default-branch.json"
+        ],
+        "omits": ["SECURITY.md", ".github/workflows/license-check.yml"]
+      },
+      {
+        "name": "tier=advanced with defaultOwner",
         "parameters": {
           "projectName": "Fixture project",
           "tier": "advanced",
@@ -227,15 +272,11 @@
           "defaultOwner": "@example-org/maintainers"
         },
         "installs": [
-          ".git-blame-ignore-revs",
-          "docs/architecture/01-introduction-and-goals.md",
-          "eng/security/license-check.ps1",
-          "SECURITY.md",
-          ".github/workflows/license-check.yml",
           ".github/CODEOWNERS",
-          ".github/dependabot.yml"
+          "SECURITY.md",
+          "eng/security/license-check.ps1"
         ],
-        "omits": ["renovate.json"]
+        "omits": [".github/workflows/license-check.yml"]
       },
       {
         "name": "updater=renovate",

@@ -38,56 +38,82 @@ parameters:
     displayName: Package ecosystems
     description: The package ecosystems that Dependabot updates. The default covers the workflows and the package.json that the starter installs. Used with the updater dependabot only.
     values: [github-actions, npm, nuget, docker]
+  defaultOwner:
+    type: string
+    required: false
+    displayName: Default code owner
+    description: The user or team that owns every file, such as @octocat or @example-org/maintainers. When it is given, the starter adds a CODEOWNERS file and the ruleset requires a review by a code owner. Leave it out when one team reviews everything.
 packs:
+  # The instruction of the starter is the one list of steps after the install,
+  # so the instruction of each part that the starter names here is turned off.
+  # The parts inside the foundations still print theirs.
+  #
   # The order is the order of the sections in README.md and of the steps in
   # shared files. The repository foundation comes first, because its README
   # pack writes the title that every later section stands below.
   - id: foundation-repository
     version: 1.0.0
+    disabledHooks: [postInstall]
   - id: foundation-documentation
     version: 1.0.0
+    disabledHooks: [postInstall]
   - id: foundation-security
     version: 1.0.0
+    disabledHooks: [postInstall]
   # The agent section names the root task scripts, which the repository
   # foundation installed, and gets the project name as the title of AGENTS.md.
   - id: agent-instructions
     version: 1.0.0
+    disabledHooks: [postInstall]
     parameters:
       title: '${{ projectName }}'
       rootTasks: true
   - id: agent-mcp-config
     version: 1.0.0
+    disabledHooks: [postInstall]
   - id: repository-pull-request-template
     version: 1.0.0
   # Settings as files. Nothing is applied to GitHub by the install.
+  # The ruleset requires a review by a code owner exactly when the starter
+  # also installs the CODEOWNERS file.
   - id: github-ruleset
     version: 1.0.0
+    disabledHooks: [postInstall]
+    parameters:
+      requireCodeOwnerReview: '${{ iif(defaultOwner != "", true, false) }}'
   - id: github-labels
     version: 1.0.0
+    disabledHooks: [postInstall]
   # The checks of every pull request. The job of github-required-check has the
   # name that the ruleset requires.
   - id: github-required-check
     version: 1.0.0
+    disabledHooks: [postInstall]
   - id: github-format-check
     version: 1.0.0
   - id: github-workflow-hygiene
     version: 1.0.0
+    disabledHooks: [postInstall]
   - id: github-gitleaks-workflow
     version: 1.0.0
   - id: github-dependency-scan-workflow
     version: 1.0.0
   - id: github-dependabot
     version: 1.0.0
+    disabledHooks: [postInstall]
     condition: updater == "dependabot"
   - id: repository-renovate-config
     version: 1.0.0
+    disabledHooks: [postInstall]
     condition: updater == "renovate"
-  - id: github-license-check-workflow
-    version: 1.0.0
-    condition: tier == "core" || tier == "advanced"
+  # Code owners are a matter of who reviews, not of a tier: several teams, or
+  # named reviewers for the agent configuration.
   - id: repository-codeowners
     version: 1.0.0
-    condition: tier == "advanced"
+    disabledHooks: [postInstall]
+    condition: defaultOwner != ""
+    parameters:
+      defaultOwner: '${{ defaultOwner }}'
 hooks:
   postInstall:
     - type: instruction

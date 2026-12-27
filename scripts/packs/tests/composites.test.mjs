@@ -251,13 +251,15 @@ function existingFilesFor(targets) {
 // Says whether a reference condition holds for the parameter values of the
 // release that declares it. It reads comparisons with "==" and "!=" that are
 // joined with "&&" and "||", which is what the tier conditions use. A
-// reference with another kind of condition counts as active.
+// reference with another kind of condition counts as active. A parameter
+// without a value and without a default is the empty string, as in Luna, so
+// that `name != ""` selects a reference only when the value is given.
 function referenceIsActive(dependency, release, variant) {
   if (!dependency.condition) {
     return true
   }
   const valueOf = (name) =>
-    variant.parameters?.[name] ?? release.parameters?.[name]?.default
+    variant.parameters?.[name] ?? release.parameters?.[name]?.default ?? ''
   const alternatives = dependency.condition.split('||').map((alternative) =>
     alternative.split('&&').map((term) => {
       const match = term.trim().match(/^(\w+)\s*(==|!=)\s*"([^"]*)"$/)
