@@ -113,6 +113,18 @@ Install `github-required-check` or the earlier pack
 wait for, or fail on, the other. The page of `github-required-check`
 [compares them](github-required-check.md#with-github-pull-request-gate-workflow).
 
+## Coding agents
+
+These packs set up what a coding agent reads from a repository. Each pack
+installs on its own, and no composite combines them. They do not depend on
+one agent or one platform.
+
+- [`agent-instructions`](agent-instructions.md): `AGENTS.md` as the one file
+  with instructions, with an import in `CLAUDE.md` and a pointer for GitHub
+  Copilot.
+- [`agent-mcp-config`](agent-mcp-config.md): a shared list of Model Context
+  Protocol servers that starts empty.
+
 ## What every page says about uninstall
 
 Luna removes a file or a marked section only while the file still has the
