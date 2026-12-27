@@ -15,6 +15,8 @@ luna update dotnet-project
 
 Run `luna update --dry-run` to plan updates for every installed root. Use
 `luna update --prompt` when selecting which available updates to apply.
+This option requires an interactive terminal, including with `--dry-run`; it
+fails before checking for updates when standard input is redirected.
 Dry runs ask for every configurable pack parameter before planning. Add
 `--skip-parameters` for a noninteractive preview. Luna still resolves declared
 defaults, variables, composite bindings, and explicit `--parameter` values; an
