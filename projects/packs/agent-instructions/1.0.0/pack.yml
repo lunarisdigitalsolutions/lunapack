@@ -1,0 +1,58 @@
+id: agent-instructions
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add AGENTS.md as the one source of instructions for coding agents, with a CLAUDE.md that imports it and a GitHub Copilot pointer.
+tags: [agents, instructions, claude-code, github-copilot]
+parameters:
+  title:
+    type: string
+    required: false
+    default: Agent instructions
+    displayName: Title
+    description: Title of AGENTS.md. Set it to an empty value when AGENTS.md already has a title.
+  claudeImport:
+    type: bool
+    required: false
+    default: true
+    displayName: Claude Code import
+    description: Add the line @AGENTS.md to CLAUDE.md, so that Claude Code reads AGENTS.md when a CLAUDE.md exists.
+  copilotPointer:
+    type: bool
+    required: false
+    default: true
+    displayName: GitHub Copilot pointer
+    description: Add a sentence to .github/copilot-instructions.md that points to AGENTS.md, for the Copilot features that do not read AGENTS.md.
+  rootTasks:
+    type: bool
+    required: false
+    default: false
+    displayName: Root task scripts
+    description: Name the root scripts init.ps1, format.ps1, lint.ps1, and test.ps1 in AGENTS.md, and install them with repository-tasks.
+packs:
+  - id: repository-tasks
+    version: 1.0.0
+    condition: rootTasks
+managedFiles:
+  - source: fragments/AGENTS.md/agent-instructions.md
+    target: AGENTS.md
+    template: true
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/CLAUDE.md/agent-instructions.md
+    target: CLAUDE.md
+    condition: claudeImport
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/.github/copilot-instructions.md/agent-instructions.md
+    target: .github/copilot-instructions.md
+    condition: copilotPointer
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
