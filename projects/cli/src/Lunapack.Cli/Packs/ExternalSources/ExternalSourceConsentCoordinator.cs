@@ -56,6 +56,21 @@ internal sealed class ExternalSourceConsentCoordinator(
             );
     }
 
+    /// <summary>
+    /// Accepts only sources that the project already configures. Any other source ends planning
+    /// with <see cref="ManifestOperationErrorKind.ExternalSourceApprovalRequired"/>.
+    /// </summary>
+    public static ManifestOperationResult<ApprovedExternalSourcePlan> Detect(
+        ExternalSourceRequirementPlan plan,
+        ProjectConfiguration configuration
+    ) =>
+        plan.Proposed.Count == 0
+            ? CreateCandidate(plan, configuration)
+            : ManifestOperationResult<ApprovedExternalSourcePlan>.Failure(
+                "External source approval is required.",
+                ManifestOperationErrorKind.ExternalSourceApprovalRequired
+            );
+
     private static ManifestOperationResult<ApprovedExternalSourcePlan> CreateCandidate(
         ExternalSourceRequirementPlan requirements,
         ProjectConfiguration configuration

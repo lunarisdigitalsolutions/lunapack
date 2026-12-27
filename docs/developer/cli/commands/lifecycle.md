@@ -39,6 +39,11 @@ Key options include `--prompt`, `--dry-run`, `--remove-modified`,
 Locally modified managed files that are no longer declared are preserved by
 default. `--remove-modified` deletes them explicitly.
 
+An update that needs a new or changed external source requires approval, as an
+install does. Without an interactive terminal, it fails unless you pass
+`--accept-sources`. See
+[Approve pack-defined external sources](../../advanced/approve-external-sources.md).
+
 ## `luna uninstall`
 
 ```text
