@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "existing": {
+      "command": "example-server",
+      "args": ["--version", "1.0.0"]
+    }
+  }
+}
