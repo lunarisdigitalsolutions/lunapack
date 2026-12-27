@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache.PackContent;
 using Lunapack.Cli.Packs.Manifest;
@@ -14,7 +15,8 @@ internal sealed class OciPackReleaseLoader(
     IOciRegistryClient registryClient,
     OciSourceCredentialCoordinator credentialCoordinator,
     PackManifestStore packManifestStore,
-    PackContentCache packContentCache
+    PackContentCache packContentCache,
+    SourceProgressReporter sourceProgress
 )
 {
     public async Task<ManifestOperationResult<OciPackRelease?>> FetchAsync(
@@ -30,6 +32,7 @@ internal sealed class OciPackReleaseLoader(
         CancellationToken cancellationToken = default
     )
     {
+        sourceProgress.SetPhase(SourcePhase.ReadOciManifest);
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
         var context = CreateContext(projectDirectory, source);
         if (context.Value is not { } releaseContext)
@@ -60,6 +63,7 @@ internal sealed class OciPackReleaseLoader(
                 );
         }
 
+        sourceProgress.SetPhase(SourcePhase.ValidateOciContent);
         return await MaterializeAsync(
             projectDirectory,
             source,
@@ -282,6 +286,7 @@ internal sealed class OciPackReleaseLoader(
         CancellationToken cancellationToken
     )
     {
+        sourceProgress.SetPhase(SourcePhase.DownloadOciContent);
         var configResult = await FetchConfigAsync(
             projectDirectory,
             source,
@@ -490,6 +495,7 @@ internal sealed class OciPackReleaseLoader(
         CancellationToken cancellationToken
     )
     {
+        sourceProgress.SetPhase(SourcePhase.DownloadOciContent);
         var archivePath = fileSystem.Path.Combine(workspace, "pack.zip");
         var archiveResult = await FetchContentAsync(
             projectDirectory,
@@ -510,6 +516,7 @@ internal sealed class OciPackReleaseLoader(
             );
         }
 
+        sourceProgress.SetPhase(SourcePhase.ValidateOciContent);
         return await ExtractAndValidateAsync(
             archivePath,
             packDirectory,

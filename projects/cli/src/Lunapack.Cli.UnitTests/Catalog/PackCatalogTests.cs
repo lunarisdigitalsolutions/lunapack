@@ -1,6 +1,7 @@
 using System.IO.Abstractions.TestingHelpers;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Project;
@@ -197,6 +198,56 @@ public sealed class PackCatalogTests
         await Assert
             .That(runner.MaximumActiveInvocations)
             .IsLessThanOrEqualTo(PackCatalog.MaximumConcurrentSourceBrowses);
+    }
+
+    [Test]
+    public async Task Browse_WhenGitProviderIsCancelled_ReportsLastPhaseAndStopsUpdates()
+    {
+        var fileSystem = new MockFileSystem();
+        using var output = new StringWriter();
+        using var clock = new ProgressClock();
+        using var progress = new SourceProgressReporter(output, clock);
+        using var cancellation = new CancellationTokenSource();
+        var runner = new BlockingGitProcessRunner(capacity: 1);
+        using var catalog = new PackCatalog(
+            fileSystem,
+            new CliConsole(
+                TestConsole.CreateAnsiConsole(),
+                CliLogLevel.Info,
+                sourceProgress: progress
+            ),
+            processRunner: runner,
+            transportPolicy: TestGitTransportPolicy.Create(fileSystem)
+        );
+        var configuration = new ProjectConfiguration
+        {
+            Sources =
+            [
+                new ProjectConfiguration.GitSource
+                {
+                    Name = "packs",
+                    Url = "https://example.test/secret.git",
+                    Ref = "main",
+                },
+            ],
+        };
+
+        var browsing = catalog.BrowseAsync(
+            _projectDirectory,
+            configuration,
+            cancellationToken: cancellation.Token
+        );
+        await runner.WaitForCapacityAsync();
+        clock.Advance(TimeSpan.FromSeconds(2));
+        cancellation.Cancel();
+        await Assert.That(async () => await browsing).Throws<OperationCanceledException>();
+        clock.Advance(TimeSpan.FromSeconds(4));
+
+        await Assert
+            .That(output.ToString())
+            .IsEqualTo(
+                $"Source packs: Resolve Git ref (2s){Environment.NewLine}Source packs: Resolve Git ref was cancelled. Check repository access and the configured ref before retrying.{Environment.NewLine}"
+            );
     }
 
     [Test]

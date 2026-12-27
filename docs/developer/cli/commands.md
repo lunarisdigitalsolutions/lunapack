@@ -413,6 +413,9 @@ sources or receives partial OCI release discovery, it fails with
 An unsupported format is an error, writes no command data to standard output,
 and keeps the process unsuccessful.
 
+Long diagnostic messages are not wrapped by the redirected diagnostic console.
+Control characters within messages, including line breaks, are shown as escapes.
+
 Every JSON object contains an integer `schemaVersion` of `1`, a `command` value
 of `audit`, `outdated`, or `validate`, and `result`. The result shapes are:
 

@@ -22,6 +22,8 @@ internal sealed class FaultInjectingFileSystem : IFileSystem
 
     public Action<string>? BeforeOpen { get; set; }
 
+    public Action<string>? BeforeGetAttributes { get; set; }
+
     public IDirectory Directory => _inner.Directory;
 
     public IDirectoryInfoFactory DirectoryInfo => _inner.DirectoryInfo;
@@ -46,6 +48,9 @@ internal sealed class FaultInjectingFileSystem : IFileSystem
     {
         switch (method.Name)
         {
+            case nameof(IFile.GetAttributes) when arguments is [string path]:
+                BeforeGetAttributes?.Invoke(path);
+                return;
             case nameof(IFile.Open) when arguments is [string path, ..]:
                 BeforeOpen?.Invoke(path);
                 return;

@@ -1,9 +1,12 @@
+using System.IO.Abstractions.TestingHelpers;
+using System.Text.RegularExpressions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Packs;
 using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
+using Lunapack.Cli.Sources.Local;
 using Lunapack.Cli.Trust;
 using Spectre.Console;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
@@ -60,6 +63,69 @@ public sealed class SecurityConfirmationTests
 
         await Assert.That(confirmed).IsFalse();
         await Assert.That(terminal.Output).Contains(prompt);
+    }
+
+    [Test]
+    public async Task Confirm_SourceSwitch_ShowsIdentitiesAndSecurityConsequence()
+    {
+        var terminal = CreateTerminal();
+        terminal.Profile.Width = 60;
+        terminal.Input.PushKey(ConsoleKey.Enter);
+
+        var confirmed = await ConfirmAsync(SourceSwitch, terminal);
+
+        var output = Regex.Replace(
+            terminal.Output,
+            @"\x1B\[[0-?]*[ -/]*[@-~]",
+            "",
+            RegexOptions.NonBacktracking
+        );
+        output = Regex.Replace(output, @"\s+", " ", RegexOptions.NonBacktracking);
+        await Assert.That(confirmed).IsFalse();
+        await Assert.That(output).Contains("Update pack 'example' from");
+        await Assert.That(output).Contains("Path = first");
+        await Assert.That(output).Contains("Path = second");
+        await Assert.That(output).Contains("Content will come from a different source.");
+        await Assert
+            .That(output)
+            .Contains(
+                "Trust does not transfer between distinct trust identities; the selected source may already be trusted."
+            );
+    }
+
+    [Test]
+    public async Task Confirm_SourceSwitch_WithSharedTrustIdentity_ShowsAccurateWarning()
+    {
+        var fileSystem = new MockFileSystem();
+        var projectDirectory = Path.GetFullPath("project");
+        fileSystem.AddDirectory(Path.Combine(projectDirectory, "source"));
+        var current = ConfiguredSourceIdentity.CreateLocal("source");
+        var selected = ConfiguredSourceIdentity.CreateLocal("source/.");
+        var provider = new LocalProjectSourceIdentityProvider();
+        var currentTrust = provider.ResolveIdentityForTrust(fileSystem, projectDirectory, current);
+        var selectedTrust = provider.ResolveIdentityForTrust(
+            fileSystem,
+            projectDirectory,
+            selected
+        );
+        var terminal = CreateTerminal();
+        terminal.Input.PushKey(ConsoleKey.Enter);
+
+        var confirmed = new ConsoleSourceSwitchConfirmer(
+            new CliConsole(terminal, CliLogLevel.Info)
+        ).Confirm(new LockedSourceUpdateSelector.SourceSwitch("example", current, selected));
+        var output = Regex.Replace(terminal.Output, @"\s+", " ", RegexOptions.NonBacktracking);
+
+        await Assert.That(current == selected).IsFalse();
+        await Assert.That(currentTrust.IsSuccess).IsTrue();
+        await Assert.That(selectedTrust.IsSuccess).IsTrue();
+        await Assert.That(currentTrust.Value).IsEqualTo(selectedTrust.Value);
+        await Assert.That(confirmed).IsFalse();
+        await Assert.That(output).Contains("Content will come from a different source.");
+        await Assert
+            .That(output)
+            .Contains("Trust does not transfer between distinct trust identities");
+        await Assert.That(output).Contains("the selected source may already be trusted.");
     }
 
     private static SpectreTestConsole CreateTerminal()

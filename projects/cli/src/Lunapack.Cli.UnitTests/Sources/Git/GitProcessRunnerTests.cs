@@ -4,10 +4,13 @@ using Lunapack.Cli.Sources.Git;
 
 namespace Lunapack.Cli.UnitTests.Sources.Git;
 
-[NotInParallel]
 public sealed class GitProcessRunnerTests
 {
+    // Only stops a hanging Git process. No test measures it.
+    private static readonly TimeSpan _gitTimeout = TimeSpan.FromSeconds(60);
+
     [Test]
+    // Changes environment variables of the test process, which other tests read or inherit.
     [NotInParallel]
     public async Task StartInfo_WhenDoctorModeIsUsed_RemovesInheritedGitSecrets()
     {
@@ -88,7 +91,7 @@ public sealed class GitProcessRunnerTests
     {
         var result = await new GitProcessRunner().RunAsync(
             ["ls-remote", "http://127.0.0.1:1/packs.git"],
-            TimeSpan.FromSeconds(10),
+            _gitTimeout,
             GitTransportMode.SecureOnly,
             CancellationToken.None
         );
@@ -102,7 +105,7 @@ public sealed class GitProcessRunnerTests
     {
         var result = await new GitProcessRunner().RunAsync(
             ["ls-remote", "git://127.0.0.1:1/packs.git"],
-            TimeSpan.FromSeconds(10),
+            _gitTimeout,
             GitTransportMode.SecureOnly,
             CancellationToken.None
         );
@@ -121,7 +124,7 @@ public sealed class GitProcessRunnerTests
                 "ls-remote",
                 "https://example.test/packs.git",
             ],
-            TimeSpan.FromSeconds(10),
+            _gitTimeout,
             GitTransportMode.SecureOnly,
             CancellationToken.None
         );
@@ -169,6 +172,8 @@ public sealed class GitProcessRunnerTests
     [Test]
     [Arguments("followRedirects", "true")]
     [Arguments("sslVerify", "false")]
+    // Changes environment variables of the test process, which other tests read or inherit.
+    [NotInParallel]
     public async Task ProcessRunner_WhenRewriteTargetOverridesHttpsSecurity_FailsClosed(
         string setting,
         string inheritedValue
@@ -195,7 +200,7 @@ public sealed class GitProcessRunnerTests
 
             var result = await new GitProcessRunner().RunAsync(
                 ["ls-remote", "https://origin.example.test/packs.git"],
-                TimeSpan.FromSeconds(10),
+                _gitTimeout,
                 GitTransportMode.SecureOnly,
                 "https://origin.example.test/packs.git",
                 CancellationToken.None
@@ -217,6 +222,8 @@ public sealed class GitProcessRunnerTests
     }
 
     [Test]
+    // Changes environment variables of the test process, which other tests read or inherit.
+    [NotInParallel]
     public async Task ProcessRunner_WhenRewriteTargetEmbedsCredentials_FailsClosed()
     {
         var configPath = CreateGlobalConfig(
@@ -232,7 +239,7 @@ public sealed class GitProcessRunnerTests
 
             var result = await new GitProcessRunner().RunAsync(
                 ["ls-remote", "https://origin.example.test/packs.git"],
-                TimeSpan.FromSeconds(10),
+                _gitTimeout,
                 GitTransportMode.SecureOnly,
                 "https://origin.example.test/packs.git",
                 CancellationToken.None
@@ -251,6 +258,8 @@ public sealed class GitProcessRunnerTests
     }
 
     [Test]
+    // Changes environment variables of the test process, which other tests read or inherit.
+    [NotInParallel]
     public async Task ProcessRunner_WhenRewriteTargetHasTrailingWhitespace_FailsClosed()
     {
         var configPath = CreateGlobalConfig(
@@ -266,7 +275,7 @@ public sealed class GitProcessRunnerTests
 
             var result = await new GitProcessRunner().RunAsync(
                 ["ls-remote", "https://origin.example.test/packs.git"],
-                TimeSpan.FromSeconds(10),
+                _gitTimeout,
                 GitTransportMode.SecureOnly,
                 "https://origin.example.test/packs.git",
                 CancellationToken.None
@@ -284,6 +293,8 @@ public sealed class GitProcessRunnerTests
     }
 
     [Test]
+    // Changes environment variables of the test process, which other tests read or inherit.
+    [NotInParallel]
     public async Task ProcessRunner_WhenConditionalRewriteDependsOnRepository_UsesSameContext()
     {
         var repository = Path.Combine(
@@ -333,7 +344,7 @@ public sealed class GitProcessRunnerTests
 
             var result = await new GitProcessRunner().RunAsync(
                 ["-C", repository, "fetch", "origin"],
-                TimeSpan.FromSeconds(10),
+                _gitTimeout,
                 GitTransportMode.SecureOnly,
                 "https://origin.example.test/packs.git",
                 CancellationToken.None
@@ -359,7 +370,7 @@ public sealed class GitProcessRunnerTests
     {
         var result = await new GitProcessRunner().RunAsync(
             ["ls-remote", "http://127.0.0.1:1/packs.git"],
-            TimeSpan.FromSeconds(10),
+            _gitTimeout,
             GitTransportMode.AllowHttp,
             CancellationToken.None
         );
@@ -563,7 +574,7 @@ public sealed class GitProcessRunnerTests
         );
 
         var result = await security.VerifySecureHttpsAsync(
-            TimeSpan.FromSeconds(10),
+            _gitTimeout,
             GitTransportMode.SecureOnly,
             "https://example.test/packs.git",
             workingDirectory: null,
@@ -576,6 +587,8 @@ public sealed class GitProcessRunnerTests
     }
 
     [Test]
+    // Changes environment variables of the test process, which other tests read or inherit.
+    [NotInParallel]
     public async Task ProcessRunner_WhenNetworkSourceRewritesToLocalPath_BlocksBeforeAccess()
     {
         var configPath = CreateGlobalConfig(
@@ -591,7 +604,7 @@ public sealed class GitProcessRunnerTests
 
             var result = await new GitProcessRunner().RunAsync(
                 ["ls-remote", "https://origin.example.test/packs.git"],
-                TimeSpan.FromSeconds(10),
+                _gitTimeout,
                 GitTransportMode.SecureOnly,
                 "https://origin.example.test/packs.git",
                 CancellationToken.None
@@ -695,7 +708,7 @@ public sealed class GitProcessRunnerTests
 
             var result = await new GitProcessRunner().RunAsync(
                 ["-C", repository, "checkout", "--quiet", "FETCH_HEAD"],
-                TimeSpan.FromSeconds(10),
+                _gitTimeout,
                 GitTransportMode.SecureOnly,
                 repository,
                 CancellationToken.None
@@ -716,6 +729,8 @@ public sealed class GitProcessRunnerTests
     [Arguments("hostile")]
     [Arguments("unset")]
     [Arguments("unspecified")]
+    // Changes environment variables of the test process, which other tests read or inherit.
+    [NotInParallel]
     public async Task ProcessRunner_WhenGlobalAttributesSelectSmudgeFilter_BlocksCheckout(
         string filterName
     )
@@ -763,7 +778,7 @@ public sealed class GitProcessRunnerTests
 
             var result = await new GitProcessRunner().RunAsync(
                 ["-C", repository, "checkout", "--quiet", "FETCH_HEAD"],
-                TimeSpan.FromSeconds(10),
+                _gitTimeout,
                 GitTransportMode.SecureOnly,
                 repository,
                 CancellationToken.None
@@ -824,7 +839,7 @@ public sealed class GitProcessRunnerTests
 
             var result = await new GitProcessRunner().RunAsync(
                 ["-C", checkoutRepository, "checkout", "--quiet", "FETCH_HEAD"],
-                TimeSpan.FromSeconds(10),
+                _gitTimeout,
                 GitTransportMode.SecureOnly,
                 sourceRepository,
                 CancellationToken.None

@@ -1,4 +1,5 @@
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Project;
 
 namespace Lunapack.Cli.Sources.Oci;
@@ -6,7 +7,8 @@ namespace Lunapack.Cli.Sources.Oci;
 /// <summary>Reads and writes pack redirects in an OCI registry.</summary>
 internal sealed class OciPackRedirectStore(
     IOciRegistryClient registryClient,
-    OciSourceCredentialCoordinator credentialCoordinator
+    OciSourceCredentialCoordinator credentialCoordinator,
+    SourceProgressReporter? sourceProgress = null
 )
 {
     internal sealed record Location(Uri Registry, string PartitionId);
@@ -43,12 +45,11 @@ internal sealed class OciPackRedirectStore(
             projectDirectory,
             source,
             credential =>
-                registryClient.FetchManifestAsync(
-                    location.Registry,
+                FetchManifestAsync(
+                    location,
                     repositoryName,
                     redirectTag,
                     credential,
-                    location.PartitionId,
                     cancellationToken
                 ),
             cancellationToken
@@ -74,6 +75,7 @@ internal sealed class OciPackRedirectStore(
             source,
             credential =>
             {
+                sourceProgress?.SetPhase(SourcePhase.DownloadOciContent, total: null);
                 buffer.SetLength(0);
                 return registryClient.FetchBlobAsync(
                     location.Registry,
@@ -104,6 +106,25 @@ internal sealed class OciPackRedirectStore(
         return replacement.Value is { } replacedBy
             ? ManifestOperationResult<Lookup>.Success(new Lookup(replacedBy))
             : Failure<Lookup>(FormatError(source, repositoryName, redirectTag, replacement.Error));
+    }
+
+    private Task<OciRegistryResult<OciRegistryManifest>> FetchManifestAsync(
+        Location location,
+        string repository,
+        string tag,
+        OciRegistryCredential? credential,
+        CancellationToken cancellationToken
+    )
+    {
+        sourceProgress?.SetPhase(SourcePhase.ReadOciManifest, total: null);
+        return registryClient.FetchManifestAsync(
+            location.Registry,
+            repository,
+            tag,
+            credential,
+            location.PartitionId,
+            cancellationToken
+        );
     }
 
     /// <summary>

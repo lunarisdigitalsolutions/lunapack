@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache;
@@ -14,10 +15,13 @@ internal sealed class GitLinkSourceProvider(
     IGitProcessRunner processRunner,
     GitRefResolver refResolver,
     GitLinkCache cache,
-    GitTransportPolicy transportPolicy
+    GitTransportPolicy transportPolicy,
+    SourceProgressReporter? sourceProgress = null
 ) : ILinkSourceProvider
 {
     private const int DefaultTimeoutSeconds = 300;
+    private readonly SourceProgressReporter _progress = sourceProgress
+        ?? SourceProgressReporter.Disabled;
 
     public ProjectSourceKind Kind => ProjectSourceKind.Git;
 
@@ -29,13 +33,27 @@ internal sealed class GitLinkSourceProvider(
         CancellationToken cancellationToken
     ) => ListAsync(projectDirectory, source, link, lockedIdentity, null, cancellationToken);
 
-    public async Task<ManifestOperationResult<LinkSourceListing>> ListAsync(
+    public Task<ManifestOperationResult<LinkSourceListing>> ListAsync(
         string projectDirectory,
         ProjectConfiguration.Source source,
         ProjectConfiguration.Link link,
         ConfiguredSourceIdentity? lockedIdentity,
         ResourceLimits? resourceLimits = null,
         CancellationToken cancellationToken = default
+    ) =>
+        _progress.TrackAsync(
+            source.Name,
+            SourcePhase.ResolveGitRef,
+            () => ListCoreAsync(projectDirectory, source, link, resourceLimits, cancellationToken),
+            cancellationToken
+        );
+
+    private async Task<ManifestOperationResult<LinkSourceListing>> ListCoreAsync(
+        string projectDirectory,
+        ProjectConfiguration.Source source,
+        ProjectConfiguration.Link link,
+        ResourceLimits? resourceLimits,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(link);
@@ -170,14 +188,27 @@ internal sealed class GitLinkSourceProvider(
         CancellationToken cancellationToken
     ) => MaterializeAsync(listing, selectedPaths, workspace, null, cancellationToken);
 
-    public async Task<
-        ManifestOperationResult<IReadOnlyDictionary<string, string>>
-    > MaterializeAsync(
+    public Task<ManifestOperationResult<IReadOnlyDictionary<string, string>>> MaterializeAsync(
         LinkSourceListing listing,
         IReadOnlyList<string> selectedPaths,
         LinkOperationWorkspace workspace,
         ResourceLimits? resourceLimits = null,
         CancellationToken cancellationToken = default
+    ) =>
+        _progress.TrackAsync(
+            listing?.SourceName,
+            SourcePhase.CheckoutGitContent,
+            () => MaterializeCoreAsync(listing, selectedPaths, workspace, cancellationToken),
+            cancellationToken
+        );
+
+    private async Task<
+        ManifestOperationResult<IReadOnlyDictionary<string, string>>
+    > MaterializeCoreAsync(
+        LinkSourceListing? listing,
+        IReadOnlyList<string> selectedPaths,
+        LinkOperationWorkspace workspace,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(listing);
@@ -228,6 +259,7 @@ internal sealed class GitLinkSourceProvider(
             }
         }
 
+        _progress.SetPhase(SourcePhase.ValidateGitContent, total: selectedPaths.Count);
         var snapshots = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var selectedPath in selectedPaths)
         {
@@ -248,6 +280,7 @@ internal sealed class GitLinkSourceProvider(
             }
 
             snapshots.Add(selectedPath, snapshotPath);
+            _progress.SetCompleted(snapshots.Count);
         }
 
         return ManifestOperationResult<IReadOnlyDictionary<string, string>>.Success(snapshots);
@@ -304,6 +337,7 @@ internal sealed class GitLinkSourceProvider(
         CancellationToken cancellationToken
     )
     {
+        _progress.SetPhase(SourcePhase.FetchGitContent);
         var fetched = await FetchAsync(
             repository,
             source.Url,
@@ -320,6 +354,7 @@ internal sealed class GitLinkSourceProvider(
             );
         }
 
+        _progress.SetPhase(SourcePhase.ListGitFiles);
         var listed = await processRunner.RunBoundedRecordsAsync(
             ["-C", repository, "ls-tree", "-r", "-z", "FETCH_HEAD"],
             CreateTimeout(source),
@@ -464,6 +499,7 @@ internal sealed class GitLinkSourceProvider(
         {
             if (createdRepository)
             {
+                _progress.SetPhase(SourcePhase.FetchGitContent);
                 var fetched = await FetchAsync(
                     repository,
                     gitSource.Url,
@@ -481,6 +517,7 @@ internal sealed class GitLinkSourceProvider(
                 }
             }
 
+            _progress.SetPhase(SourcePhase.CheckoutGitContent);
             var checkout = await CheckoutPathsAsync(
                 repository,
                 gitSource.Path,

@@ -1,4 +1,6 @@
 using System.IO.Abstractions;
+using System.Security.Cryptography;
+using System.Text;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Preferences;
@@ -63,6 +65,16 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
                     discovered.Error ?? "Local pack manifest exceeds its configured byte limit.",
                     discovered.ErrorKind
                 );
+            }
+
+            if (!discovered.IsSuccess)
+            {
+                WarnIgnoredManifest(
+                    sourcePath,
+                    manifestPath,
+                    "Manifest or pack files could not be read."
+                );
+                continue;
             }
 
             if (discovered.Value is { } pack)
@@ -151,9 +163,8 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
             || !NuGetVersion.TryParse(pack.Version, out var version)
         )
         {
-            _console.Debug(
-                $"Ignoring invalid pack manifest '{manifestPath}': {string.Join(" ", validation.Issues)}"
-            );
+            var reason = validation.DiscoveryReason ?? GetValidationReason(validation.Issues);
+            WarnIgnoredManifest(sourcePath, manifestPath, reason);
             return ManifestOperationResult<CatalogPack?>.Success(null);
         }
 
@@ -172,6 +183,112 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
                     ManifestByteCount: validation.ManifestByteCount
                 )
         );
+    }
+
+    private void WarnIgnoredManifest(string sourcePath, string manifestPath, string reason)
+    {
+        var relativePath = _fileSystem.Path.GetRelativePath(sourcePath, manifestPath);
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(relativePath));
+        var opaqueIdentifier = Convert.ToHexString(digest)[..12];
+        var parts = relativePath.Split([
+            _fileSystem.Path.DirectorySeparatorChar,
+            _fileSystem.Path.AltDirectorySeparatorChar,
+        ]);
+        var directories = parts[..^1];
+        var identifier =
+            directories.Length is > 0 and <= 3 && directories.All(IsSafeDirectoryName)
+                ? $"pack directory {string.Join("/", directories)}"
+                : $"identifier {opaqueIdentifier}";
+        _console.Warning(
+            $"Ignoring invalid pack manifest ({identifier}): {reason} Run 'luna pack validate' in the pack directory."
+        );
+    }
+
+    private static bool IsSafeDirectoryName(string name)
+    {
+        if (
+            name.Length <= 16
+            && name.Count(c => c == '.') == 2
+            && name.Split('.')
+                .All(part => part.Length is > 0 and <= 3 && part.All(char.IsAsciiDigit))
+        )
+        {
+            return true;
+        }
+
+        if (name.Length is < 1 or > 32 || !char.IsAsciiLetterLower(name[0]))
+        {
+            return false;
+        }
+
+        if (name.Any(c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '-'))
+        {
+            return false;
+        }
+
+        string[] sensitive =
+        [
+            "secret",
+            "token",
+            "password",
+            "passwd",
+            "credential",
+            "apikey",
+            "api-key",
+            "private",
+            "auth",
+            "bearer",
+            "key",
+        ];
+        return !sensitive.Any(word => name.Contains(word, StringComparison.Ordinal))
+            && !name.Any(char.IsAsciiDigit);
+    }
+
+    private static string GetValidationReason(IReadOnlyList<string> issues)
+    {
+        var categories = new List<string>();
+        if (
+            issues.Any(issue =>
+                issue
+                    is "Pack id is required."
+                        or "Pack version is required."
+                        or "Pack author is required."
+                        or "Pack license is required."
+                        or "Managed file target is required."
+                        or "Managed file is required."
+            )
+        )
+        {
+            categories.Add("Required fields are missing.");
+        }
+
+        if (
+            issues.Contains(
+                "Managed file strategy has an invalid type and method combination.",
+                StringComparer.Ordinal
+            )
+        )
+        {
+            categories.Add("A managed file strategy is unsupported.");
+        }
+
+        if (
+            issues.Any(issue =>
+                issue.StartsWith("Pack '", StringComparison.Ordinal)
+                && (
+                    issue.EndsWith("' is unavailable.", StringComparison.Ordinal)
+                    || issue.EndsWith("' contains no files.", StringComparison.Ordinal)
+                    || issue.EndsWith("' matches no files.", StringComparison.Ordinal)
+                )
+            )
+        )
+        {
+            categories.Add("Referenced pack files are missing.");
+        }
+
+        return categories.Count > 0
+            ? string.Join(" ", categories)
+            : "Manifest validation failed; check its fields and referenced files.";
     }
 
     private ManifestOperationResult<List<string>> EnumerateManifestPaths(
@@ -239,6 +356,9 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
             {
                 return ManifestOperationResult<LocalPackValidationResult>.Success(
                     new LocalPackValidationResult(manifestPath, null, ["Pack manifest is empty."])
+                    {
+                        DiscoveryReason = "Manifest is empty.",
+                    }
                 );
             }
 
@@ -286,9 +406,21 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
                         or YamlDotNet.Core.YamlException
             )
         {
-            return ManifestOperationResult<LocalPackValidationResult>.Success(
-                new LocalPackValidationResult(manifestPath, null, [exception.Message])
-            );
+            return InvalidManifest(manifestPath, exception);
         }
     }
+
+    private static ManifestOperationResult<LocalPackValidationResult> InvalidManifest(
+        string manifestPath,
+        Exception exception
+    ) =>
+        ManifestOperationResult<LocalPackValidationResult>.Success(
+            new LocalPackValidationResult(manifestPath, null, [exception.Message])
+            {
+                DiscoveryReason =
+                    exception is YamlDotNet.Core.YamlException
+                        ? "YAML is malformed or contains an invalid field type."
+                        : "Manifest could not be read.",
+            }
+        );
 }
