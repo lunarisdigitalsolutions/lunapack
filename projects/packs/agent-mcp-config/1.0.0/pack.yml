@@ -1,0 +1,32 @@
+id: agent-mcp-config
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add a shared Model Context Protocol server configuration with an empty server list, as .mcp.json and optionally as .vscode/mcp.json.
+tags: [agents, mcp, claude-code, github-copilot, vscode]
+parameters:
+  formats:
+    type: enum
+    multiple: true
+    required: false
+    values: [portable, vscode]
+    default: [portable]
+    displayName: Formats
+    description: The configuration files to add. portable adds .mcp.json with the mcpServers key, vscode adds .vscode/mcp.json with the servers key.
+managedFiles:
+  - source: fragments/.mcp.json/agent-mcp-config.json
+    target: .mcp.json
+    condition: '"portable" in formats'
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/.vscode/mcp.json/agent-mcp-config.json
+    target: .vscode/mcp.json
+    condition: '"vscode" in formats'
+    strategy:
+      type: merge
+      method: json
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

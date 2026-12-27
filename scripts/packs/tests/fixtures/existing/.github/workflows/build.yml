@@ -1,0 +1,11 @@
+name: Existing build
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Existing build job
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "existing workflow that must stay"
