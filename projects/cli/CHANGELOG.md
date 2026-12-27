@@ -43,6 +43,9 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- Human diagnostics on stderr in JSON and SBOM modes no longer contain escaped
+  line breaks inserted in long messages or paths. Control characters in the
+  messages themselves are still escaped.
 - `luna install`, `luna update`, `luna outdated`, `luna pack validate`, and
   `luna publish` now work with a pack whose external Git source holds many
   files under its source path, also with `--dry-run`. Before, they failed as
