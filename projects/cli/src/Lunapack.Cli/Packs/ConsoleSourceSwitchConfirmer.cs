@@ -9,7 +9,7 @@ internal sealed class ConsoleSourceSwitchConfirmer(CliConsole console) : ISource
         console.IsInteractive
         && console.Confirm(
             $"Update pack '{sourceSwitch.PackId}' from '{sourceSwitch.CurrentSource}' to '{sourceSwitch.SelectedSource}'? "
-                + "Content will come from a different source. Trust for the old source won't authorize scripts from the new source.",
+                + "Content will come from a different source. Trust does not transfer between distinct trust identities; the selected source may already be trusted.",
             defaultValue: false
         );
 }
