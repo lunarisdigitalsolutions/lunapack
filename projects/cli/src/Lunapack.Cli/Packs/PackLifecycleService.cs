@@ -49,14 +49,17 @@ internal sealed class PackLifecycleService(
         ?? new ProjectPolicyEvaluator();
     private readonly ConfiguredSourceIgnoreService? _sourceIgnoreService =
         configuredSourceIgnoreService;
-    private readonly LifecycleHookPlanner _hookPlanner = configuredHookPlanner ?? new(fileSystem);
-    private readonly LifecycleHookAuthorizer _hookAuthorizer = configuredHookAuthorizer
-        ?? new(
-            new UserSettingsStore(fileSystem),
-            new TrustPolicy(fileSystem),
-            new LifecycleCommandResolver(fileSystem),
-            new ConsoleLifecycleHookConfirmer(console)
-        );
+    private readonly PackLifecycleHookPreparation _hookPreparation = new(
+        configuredHookPlanner ?? new(fileSystem),
+        configuredHookAuthorizer
+            ?? new(
+                new UserSettingsStore(fileSystem),
+                new TrustPolicy(fileSystem),
+                new LifecycleCommandResolver(fileSystem),
+                new ConsoleLifecycleHookConfirmer(console)
+            ),
+        console
+    );
     private readonly LifecycleHookDispatch _hookDispatch = new(
         fileSystem,
         configuredHookPolicyStore,
@@ -158,23 +161,6 @@ internal sealed class PackLifecycleService(
         _policyEvaluator.EvaluateConfiguration(state.Configuration).Value
             is { HasBlockingFindings: false };
 
-    private async Task CarryRenamedTrustAsync(
-        string projectDirectory,
-        IReadOnlyList<PackRename> renames
-    )
-    {
-        var carried = await _hookAuthorizer.SaveRenamedTrustAsync(projectDirectory, renames);
-        if (!carried.IsSuccess)
-        {
-            var commands = renames
-                .Select(rename => $"'luna trust pack {rename.NewId} --source {rename.SourceName}'")
-                .Distinct(StringComparer.Ordinal);
-            _console.Warning(
-                $"The project was updated, but script approvals for renamed packs could not be carried over: {carried.Error} Luna asks again before it runs their scripts. To restore an earlier approval, run {string.Join(" or ", commands)}."
-            );
-        }
-    }
-
     public async Task<int> InstallAsync(
         string projectDirectory,
         PackInstallationRequest installationRequest,
@@ -229,7 +215,7 @@ internal sealed class PackLifecycleService(
                 return _console.Fail(screening.Error);
             }
 
-            var hooks = await AuthorizeHooksAsync(
+            var hooks = await _hookPreparation.AuthorizeHooksAsync(
                 projectDirectory,
                 preparedInstallation.State,
                 preparedInstallation.Configuration,
@@ -327,7 +313,7 @@ internal sealed class PackLifecycleService(
                 );
             }
 
-            var lifecycle = await CreateDryRunLifecyclePlanAsync(
+            var lifecycle = await _hookPreparation.CreateDryRunLifecyclePlanAsync(
                 projectDirectory,
                 preparedInstallation.Configuration,
                 preparedInstallation.State.Renames,
@@ -1112,7 +1098,7 @@ internal sealed class PackLifecycleService(
                 return _console.Fail(screening.Error);
             }
 
-            var hooks = await AuthorizeHooksAsync(
+            var hooks = await _hookPreparation.AuthorizeHooksAsync(
                 projectDirectory,
                 preparedUpdate.State,
                 preparedUpdate.Configuration,
@@ -1319,7 +1305,7 @@ internal sealed class PackLifecycleService(
                 );
             }
 
-            var lifecycle = await CreateDryRunLifecyclePlanAsync(
+            var lifecycle = await _hookPreparation.CreateDryRunLifecyclePlanAsync(
                 projectDirectory,
                 preparedUpdate.Configuration,
                 preparedUpdate.State.Renames,
@@ -2393,7 +2379,7 @@ internal sealed class PackLifecycleService(
         AuthorizedLifecycleHooks? authorizedHooks = null;
         if (prepared.Hooks is { } hookPlan)
         {
-            var hooks = await AuthorizeLifecyclePlanAsync(
+            var hooks = await _hookPreparation.AuthorizeLifecyclePlanAsync(
                 projectDirectory,
                 prepared.State.Configuration,
                 prepared.State.Renames,
@@ -2421,7 +2407,7 @@ internal sealed class PackLifecycleService(
         );
         if (exitCode == 0)
         {
-            await CarryRenamedTrustAsync(projectDirectory, prepared.State.Renames);
+            await _hookPreparation.CarryRenamedTrustAsync(projectDirectory, prepared.State.Renames);
             foreach (var sourceName in prepared.Plan.UnusedExternalSources)
             {
                 _console.Info(
@@ -2477,7 +2463,7 @@ internal sealed class PackLifecycleService(
             return ManifestOperationResult<PackUninstallPlan>.Success(prepared.Plan);
         }
 
-        var lifecycle = await CreateDryRunLifecyclePlanAsync(
+        var lifecycle = await _hookPreparation.CreateDryRunLifecyclePlanAsync(
             projectDirectory,
             prepared.State.Configuration,
             prepared.State.Renames,
@@ -2869,7 +2855,7 @@ internal sealed class PackLifecycleService(
 
         if (operationError is null)
         {
-            await CarryRenamedTrustAsync(projectDirectory, state.Renames);
+            await _hookPreparation.CarryRenamedTrustAsync(projectDirectory, state.Renames);
         }
 
         return _reporter.ReportUpdateCompletion(operationError, rollbackResult, updatePlan);
@@ -3043,167 +3029,6 @@ internal sealed class PackLifecycleService(
         return savedState.IsSuccess
             ? (null, true, true)
             : (savedState.Error ?? "Unable to save project state.", true, false);
-    }
-
-    private async Task<ManifestOperationResult<AuthorizedLifecycleHooks>> AuthorizeHooksAsync(
-        string projectDirectory,
-        ProjectState state,
-        ProjectConfiguration configuration,
-        ResolvedPackGraph graph,
-        ResolvedPackParameters parameters,
-        ScriptExecutionMode scriptMode,
-        bool skipInstructions
-    )
-    {
-        var lifecyclePlan = PackLifecyclePlanner.Plan(graph, state.LockFile);
-        return await AuthorizeLifecyclePlanAsync(
-            projectDirectory,
-            configuration,
-            state.Renames,
-            lifecyclePlan,
-            parameters,
-            scriptMode,
-            skipInstructions
-        );
-    }
-
-    private async Task<
-        ManifestOperationResult<AuthorizedLifecycleHooks>
-    > AuthorizeLifecyclePlanAsync(
-        string projectDirectory,
-        ProjectConfiguration configuration,
-        IReadOnlyList<PackRename> renames,
-        PackLifecyclePlan lifecyclePlan,
-        ResolvedPackParameters parameters,
-        ScriptExecutionMode scriptMode,
-        bool skipInstructions
-    )
-    {
-        var preHooks = _hookPlanner.PlanPreMutation(lifecyclePlan, parameters, skipInstructions);
-        var postHooks = _hookPlanner.PlanPostMutation(lifecyclePlan, parameters, skipInstructions);
-        if (
-            preHooks.Value is not { } plannedPreHooks
-            || postHooks.Value is not { } plannedPostHooks
-        )
-        {
-            return ManifestOperationResult<AuthorizedLifecycleHooks>.Failure(
-                preHooks.Error ?? postHooks.Error ?? "Unable to plan lifecycle hooks."
-            );
-        }
-
-        var authorized = await _hookAuthorizer.AuthorizeWithDiagnosticsAsync(
-            projectDirectory,
-            configuration,
-            scriptMode,
-            [.. plannedPreHooks, .. plannedPostHooks],
-            renames
-        );
-        if (authorized.Value is not { } authorization)
-        {
-            return ManifestOperationResult<AuthorizedLifecycleHooks>.Failure(
-                authorized.Error ?? "Unable to authorize lifecycle hooks."
-            );
-        }
-
-        foreach (var deniedScript in authorization.DeniedScripts)
-        {
-            _console.Warning(LifecycleScriptDenialFormatter.Format(deniedScript));
-        }
-
-        var hooks = authorization.DispatchHooks ?? authorization.AuthorizedHooks;
-
-        return ManifestOperationResult<AuthorizedLifecycleHooks>.Success(
-            new AuthorizedLifecycleHooks(
-                [
-                    .. hooks.Where(hook =>
-                        hook.Invocation.Hook
-                            is LifecycleHook.PreInstall
-                                or LifecycleHook.PreUpdate
-                                or LifecycleHook.PreUninstall
-                    ),
-                ],
-                [
-                    .. hooks.Where(hook =>
-                        hook.Invocation.Hook
-                            is LifecycleHook.PostInstall
-                                or LifecycleHook.PostUpdate
-                                or LifecycleHook.PostUninstall
-                    ),
-                ],
-                scriptMode == ScriptExecutionMode.Skip || authorization.DeniedScripts.Count > 0
-            )
-        );
-    }
-
-    private async Task<ManifestOperationResult<LifecycleDryRunPlan>> CreateDryRunLifecyclePlanAsync(
-        string projectDirectory,
-        ProjectConfiguration configuration,
-        IReadOnlyList<PackRename> renames,
-        PackLifecyclePlan lifecyclePlan,
-        ResolvedPackParameters parameters,
-        ScriptExecutionMode scriptMode,
-        bool skipInstructions
-    )
-    {
-        var preHooks = _hookPlanner.PlanPreMutation(lifecyclePlan, parameters, skipInstructions);
-        var postHooks = _hookPlanner.PlanPostMutation(lifecyclePlan, parameters, skipInstructions);
-        if (
-            preHooks.Value is not { } plannedPreHooks
-            || postHooks.Value is not { } plannedPostHooks
-        )
-        {
-            return ManifestOperationResult<LifecycleDryRunPlan>.Failure(
-                preHooks.Error ?? postHooks.Error ?? "Unable to plan lifecycle hooks."
-            );
-        }
-
-        var scriptHooks = plannedPreHooks
-            .Concat(plannedPostHooks)
-            .Where(static hook => hook.IsScript)
-            .ToArray();
-        IReadOnlyList<ScriptDenialOrigin> denyingScopes = [];
-        IReadOnlyDictionary<LifecycleHookInvocation, IReadOnlyList<TrustScope>> trustScopes =
-            new Dictionary<LifecycleHookInvocation, IReadOnlyList<TrustScope>>();
-        if (scriptHooks.Length > 0)
-        {
-            var policy = await _hookAuthorizer.EvaluateScriptPolicyAsync(
-                projectDirectory,
-                configuration,
-                renames
-            );
-            if (policy.Value is not { } evaluation)
-            {
-                return ManifestOperationResult<LifecycleDryRunPlan>.Failure(
-                    policy.Error ?? "Unable to evaluate lifecycle script policy."
-                );
-            }
-
-            denyingScopes = evaluation.DenyingScopes;
-            if (scriptMode == ScriptExecutionMode.Prompt && !evaluation.IsDenied)
-            {
-                trustScopes = scriptHooks.ToDictionary(
-                    hook => hook,
-                    hook =>
-                        _hookAuthorizer.GetTrustScopes(
-                            projectDirectory,
-                            configuration,
-                            evaluation,
-                            hook
-                        )
-                );
-            }
-        }
-
-        return ManifestOperationResult<LifecycleDryRunPlan>.Success(
-            new LifecycleDryRunPlan(
-                scriptMode,
-                plannedPreHooks,
-                plannedPostHooks,
-                lifecyclePlan.Changes,
-                denyingScopes,
-                trustScopes
-            )
-        );
     }
 
     private async Task<int> DeleteAndSaveAsync(
