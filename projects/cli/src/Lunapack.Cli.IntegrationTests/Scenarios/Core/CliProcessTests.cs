@@ -16,6 +16,126 @@ public sealed class CliProcessTests
     );
 
     [Test]
+    public async Task UpdatePrompt_WhenInputRedirected_FailsBeforeCheckingUpdates()
+    {
+        foreach (var hasCandidate in new[] { false, true })
+        {
+            using var workspace = new TestWorkspace();
+            await CliProcess.InvokeAsync(workspace.Path, "init");
+            var source = CreatePackSource(
+                workspace.Path,
+                ("example-v1", "example", "1.0.0", null, "version one")
+            );
+            await CliProcess.InvokeAsync(
+                workspace.Path,
+                "sources",
+                "add",
+                "local",
+                "local",
+                source
+            );
+            var installed = await CliProcess.InvokeAsync(workspace.Path, "install", "example");
+            await Assert.That(installed.ExitCode).IsZero();
+            if (hasCandidate)
+            {
+                CreatePackSource(
+                    workspace.Path,
+                    ("example-v2", "example", "2.0.0", null, "version two")
+                );
+            }
+
+            var files = new[] { "lunapack.yml", "lunapack-lock.yml", ".pack" };
+            var before = files
+                .Select(file => File.ReadAllBytes(Path.Combine(workspace.Path, file)))
+                .ToArray();
+            foreach (
+                var arguments in new[]
+                {
+                    new[] { "update", "--prompt" },
+                    new[] { "update", "--prompt", "--dry-run" },
+                }
+            )
+            {
+                var result = await CliProcess.InvokeAsync(workspace.Path, arguments);
+                var rawOutput = result.StandardOutput + result.StandardError;
+                await Assert.That(rawOutput).DoesNotContain("Exception");
+                await Assert.That(rawOutput).DoesNotContain("   at ");
+                var output = Regex.Replace(
+                    rawOutput,
+                    @"\x1B\[[0-?]*[ -/]*[@-~]",
+                    "",
+                    RegexOptions.NonBacktracking
+                );
+                output = Regex.Replace(output, @"\s+", " ", RegexOptions.NonBacktracking);
+                await Assert.That(result.ExitCode).IsEqualTo(1);
+                await Assert
+                    .That(output)
+                    .Contains("--prompt option requires an interactive terminal");
+                for (var index = 0; index < files.Length; index++)
+                {
+                    await Assert
+                        .That(
+                            File.ReadAllBytes(Path.Combine(workspace.Path, files[index]))
+                                .SequenceEqual(before[index])
+                        )
+                        .IsTrue();
+                }
+            }
+        }
+    }
+
+    [Test]
+    public async Task UpdatePrompt_WhenInvalidOptionsAndInputRedirected_ReportsOptionError()
+    {
+        using var workspace = new TestWorkspace();
+        var result = await CliProcess.InvokeAsync(
+            workspace.Path,
+            "update",
+            "--prompt",
+            "--skip-parameters"
+        );
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert
+            .That(result.StandardOutput + result.StandardError)
+            .Contains("--skip-parameters");
+        await Assert
+            .That(result.StandardOutput + result.StandardError)
+            .DoesNotContain("interactive terminal");
+    }
+
+    [Test]
+    public async Task UpdatePrompt_WhenInvalidParameterAndInputRedirected_ReportsOptionError()
+    {
+        using var workspace = new TestWorkspace();
+        var result = await CliProcess.InvokeAsync(
+            workspace.Path,
+            "update",
+            "--prompt",
+            "--parameter",
+            "invalid"
+        );
+        var output = result.StandardOutput + result.StandardError;
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(output).Contains("Invalid parameter 'invalid'");
+        await Assert.That(output).DoesNotContain("interactive terminal");
+    }
+
+    [Test]
+    public async Task UpdatePrompt_WhenNoSourcesAndInputRedirected_ReportsTerminalError()
+    {
+        using var workspace = new TestWorkspace();
+        var result = await CliProcess.InvokeAsync(workspace.Path, "update", "--prompt");
+        var output = Regex.Replace(
+            result.StandardOutput + result.StandardError,
+            @"\s+",
+            " ",
+            RegexOptions.NonBacktracking
+        );
+        await Assert.That(result.ExitCode).IsEqualTo(1);
+        await Assert.That(output).Contains("--prompt option requires an interactive terminal");
+    }
+
+    [Test]
     public async Task CoreWorkflow_WhenCommandsSucceed_GuidesEachNextTransition()
     {
         using var workspace = new TestWorkspace();
