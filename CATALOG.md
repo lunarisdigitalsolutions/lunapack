@@ -6,8 +6,8 @@ The packs that LunaPack maintains in `projects/packs`. See [Pack scope, taxonomy
 
 This file is generated from the pack manifests. Run `node scripts/packs/generate-catalog.mjs` after you change a manifest.
 
-- Packs: 86 (88 releases)
-- Composites: 40
+- Packs: 87 (89 releases)
+- Composites: 41
 - Parts: 46
 - Not directly installable: 10
 
@@ -19,7 +19,9 @@ A composite depends on other packs and installs them together.
 
 ### Starter composites
 
-No pack uses the `starter-` prefix yet.
+| Pack                 | Latest version | Description                                                                                                                                                                               | Role      | Directly installable | Dependencies                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `starter-repository` | 1.0.0          | Set up a new repository on GitHub with the repository, documentation, and security foundations, pull request checks, dependency updates, and agent instructions, with more added by tier. | Composite | Yes                  | `foundation-repository@1.0.0`, `foundation-documentation@1.0.0`, `foundation-security@1.0.0`, `agent-instructions@1.0.0`, `agent-mcp-config@1.0.0`, `repository-pull-request-template@1.0.0`, `github-ruleset@1.0.0`, `github-labels@1.0.0`, `github-required-check@1.0.0`, `github-format-check@1.0.0`, `github-workflow-hygiene@1.0.0`, `github-gitleaks-workflow@1.0.0`, `github-dependency-scan-workflow@1.0.0`, `github-dependabot@1.0.0`, `repository-renovate-config@1.0.0`, `repository-codeowners@1.0.0` |
 
 ### Foundation composites
 

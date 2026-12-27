@@ -63,6 +63,60 @@ public sealed class CliConsoleTests
     }
 
     [Test]
+    [Arguments(true, "[Y/n] (Y)")]
+    [Arguments(false, "[y/N] (N)")]
+    public async Task Confirm_WhenEnterIsPressed_ReturnsDisplayedDefault(
+        bool defaultValue,
+        string expectedChoices
+    )
+    {
+        var terminal = new SpectreTestConsole();
+        terminal.Input.PushKey(ConsoleKey.Enter);
+        var console = new CliConsole(terminal, CliLogLevel.Info);
+
+        var confirmed = console.Confirm("Continue?", defaultValue);
+
+        await Assert.That(confirmed).IsEqualTo(defaultValue);
+        await Assert.That(terminal.Output).Contains($"Continue? {expectedChoices}");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Confirm_WhenKeyIsUnreadable_Declines(bool defaultValue)
+    {
+        var console = new CliConsole(
+            new UnreadableInputConsole(new SpectreTestConsole()),
+            CliLogLevel.Info
+        );
+
+        await Assert.That(console.Confirm("Continue?", defaultValue)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(true, "true")]
+    [Arguments(false, "false")]
+    public async Task Prompt_WhenBooleanAnswerIsUnreadable_KeepsParameterDefault(
+        bool defaultValue,
+        string expected
+    )
+    {
+        var console = new CliConsole(
+            new UnreadableInputConsole(new SpectreTestConsole()),
+            CliLogLevel.Info
+        );
+
+        var value = console.Prompt(
+            new PackParameterPrompt(
+                "enabled",
+                new PackParameterDefinition(PackParameterType.Bool, true, [], Default: defaultValue)
+            )
+        );
+
+        await Assert.That(value).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task PromptValues_WhenMultiSelectEnumRequired_ReturnsSelectedValues()
     {
         var ansiConsole = new SpectreTestConsole();
