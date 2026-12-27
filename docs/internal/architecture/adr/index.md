@@ -129,7 +129,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0123](0123-skip-redirects-for-packs-a-registry-never-contained.md)         | Publish a renamed pack without a redirect when the registry has no earlier repository.  |
 | [ADR-0124](0124-emit-strict-audit-findings-as-json.md)                          | Emit strict audit findings as JSON and keep the strict exit codes 0, 1 and 2.           |
 | [ADR-0125](0125-give-foundation-composites-one-tier-parameter.md)               | Give `foundation-` composites one `tier` parameter: `foundational`, `core`, `advanced`. |
-| [ADR-0126](0126-emit-lifecycle-dry-run-plans-as-json.md)                        | Emit pack install, update and uninstall dry runs as versioned JSON plans.               |
+| [ADR-0129](0129-emit-lifecycle-dry-run-plans-as-json.md)                        | Emit pack install, update and uninstall dry runs as versioned JSON plans.               |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

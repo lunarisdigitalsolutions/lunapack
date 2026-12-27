@@ -5,7 +5,7 @@ decision-makers:
   - Lunaris Engineering
 ---
 
-# ADR-0126: Emit Lifecycle Dry-Run Plans as JSON
+# ADR-0129: Emit Lifecycle Dry-Run Plans as JSON
 
 ## Context and Problem Statement
 

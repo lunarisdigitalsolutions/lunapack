@@ -43,7 +43,7 @@ None.
   the JSON output types, and the strict-audit mapper, which shares its policy
   mapping.
 - Unit, integration, and process tests with checked-in JSON documents.
-- Internal documentation: ADR-0126 and the ADR index.
+- Internal documentation: ADR-0129 and the ADR index.
 - Developer documentation: `docs/developer/cli/commands.md`,
   `docs/developer/cli/commands/lifecycle.md`, a corrected sentence in
   `docs/developer/automation.md`, and the CLI changelog.
