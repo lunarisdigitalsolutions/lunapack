@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Packs;
 using Lunapack.Cli.Packs.ExternalSources;
@@ -60,6 +61,32 @@ public sealed class SecurityConfirmationTests
 
         await Assert.That(confirmed).IsFalse();
         await Assert.That(terminal.Output).Contains(prompt);
+    }
+
+    [Test]
+    public async Task Confirm_SourceSwitch_ShowsIdentitiesAndSecurityConsequence()
+    {
+        var terminal = CreateTerminal();
+        terminal.Profile.Width = 60;
+        terminal.Input.PushKey(ConsoleKey.Enter);
+
+        var confirmed = await ConfirmAsync(SourceSwitch, terminal);
+
+        var output = Regex.Replace(
+            terminal.Output,
+            @"\x1B\[[0-?]*[ -/]*[@-~]",
+            "",
+            RegexOptions.NonBacktracking
+        );
+        output = Regex.Replace(output, @"\s+", " ", RegexOptions.NonBacktracking);
+        await Assert.That(confirmed).IsFalse();
+        await Assert.That(output).Contains("Update pack 'example' from");
+        await Assert.That(output).Contains("Path = first");
+        await Assert.That(output).Contains("Path = second");
+        await Assert.That(output).Contains("Content will come from a different source.");
+        await Assert
+            .That(output)
+            .Contains("Trust for the old source won't authorize scripts from the new source.");
     }
 
     private static SpectreTestConsole CreateTerminal()

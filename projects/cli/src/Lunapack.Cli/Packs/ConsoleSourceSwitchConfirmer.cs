@@ -8,7 +8,8 @@ internal sealed class ConsoleSourceSwitchConfirmer(CliConsole console) : ISource
     public bool Confirm(LockedSourceUpdateSelector.SourceSwitch sourceSwitch) =>
         console.IsInteractive
         && console.Confirm(
-            $"Update pack '{sourceSwitch.PackId}' from '{sourceSwitch.CurrentSource}' to '{sourceSwitch.SelectedSource}'?",
+            $"Update pack '{sourceSwitch.PackId}' from '{sourceSwitch.CurrentSource}' to '{sourceSwitch.SelectedSource}'? "
+                + "Content will come from a different source. Trust for the old source won't authorize scripts from the new source.",
             defaultValue: false
         );
 }
