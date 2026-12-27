@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Cache;
@@ -323,7 +324,32 @@ internal sealed class GitPackMaterializer(
                 ConfiguredSourceIdentity.Create(source) == pack.SourceIdentity
             );
 
-    private async Task<ManifestOperationResult<DiscoveredPack>> MaterializePackAsync(
+    private Task<ManifestOperationResult<DiscoveredPack>> MaterializePackAsync(
+        DiscoveredPack pack,
+        GitSourceProvenance gitSource,
+        ProjectConfiguration.GitSource source,
+        string workspace,
+        GitTransportMode transportMode,
+        ResourceLimits resourceLimits,
+        CancellationToken cancellationToken
+    ) =>
+        console.SourceProgress.TrackAsync(
+            source.Name,
+            SourcePhase.ValidateGitContent,
+            () =>
+                MaterializeGitPackAsync(
+                    pack,
+                    gitSource,
+                    source,
+                    workspace,
+                    transportMode,
+                    resourceLimits,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+
+    private async Task<ManifestOperationResult<DiscoveredPack>> MaterializeGitPackAsync(
         DiscoveredPack pack,
         GitSourceProvenance gitSource,
         ProjectConfiguration.GitSource source,
@@ -407,6 +433,7 @@ internal sealed class GitPackMaterializer(
         CancellationToken cancellationToken
     )
     {
+        console.SourceProgress.SetPhase(SourcePhase.FetchGitContent);
         var repositoryWorkspace = fileSystem.Path.Combine(workspace, "repository");
         var preparation = await PreparePackWorkspaceAsync(
             pack,
@@ -424,6 +451,7 @@ internal sealed class GitPackMaterializer(
             );
         }
 
+        console.SourceProgress.SetPhase(SourcePhase.ValidateGitContent);
         var packDirectory = GetPackDirectory(repositoryWorkspace, pack.RepositoryPath);
         var verification = await VerifyMaterializedManifestAsync(
             pack,
@@ -570,16 +598,17 @@ internal sealed class GitPackMaterializer(
             (
                 new[] { "init", "--quiet", $"--separate-git-dir={gitDirectory}", workspace },
                 GitTransportMode.SecureOnly,
-                (string?)null
+                (string?)null,
+                SourcePhase.FetchGitContent
             ),
             (
                 ["-C", workspace, "remote", "add", "--", "origin", gitSource.Url],
                 GitTransportMode.SecureOnly,
-                null
+                null,
+                SourcePhase.FetchGitContent
             ),
             (
-                new[]
-                {
+                [
                     "-C",
                     workspace,
                     "fetch",
@@ -587,9 +616,10 @@ internal sealed class GitPackMaterializer(
                     "--filter=blob:none",
                     "origin",
                     gitSource.ResolvedCommit,
-                },
+                ],
                 transportMode,
-                gitSource.Url
+                gitSource.Url,
+                SourcePhase.FetchGitContent
             ),
             (
                 [
@@ -602,17 +632,20 @@ internal sealed class GitPackMaterializer(
                     CreateSparsePattern(pack.RepositoryPath),
                 ],
                 GitTransportMode.SecureOnly,
-                null
+                null,
+                SourcePhase.CheckoutGitContent
             ),
             (
                 new[] { "-C", workspace, "checkout", "--quiet", "--detach", "FETCH_HEAD" },
                 transportMode,
-                gitSource.Url
+                gitSource.Url,
+                SourcePhase.CheckoutGitContent
             ),
         };
 
-        foreach (var (command, commandTransportMode, repositoryUrl) in commands)
+        foreach (var (command, commandTransportMode, repositoryUrl, phase) in commands)
         {
+            console.SourceProgress.SetPhase(phase);
             var result = await processRunner.RunAsync(
                 command,
                 timeout,

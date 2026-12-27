@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Packs.Authoring;
 using Lunapack.Cli.Packs.Manifest;
@@ -18,10 +19,13 @@ internal sealed class OciPackPublisher(
     PackManifestStore packManifestStore,
     PackAuthoringValidationService authoringValidationService,
     IGitProcessRunner gitProcessRunner,
-    IOperationSnapshotSecurity? snapshotSecurity = null
+    IOperationSnapshotSecurity? snapshotSecurity = null,
+    SourceProgressReporter? sourceProgress = null
 ) : IPackPublisher
 {
     private static readonly TimeSpan _sourceMetadataTimeout = TimeSpan.FromSeconds(5);
+    private readonly SourceProgressReporter _progress = sourceProgress
+        ?? SourceProgressReporter.Disabled;
 
     private readonly OciPackRedirectPublisher _redirectPublisher = new(
         registryClient,
@@ -69,13 +73,36 @@ internal sealed class OciPackPublisher(
             cancellationToken
         );
 
-    public async Task<ManifestOperationResult<PackPublicationResult>> PublishAsync(
+    public Task<ManifestOperationResult<PackPublicationResult>> PublishAsync(
         string projectDirectory,
         string packDirectory,
         ProjectConfiguration.Source source,
         ResourceLimits? resourceLimits,
         bool allowHiddenCharacters = false,
         CancellationToken cancellationToken = default
+    ) =>
+        _progress.TrackAsync(
+            source.Name,
+            SourcePhase.PrepareOciPublication,
+            () =>
+                PublishCoreAsync(
+                    projectDirectory,
+                    packDirectory,
+                    source,
+                    resourceLimits,
+                    allowHiddenCharacters,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+
+    private async Task<ManifestOperationResult<PackPublicationResult>> PublishCoreAsync(
+        string projectDirectory,
+        string packDirectory,
+        ProjectConfiguration.Source source,
+        ResourceLimits? resourceLimits,
+        bool allowHiddenCharacters,
+        CancellationToken cancellationToken
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
@@ -259,6 +286,7 @@ internal sealed class OciPackPublisher(
         CancellationToken cancellationToken
     )
     {
+        _progress.SetPhase(SourcePhase.CheckOciPublication);
         var targetResult = CreateTarget(fileSystem, projectDirectory, source, pack);
         if (targetResult.Value is not { } target)
         {
@@ -294,17 +322,21 @@ internal sealed class OciPackPublisher(
             sourceMetadata,
             cancellationToken
         );
-        return published.Value is { } publication
-            ? await _redirectPublisher.PublishAsync(
-                projectDirectory,
-                source,
-                location,
-                pack,
-                redirects,
-                publication,
-                cancellationToken
-            )
-            : published;
+        if (published.Value is not { } publication)
+        {
+            return published;
+        }
+
+        _progress.SetPhase(SourcePhase.UploadOciPublication, total: null);
+        return await _redirectPublisher.PublishAsync(
+            projectDirectory,
+            source,
+            location,
+            pack,
+            redirects,
+            publication,
+            cancellationToken
+        );
     }
 
     private async Task<ManifestOperationResult<PackPublicationResult>> PublishReleaseAsync(
@@ -375,6 +407,7 @@ internal sealed class OciPackPublisher(
             );
         }
 
+        _progress.SetPhase(SourcePhase.VerifyOciPublication, total: null);
         return await VerifyPublicationAsync(
             projectDirectory,
             source,
@@ -460,6 +493,7 @@ internal sealed class OciPackPublisher(
         CancellationToken cancellationToken
     )
     {
+        _progress.SetPhase(SourcePhase.UploadOciPublication, total: 3);
         var configPush = await PushConfigAsync(
             projectDirectory,
             source,
@@ -481,6 +515,7 @@ internal sealed class OciPackPublisher(
             );
         }
 
+        _progress.SetCompleted(1);
         var contentPush = await PushContentAsync(
             projectDirectory,
             source,
@@ -502,6 +537,7 @@ internal sealed class OciPackPublisher(
             );
         }
 
+        _progress.SetCompleted(2);
         var manifestPush = await PushManifestAsync(
             projectDirectory,
             source,

@@ -184,13 +184,11 @@ internal sealed class UninstallPackCommandHandler(
         }
 
         TimeSpan? managedFileChangesDuration = null;
-        var exitCode = await console.RunWithStatusAsync($"Uninstalling {reference.Id}...", () =>
-            packLifecycleService.UninstallAsync(
-                workspaceDirectory,
-                hookRequest,
-                duration => managedFileChangesDuration = duration,
-                cancellationToken
-            )
+        var exitCode = await packLifecycleService.UninstallAsync(
+            workspaceDirectory,
+            hookRequest,
+            duration => managedFileChangesDuration = duration,
+            cancellationToken
         );
         if (exitCode != 0)
         {

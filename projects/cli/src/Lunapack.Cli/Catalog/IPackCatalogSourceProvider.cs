@@ -15,7 +15,8 @@ internal interface IPackCatalogSourceProvider : IProjectSourceCapability
         int sourceOrder,
         IReadOnlyDictionary<string, string?>? requestedPacks,
         ResourceLimits resourceLimits,
-        bool requireComplete
+        bool requireComplete,
+        CancellationToken cancellationToken = default
     );
 
     Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowseCachedAsync(

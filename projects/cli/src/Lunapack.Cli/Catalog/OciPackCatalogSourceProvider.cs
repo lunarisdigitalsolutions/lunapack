@@ -19,7 +19,8 @@ internal sealed class OciPackCatalogSourceProvider(OciPackSource sourceAdapter)
         int sourceOrder,
         IReadOnlyDictionary<string, string?>? requestedPacks,
         ResourceLimits resourceLimits,
-        bool requireComplete
+        bool requireComplete,
+        CancellationToken cancellationToken = default
     )
     {
         var oci = RequireOci(source);
@@ -28,7 +29,8 @@ internal sealed class OciPackCatalogSourceProvider(OciPackSource sourceAdapter)
                 projectDirectory,
                 oci,
                 sourceOrder,
-                resourceLimits: resourceLimits
+                resourceLimits: resourceLimits,
+                cancellationToken: cancellationToken
             )
             : sourceAdapter.BrowseForUpdatesAsync(
                 projectDirectory,
@@ -36,7 +38,8 @@ internal sealed class OciPackCatalogSourceProvider(OciPackSource sourceAdapter)
                 sourceOrder,
                 requestedPacks,
                 resourceLimits: resourceLimits,
-                requireComplete: requireComplete
+                requireComplete: requireComplete,
+                cancellationToken
             );
     }
 

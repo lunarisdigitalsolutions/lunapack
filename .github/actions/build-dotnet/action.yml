@@ -29,8 +29,20 @@ inputs:
     description: Optional newline-separated projects whose IsolatedProcess tests run individually after the full solution's other tests.
     required: false
     default: ''
+  published-cli-path:
+    description: Optional path, relative to the workspace, of the published CLI executable. Without coverage, all process tests run it. With coverage, only the NativeBuild tests do.
+    required: false
+    default: ''
+  native-test-project-paths:
+    description: Optional newline-separated projects whose NativeBuild tests run against the published CLI after the full solution's tests.
+    required: false
+    default: ''
   should-run-tests:
-    description: Whether to run the solution's tests with coverage.
+    description: Whether to run the solution's tests.
+    required: false
+    default: 'true'
+  should-collect-coverage:
+    description: Whether to build instrumented tests and collect coverage. Otherwise the tests of the solution build run.
     required: false
     default: 'true'
   should-publish:
@@ -113,10 +125,13 @@ runs:
       if: ${{ inputs.should-run-tests == 'true' }}
       shell: pwsh
       env:
+        COLLECT_COVERAGE: ${{ inputs.should-collect-coverage }}
         SOLUTION_PATH: ${{ inputs.solution-path }}
-        TEST_BUILD_CONFIGURATION: ${{ inputs.test-build-configuration }}
+        TEST_BUILD_CONFIGURATION: ${{ inputs.should-collect-coverage == 'true' && inputs.test-build-configuration || inputs.build-configuration }}
         TEST_PROJECT_PATHS: ${{ inputs.test-project-paths }}
         ISOLATED_TEST_PROJECT_PATHS: ${{ inputs.isolated-test-project-paths }}
+        NATIVE_TEST_PROJECT_PATHS: ${{ inputs.native-test-project-paths }}
+        PUBLISHED_CLI_PATH: ${{ inputs.published-cli-path }}
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $false
@@ -125,9 +140,17 @@ runs:
             ForEach-Object { $_.Trim() } |
             Where-Object { $_ }
         )
+        $collectCoverage = $env:COLLECT_COVERAGE -eq 'true'
+        # Without coverage, the tests of the solution build run and need no second build.
+        $buildArguments = $collectCoverage ? @() : @('--no-build')
+        $nativeProjectPaths = @()
+        $publishedCliPath = ''
+        if ($env:PUBLISHED_CLI_PATH) {
+          $publishedCliPath = (Resolve-Path -LiteralPath $env:PUBLISHED_CLI_PATH).Path
+        }
         $targets = @(
           $phase = 'main'
-          $projectArguments = @()
+          $projectArguments = $buildArguments
           $projectFilter = ''
           if ($projectPaths.Count -eq 0) {
             $projectPaths = @(
@@ -140,10 +163,17 @@ runs:
               $solutionFilter = '/*/*/*/*[Category!=IsolatedProcess]'
             }
             [PSCustomObject]@{
-              Arguments = @('--solution', $env:SOLUTION_PATH)
+              Arguments = @('--solution', $env:SOLUTION_PATH) + $buildArguments
               Name = 'solution'
               Phase = $phase
               TreeNodeFilter = $solutionFilter
+            }
+            if ($publishedCliPath -and $collectCoverage) {
+              $nativeProjectPaths = @(
+                $env:NATIVE_TEST_PROJECT_PATHS -split '\r?\n' |
+                  ForEach-Object { $_.Trim() } |
+                  Where-Object { $_ }
+              )
             }
             $phase = 'isolated'
             $projectArguments = @('--no-build')
@@ -155,6 +185,14 @@ runs:
               Name = [System.IO.Path]::GetFileNameWithoutExtension($projectPath)
               Phase = $phase
               TreeNodeFilter = $projectFilter
+            }
+          }
+          foreach ($projectPath in $nativeProjectPaths) {
+            [PSCustomObject]@{
+              Arguments = @('--project', $projectPath, '--no-build')
+              Name = [System.IO.Path]::GetFileNameWithoutExtension($projectPath)
+              Phase = 'native'
+              TreeNodeFilter = '/*/*/*/*[Category=NativeBuild]'
             }
           }
         )
@@ -180,23 +218,28 @@ runs:
             '--diagnostic-output-directory'
             $phaseResultsDirectory
             '--report-trx'
-            '--coverage'
-            '--coverage-output'
-            'coverage.cobertura.xml'
-            '--coverage-output-format'
-            'cobertura'
+            if ($collectCoverage -and $target.Phase -ne 'native') {
+              '--coverage'
+              '--coverage-output'
+              'coverage.cobertura.xml'
+              '--coverage-output-format'
+              'cobertura'
+            }
             '--output'
             'Detailed'
             '--'
             '--minimum-expected-tests'
             '1'
             '--timeout'
-            '25m'
+            '15m'
           )
           if ($target.Phase -eq 'isolated') {
             # OS guards can skip every selected case. An empty selection still exits with code 8.
             $testArguments += @('--ignore-exit-code', '9')
           }
+          # Process tests run the managed build unless this variable names an executable.
+          $runsPublishedCli = -not $collectCoverage -or $target.Phase -eq 'native'
+          $env:LUNAPACK_TEST_CLI_PATH = $runsPublishedCli ? $publishedCliPath : $null
           if ($target.TreeNodeFilter) {
             # Quoting the filter at the call site prevents PowerShell's native glob expansion on Unix.
             dotnet @testArguments --treenode-filter "$($target.TreeNodeFilter)"
@@ -252,16 +295,6 @@ runs:
           exit 1
         }
 
-    - name: Retain test host diagnostics on failure
-      if: ${{ failure() && steps.tests.outcome == 'failure' }}
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: test-host-${{ runner.os }}-${{ runner.arch }}-${{ github.run_attempt }}
-        path: |
-          ${{ runner.temp }}/dotnet-test-results/**/*.diag
-          ${{ runner.temp }}/dotnet-test-results/**/*.trx
-        retention-days: 3
-
     - name: Upload test report
       if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
       uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
@@ -277,7 +310,7 @@ runs:
         fail-on-empty: ${{ steps.tests.outcome == 'success' }}
 
     - name: Generate test coverage report
-      if: ${{ inputs.should-run-tests == 'true' && steps.tests.outcome == 'success' }}
+      if: ${{ inputs.should-collect-coverage == 'true' && steps.tests.outcome == 'success' }}
       uses: danielpalme/ReportGenerator-GitHub-Action@fd404d06b34ea07a99ad9bf691bfc0b2cb9fcdb4 # 5.6.3
       with:
         reports: '${{ runner.temp }}/dotnet-test-results/*/*/*/coverage.cobertura.xml'
@@ -287,7 +320,7 @@ runs:
         toolpath: reportgeneratortool
 
     - name: Publish test coverage report
-      if: ${{ inputs.should-run-tests == 'true' && steps.tests.outcome == 'success' }}
+      if: ${{ inputs.should-collect-coverage == 'true' && steps.tests.outcome == 'success' }}
       shell: bash
       run: cat TestReports/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 

@@ -15,6 +15,7 @@ internal sealed class ConsoleOciCredentialPrompt(CliConsole console) : IOciCrede
             return ManifestOperationResult<OciRegistryCredential?>.Success(null);
         }
 
+        using var pause = console.SourceProgress.Suspend();
         var location = SourceIdentityNormalizer.NormalizeOciLocation(source.Url, source.Path);
         if (!location.IsSuccess)
         {

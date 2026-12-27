@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Lunapack.Cli.Project;
 using SpectreTestConsole = Spectre.Console.Testing.TestConsole;
 
 namespace Lunapack.Cli.UnitTests.Application.Diagnostics;
@@ -497,6 +498,48 @@ public sealed class CliApplicationJsonOutputTests
         await Assert.That(warning).Contains("Referenced pack");
         await Assert.That(error.ToString()).DoesNotContain("secret-");
         await Assert.That(error.ToString()).DoesNotContain(workspace.Path);
+    }
+
+    [Test]
+    public async Task Scenario_DiscoverJsonWithFailingGitSource_KeepsGuidanceOnStandardError()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(
+            ansiConsole: ansiConsole,
+            gitProcessRunner: new StubGitProcessRunner(lsRemoteOutput: string.Empty)
+        );
+        await workspace.Application.RunAsync(["init"], workspace.Path);
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+        state.Configuration.Sources.Add(
+            new ProjectConfiguration.GitSource
+            {
+                Name = "packs",
+                Url = "https://example.test/secret.git",
+                Ref = "main",
+            }
+        );
+        await Assert
+            .That((await workspace.StateStore.SaveAsync(workspace.Path, state)).IsSuccess)
+            .IsTrue();
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["discover", "--format", "json"],
+            workspace.Path,
+            output,
+            error
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        using var document = JsonDocument.Parse(output.ToString());
+        await Assert
+            .That(document.RootElement.GetProperty("result").ValueKind)
+            .IsEqualTo(JsonValueKind.Null);
+        await Assert
+            .That(error.ToString())
+            .Contains("Source packs: Resolve Git ref did not complete.");
+        await Assert.That(error.ToString()).DoesNotContain("example.test");
     }
 
     [Test]

@@ -1,6 +1,7 @@
 using System.IO.Abstractions.TestingHelpers;
 using System.Text;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Diagnostics;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache;
 using Lunapack.Cli.Links;
@@ -280,8 +281,23 @@ public sealed class GitLinkSourceTests
     public async Task MaterializeAsync_WhenBlobIsMissing_PassesSourceUrlToLazyCheckout()
     {
         var fileSystem = new MockFileSystem();
-        var runner = new ScriptedGitProcessRunner();
-        var provider = CreateProvider(fileSystem, runner);
+        using var output = new StringWriter();
+        using var clock = new ProgressClock();
+        using var progress = new SourceProgressReporter(output, clock);
+        var runner = new ScriptedGitProcessRunner
+        {
+            BeforeCommand = arguments =>
+            {
+                if (
+                    arguments.Contains("ls-tree", StringComparer.Ordinal)
+                    || arguments.Contains("checkout", StringComparer.Ordinal)
+                )
+                {
+                    clock.Advance(TimeSpan.FromSeconds(2));
+                }
+            },
+        };
+        var provider = CreateProvider(fileSystem, runner, progress);
         var source = CreateSource();
         using var listing = (
             await provider.ListAsync("/project", source, CreateLink(), null, CancellationToken.None)
@@ -300,6 +316,12 @@ public sealed class GitLinkSourceTests
 
         await Assert.That(checkout.RepositoryUrl).IsEqualTo(source.Url);
         await Assert.That(checkout.TransportMode).IsEqualTo(GitTransportMode.SecureOnly);
+        await Assert
+            .That(output.ToString())
+            .Contains("Source awesome-copilot: List Git files (2s)");
+        await Assert
+            .That(output.ToString())
+            .Contains("Source awesome-copilot: Check out Git content (2s)");
     }
 
     [Test]
@@ -527,14 +549,16 @@ public sealed class GitLinkSourceTests
 
     private static GitLinkSourceProvider CreateProvider(
         MockFileSystem fileSystem,
-        ScriptedGitProcessRunner runner
+        ScriptedGitProcessRunner runner,
+        SourceProgressReporter? progress = null
     ) =>
         new(
             fileSystem,
             runner,
             new GitRefResolver(runner),
             new GitLinkCache(fileSystem, "/cache/sources"),
-            TestGitTransportPolicy.Create(fileSystem)
+            TestGitTransportPolicy.Create(fileSystem),
+            progress
         );
 
     private static ProjectConfiguration.GitSource CreateSource() =>
@@ -556,6 +580,8 @@ public sealed class GitLinkSourceTests
 
     private sealed class ScriptedGitProcessRunner : IGitProcessRunner
     {
+        public Action<IReadOnlyList<string>>? BeforeCommand { get; init; }
+
         public List<GitInvocation> Calls { get; } = [];
 
         public List<CancellationToken> CancellationTokens { get; } = [];
@@ -594,6 +620,7 @@ public sealed class GitLinkSourceTests
             CancellationToken cancellationToken
         )
         {
+            BeforeCommand?.Invoke(arguments);
             Invocations.Add(arguments);
             Timeouts.Add(timeout);
             CancellationTokens.Add(cancellationToken);

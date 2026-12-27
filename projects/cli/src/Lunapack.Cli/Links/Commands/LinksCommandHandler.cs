@@ -55,26 +55,28 @@ internal sealed class LinksCommandHandler(
             installOption,
             forceOption,
         };
-        command.SetAction(async parseResult =>
-            await AddAsync(
-                workspaceDirectoryResolver.Resolve(
-                    projectDirectory,
-                    parseResult.GetValue(workspaceOption)
-                ),
-                parseResult.GetValue(nameArgument),
-                new LinkDefinitionRequest(
-                    parseResult.GetValue(sourceOption),
-                    parseResult.GetValue(includeOption) ?? [],
-                    parseResult.GetValue(excludeOption) ?? [],
-                    parseResult.GetValue(pathOption),
-                    parseResult.GetValue(targetOption),
-                    parseResult.GetValue(refOption),
-                    parseResult.GetValue(stripPrefixOption),
-                    parseResult.GetValue(flattenOption)
-                ),
-                parseResult.GetValue(installOption),
-                parseResult.GetValue(forceOption)
-            )
+        command.SetAction(
+            async (parseResult, cancellationToken) =>
+                await AddAsync(
+                    workspaceDirectoryResolver.Resolve(
+                        projectDirectory,
+                        parseResult.GetValue(workspaceOption)
+                    ),
+                    parseResult.GetValue(nameArgument),
+                    new LinkDefinitionRequest(
+                        parseResult.GetValue(sourceOption),
+                        parseResult.GetValue(includeOption) ?? [],
+                        parseResult.GetValue(excludeOption) ?? [],
+                        parseResult.GetValue(pathOption),
+                        parseResult.GetValue(targetOption),
+                        parseResult.GetValue(refOption),
+                        parseResult.GetValue(stripPrefixOption),
+                        parseResult.GetValue(flattenOption)
+                    ),
+                    parseResult.GetValue(installOption),
+                    parseResult.GetValue(forceOption),
+                    cancellationToken
+                )
         );
 
         return command;
@@ -192,7 +194,8 @@ internal sealed class LinksCommandHandler(
         string? name,
         LinkDefinitionRequest request,
         bool install,
-        bool force
+        bool force,
+        CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -240,7 +243,8 @@ internal sealed class LinksCommandHandler(
             name,
             allowReinstall: true,
             preparedState: state,
-            onManagedFileChangesApplied: duration => managedFileChangesDuration = duration
+            onManagedFileChangesApplied: duration => managedFileChangesDuration = duration,
+            cancellationToken: cancellationToken
         );
         if (installed != 0)
         {
