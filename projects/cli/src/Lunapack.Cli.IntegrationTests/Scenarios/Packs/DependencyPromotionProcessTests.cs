@@ -62,6 +62,56 @@ public sealed class DependencyPromotionProcessTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Install_WhenCatalogHasSameVersionAtAnotherPath_RequiresLockedPath(
+        bool removeLockedRelease
+    )
+    {
+        using var workspace = new TestWorkspace();
+        await InstallDemoAsync(workspace.Path);
+        var catalog = Path.Combine(workspace.Path, "catalog");
+        var lockedRelease = Path.Combine(catalog, "base");
+        var duplicate = Path.Combine(catalog, "aaa");
+        Directory.CreateDirectory(duplicate);
+        File.Copy(Path.Combine(lockedRelease, "pack.yml"), Path.Combine(duplicate, "pack.yml"));
+        await File.WriteAllTextAsync(Path.Combine(duplicate, "content.txt"), "Duplicate release");
+        if (removeLockedRelease)
+        {
+            File.Delete(Path.Combine(lockedRelease, "pack.yml"));
+        }
+        var before = ReadState(workspace.Path);
+
+        var preview = await CliProcess.InvokeAsync(workspace.Path, "install", "base", "--dry-run");
+        await Assert.That(ReadState(workspace.Path)).IsEqualTo(before);
+        var install = await CliProcess.InvokeAsync(workspace.Path, "install", "base");
+
+        if (removeLockedRelease)
+        {
+            foreach (var result in new[] { preview, install })
+            {
+                await Assert.That(result.ExitCode).IsEqualTo(1);
+                await Assert.That(result.StandardOutput).Contains("recorded pack path");
+                await Assert
+                    .That(result.StandardOutput)
+                    .Contains("source and release, then retry.");
+            }
+            await Assert.That(ReadState(workspace.Path)).IsEqualTo(before);
+        }
+        else
+        {
+            await Assert.That(preview.ExitCode).IsEqualTo(0).Because(preview.StandardOutput);
+            await Assert.That(preview.StandardOutput).Contains("base@1.0.0");
+            await Assert.That(install.ExitCode).IsEqualTo(0).Because(install.StandardOutput);
+            await Assert.That(ReadState(workspace.Path).Configuration).Contains("id: base");
+            await Assert.That(ReadState(workspace.Path).Lock).IsEqualTo(before.Lock);
+        }
+        await Assert
+            .That(await File.ReadAllTextAsync(Path.Combine(workspace.Path, "base.txt")))
+            .IsEqualTo("Original");
+    }
+
+    [Test]
     [Arguments("demo", "base")]
     [Arguments("base", "demo")]
     public async Task Uninstall_WhenBothPacksAreRequested_KeepsDependencyUntilLastRootIsRemoved(

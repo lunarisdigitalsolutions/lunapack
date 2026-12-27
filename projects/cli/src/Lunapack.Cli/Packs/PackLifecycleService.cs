@@ -1381,29 +1381,14 @@ internal sealed class PackLifecycleService(
             projectDirectory,
             state.Configuration,
             lockedPack,
-            resourceLimits: state.EffectiveResourceLimits
+            resourceLimits: state.EffectiveResourceLimits,
+            requireExactRelease: true
         );
         if (resolution.Value is not { } release)
         {
             return ManifestOperationResult<bool>.Failure(
                 $"Cannot promote installed dependency '{lockedPack.Id}': {resolution.Error} Restore the recorded source and release, then retry.",
                 resolution.ErrorKind
-            );
-        }
-
-        var packPath = release.OciSource is not null
-            ? "."
-            : release.RepositoryPath
-                ?? ProjectPath.Normalize(
-                    fileSystem.Path.GetRelativePath(release.SourcePath, release.PackDirectory)
-                );
-        if (
-            !string.Equals(release.Manifest.Version, lockedPack.Version, StringComparison.Ordinal)
-            || !string.Equals(packPath, lockedPack.PackPath, StringComparison.Ordinal)
-        )
-        {
-            return ManifestOperationResult<bool>.Failure(
-                $"Cannot promote installed dependency '{lockedPack.Id}': the available release does not match the recorded version and pack path. Restore the recorded release, then retry."
             );
         }
 
