@@ -145,12 +145,6 @@ internal sealed class UpdatePackCommandHandler(
             projectDirectory,
             parseResult.GetValue(workspaceOption)
         );
-        var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(workspaceDirectory);
-        if (prerequisiteFailure is not null)
-        {
-            return prerequisiteFailure.Value;
-        }
-
         var dryRun = parseResult.GetValue(dryRunOption);
         var acceptSources = parseResult.GetValue(acceptSourcesOption);
         var promptAllParameters = parseResult.GetValue(promptParametersOption);
@@ -196,6 +190,17 @@ internal sealed class UpdatePackCommandHandler(
         if (GetPromptOptionError(prompt, references.Count) is { } promptOptionError)
         {
             return console.Fail(promptOptionError);
+        }
+
+        if (prompt && !packUpdatePrompter.CanPrompt)
+        {
+            return console.Fail("The --prompt option requires an interactive terminal.");
+        }
+
+        var prerequisiteFailure = await prerequisiteGuard.RequireSourcesAsync(workspaceDirectory);
+        if (prerequisiteFailure is not null)
+        {
+            return prerequisiteFailure.Value;
         }
 
         return await ExecuteUpdateAsync(
