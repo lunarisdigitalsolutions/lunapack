@@ -8,8 +8,10 @@
       TestDefault="true"
     />
     <PackageReference Include="TUnit.AspNetCore" Exclude="@(PackageReference)" TestDefault="true" />
+    <!-- The helpers are C#. F# and Visual Basic projects get the packages only. -->
     <Compile
       Include="$(MSBuildThisFileDirectory)../testing/integration/*.cs"
+      Condition="'$(MSBuildProjectExtension)' == '.csproj'"
       LinkBase="IntegrationTesting"
     />
   </ItemGroup>

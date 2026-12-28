@@ -398,6 +398,31 @@ test('a reference of the project replaces a default', { skip }, (t) => {
   )
 })
 
+test('only C# test projects get the database helpers', { skip }, (t) => {
+  const { run, write, install } = fixture(t)
+  install('dotnet-integration-tests')
+  for (const [extension, helpers] of [
+    ['csproj', true],
+    ['fsproj', false],
+    ['vbproj', false]
+  ]) {
+    const path = `roles/${extension}/Shop.IntegrationTests.${extension}`
+    write(path, project())
+    const { Items } = JSON.parse(
+      run('dotnet', ['msbuild', path, '-getItem:Compile,PackageReference'])
+    )
+    assert.equal(
+      Items.Compile.some(({ Identity }) => Identity.includes('DatabasePool')),
+      helpers,
+      extension
+    )
+    assert.ok(
+      Items.PackageReference.some(({ Identity }) => Identity === 'Respawn'),
+      extension
+    )
+  }
+})
+
 test(
   'every role runs next to the starter and the .NET repository pack',
   { skip: skipContainers },

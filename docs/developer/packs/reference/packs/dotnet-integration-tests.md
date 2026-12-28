@@ -22,6 +22,8 @@ Projects that end in `.IntegrationTests` or `.ApiTests` get
 [Respawn](https://github.com/jbogard/Respawn), `TUnit.AspNetCore`, and the
 database driver. They also compile the files in `eng/testing/integration/`,
 which have the namespace `IntegrationTesting`. No product project uses them.
+These helpers are C#. An F# or Visual Basic test project gets the packages, and
+writes its own helpers.
 
 One container starts for each test project. A test takes a free database from a
 pool, or a new one when none is free. Respawn deletes the rows before the next
