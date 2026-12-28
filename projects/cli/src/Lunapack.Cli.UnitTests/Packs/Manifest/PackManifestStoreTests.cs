@@ -5,6 +5,67 @@ namespace Lunapack.Cli.UnitTests.Packs.Manifest;
 public sealed class PackManifestStoreTests
 {
     [Test]
+    [Arguments("json", false, "templateFormat requires 'template: true'.")]
+    [Arguments("xml", true, "templateFormat must be 'json'.")]
+    [Arguments("JSON", true, "templateFormat must be 'json'.")]
+    [Arguments("''", true, "templateFormat must be 'json'.")]
+    public async Task Load_WhenTemplateFormatIsInvalid_RejectsManifest(
+        string format,
+        bool template,
+        string expectedIssue
+    )
+    {
+        using var workspace = new TestWorkspace();
+        File.WriteAllText(
+            Path.Combine(workspace.Path, PackManifestStore.FileName),
+            $"id: example\nversion: 1.0.0\nauthor: Example\nlicense: MIT\nmanagedFiles:\n  - path: settings.sbn\n    target: settings.json\n    template: {(template ? "true" : "false")}\n    templateFormat: {format}\n"
+        );
+
+        var result = await new PackManifestStore(workspace.FileSystem).LoadAsync(workspace.Path);
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains(expectedIssue);
+    }
+
+    [Test]
+    [Arguments(null, true)]
+    [Arguments("json", false)]
+    public async Task Validate_WhenJsonParameterIsDeclared_ReservesNameOnlyForJsonTemplates(
+        string? format,
+        bool isValid
+    )
+    {
+        var manifest = new PackManifest
+        {
+            Id = "example",
+            Version = "1.0.0",
+            Author = "Example",
+            License = "MIT",
+            Parameters = { ["json"] = new PackManifest.PackParameter { Type = "string" } },
+            ManagedFiles =
+            [
+                new PackManifest.PackManagedFile
+                {
+                    Path = "settings.sbn",
+                    Target = "settings.json",
+                    Template = true,
+                    TemplateFormat = format,
+                },
+            ],
+        };
+
+        var issues = ManifestModelValidator.Validate(manifest);
+
+        string[] expected = isValid
+            ? []
+            :
+            [
+                "Managed file 'settings.json' templateFormat reserves the pack parameter name 'json'.",
+            ];
+        await Assert.That(issues).IsEquivalentTo(expected);
+    }
+
+    [Test]
     public async Task Load_WhenReplacesDeclared_ReadsEarlierIds()
     {
         using var workspace = new TestWorkspace();

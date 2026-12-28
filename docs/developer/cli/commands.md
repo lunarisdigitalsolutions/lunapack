@@ -279,7 +279,8 @@ snapshots so a rejected file is not retained as an in-memory array.
 - `luna pack add file|directory|glob <path>`: Adds managed content.
   `--source`, repeatable `--exclude`, `--flatten`, `--target` (`-t`),
   `--strategy <type>:<method>` (`-s`), `--template`, and `--condition` (`-c`)
-  configure the selector. Globs require a target when none can be inferred.
+  configure the selector. Add `--template-format json` with `--template`
+  to require valid JSON output. Globs require a target when none can be inferred.
 - `luna pack add hook script command <event> <command> [<arguments>...]`: Appends
   a direct executable hook. Use `--description` to explain its purpose.
 - `luna pack add hook script file <event> <file> <runner> [<arguments>...]`:

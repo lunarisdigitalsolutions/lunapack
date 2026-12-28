@@ -87,6 +87,10 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
         {
             Description = "Render with Scriban.",
         };
+        var templateFormatOption = new Option<string?>("--template-format")
+        {
+            Description = "Format for --template output (json).",
+        };
         var conditionOption = new Option<string?>("--condition", "-c")
         {
             Description = "Managed-file condition.",
@@ -111,6 +115,7 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
             targetOption,
             strategyOption,
             templateOption,
+            templateFormatOption,
             conditionOption,
             sourceOption,
             excludeOption,
@@ -125,6 +130,7 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
                     parseResult.GetValue(targetOption),
                     parseResult.GetValue(strategyOption),
                     parseResult.GetValue(templateOption),
+                    parseResult.GetValue(templateFormatOption),
                     parseResult.GetValue(conditionOption),
                     parseResult.GetValue(sourceOption),
                     parseResult.GetValue(excludeOption) ?? [],
@@ -214,6 +220,7 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
                 normalizedTarget,
                 parsedStrategy,
                 request.Template,
+                request.TemplateFormat,
                 request.Condition,
                 request.SourceAlias,
                 normalizedExclusions,
@@ -312,6 +319,7 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
             Target = values.Target,
             Strategy = values.Strategy,
             Template = values.Template,
+            TemplateFormat = values.TemplateFormat,
             Condition = values.Condition,
             Exclude = [.. values.Exclusions],
             Flatten = values.Flatten,
@@ -438,6 +446,7 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
         string? RawTarget,
         string? RawStrategy,
         bool Template,
+        string? TemplateFormat,
         string? Condition,
         string? SourceAlias,
         IReadOnlyList<string> Exclusions,
@@ -450,6 +459,7 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
         string Target,
         PackManifest.PackManagedFileStrategy Strategy,
         bool Template,
+        string? TemplateFormat,
         string? Condition,
         string? SourceAlias,
         IReadOnlyList<string> Exclusions,

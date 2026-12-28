@@ -72,6 +72,7 @@ selectors install content.
 | `strategy`             | `copy` with `overwrite`, `fail-if-exists`, `skip-if-exists`, or `backup-and-overwrite`; or `merge` with `lines`, `section`, or `json`.                                                  |
 | `tags`                 | Optional list of up to 15 unique, non-empty tags. Search matches tags; discover lists them, and inspect previews the first five.                                                        |
 | `template`             | Enables Scriban parsing. Defaults to `false`; set `true` only when this source uses parameters or Scriban functions.                                                                    |
+| `templateFormat`       | Optional managed-file format. Use `json` with `template: true` to enable `json.string` and check each rendered source as JSON during planning.                                          |
 | `hooks`                | Ordered `script` or `instruction` declarations grouped by lifecycle event.                                                                                                              |
 
 ## Direct installability
@@ -284,6 +285,19 @@ Selected source files copy as-is unless their selector sets `template: true`.
 Template-enabled files are UTF-8 Scriban templates. Resolved parameter names are
 available as template globals, and supported date-time functions are available.
 Templates cannot access the filesystem, host services, or custom functions.
+
+`templateFormat: json` applies to selected managed files only. It reserves
+the parameter name `json` in the declaring pack. Each rendered file must be
+one UTF-8 JSON value, without comments, trailing commas, or a byte order mark,
+and with at most 64 levels of nesting. Existing template source and rendered
+output byte limits still apply, including the bytes added by escaping. Format
+validation runs before applying the managed-file strategy; `merge:json` has
+its own requirements for the source and target.
+
+Omit `templateFormat` to retain raw Scriban rendering. Lifecycle script
+arguments and instruction hooks do not gain `json.string`. Use a Luna release
+that supports `templateFormat: json` to consume packs that opt in: older
+releases may ignore the format field, and do not provide the helper.
 
 See [Add managed content](../how-to/add-managed-content.md) for selector and copy
 behavior, and [Merge content into shared files](../how-to/merge-managed-content.md)

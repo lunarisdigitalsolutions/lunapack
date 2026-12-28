@@ -18,6 +18,7 @@ namespace Lunapack.Cli.Application.Serialization;
 [JsonSerializable(typeof(ProjectManifest))]
 [JsonSerializable(typeof(PackManifest))]
 [JsonSerializable(typeof(List<object>))]
+[JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(GitSourceCacheEntry))]
 [JsonSerializable(typeof(LifecycleHookHistoryEntry))]
 [JsonSerializable(typeof(GitLinkCacheMetadata))]

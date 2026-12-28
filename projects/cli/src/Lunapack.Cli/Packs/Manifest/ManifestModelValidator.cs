@@ -498,6 +498,33 @@ internal static partial class ManifestModelValidator
 
             ValidateSelector(managedFile, sources, issues);
             ValidateManagedFileStrategy(managedFile.Strategy, issues);
+            ValidateManagedFileTemplateFormat(managedFile, conditions, issues);
+        }
+    }
+
+    private static void ValidateManagedFileTemplateFormat(
+        PackManifest.PackManagedFile managedFile,
+        ConditionScope conditions,
+        List<string> issues
+    )
+    {
+        if (managedFile.TemplateFormat is not { } format)
+        {
+            return;
+        }
+
+        var subject = $"Managed file '{managedFile.Target}'";
+        if (format is not "json")
+        {
+            issues.Add($"{subject} templateFormat must be 'json'.");
+        }
+        else if (!managedFile.Template)
+        {
+            issues.Add($"{subject} templateFormat requires 'template: true'.");
+        }
+        else if (conditions.Declarations.ContainsKey("json"))
+        {
+            issues.Add($"{subject} templateFormat reserves the pack parameter name 'json'.");
         }
     }
 

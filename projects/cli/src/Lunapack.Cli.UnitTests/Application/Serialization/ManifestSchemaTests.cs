@@ -82,6 +82,31 @@ public sealed class ManifestSchemaTests
     }
 
     [Test]
+    public async Task PackSchema_WhenJsonTemplateFormatDeclared_RequiresTemplateOptIn()
+    {
+        using var schema = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "pack.schema.json"))
+        );
+        var managedFile = schema.RootElement.GetProperty("definitions").GetProperty("managedFile");
+        var format = managedFile.GetProperty("properties").GetProperty("templateFormat");
+        var requiredWhen = managedFile.GetProperty("if").GetProperty("required");
+        var consequence = managedFile.GetProperty("then");
+
+        await Assert.That(format.GetProperty("const").GetString()).IsEqualTo("json");
+        await Assert.That(requiredWhen[0].GetString()).IsEqualTo("templateFormat");
+        await Assert.That(consequence.GetProperty("required")[0].GetString()).IsEqualTo("template");
+        await Assert
+            .That(
+                consequence
+                    .GetProperty("properties")
+                    .GetProperty("template")
+                    .GetProperty("const")
+                    .GetBoolean()
+            )
+            .IsTrue();
+    }
+
+    [Test]
     public async Task LockSchema_WhenEffectiveTargetDeclared_RequiresSafeRelativePath()
     {
         using var schema = JsonDocument.Parse(

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Scriban;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
@@ -68,7 +69,108 @@ public sealed class TemplateSurfaceProcessTests
             .IsBetween(before.ToUniversalTime().Ticks, DateTime.UtcNow.Ticks);
     }
 
-    private static async Task<string> RenderManagedFileAsync(string template)
+    [Test]
+    public async Task ManagedFile_WhenJsonEncodingEnabled_RoundTripsAString()
+    {
+        const string value = "\"quoted\"\\n\r\n雪🙂\t";
+        var rendered = await RenderManagedFileAsync(
+            """{"message": {{ json.string `"quoted"\n"""
+                + "\r\n雪🙂\t"
+                + """` }}, "enabled": true}""",
+            "    templateFormat: json\n"
+        );
+
+        using var document = JsonDocument.Parse(rendered);
+        await Assert.That(document.RootElement.GetProperty("message").GetString()).IsEqualTo(value);
+        await Assert.That(document.RootElement.GetProperty("enabled").GetBoolean()).IsTrue();
+    }
+
+    [Test]
+    [Arguments("install", false)]
+    [Arguments("install", true)]
+    [Arguments("update", false)]
+    [Arguments("update", true)]
+    public async Task Lifecycle_WhenRenderedJsonIsInvalid_LeavesProjectUnchanged(
+        string command,
+        bool dryRun
+    )
+    {
+        const string input = "secret-parameter";
+        const string manifest = """
+            id: example
+            version: {0}
+            license: MIT
+            author: LunaPack Tests
+            parameters:
+              token:
+                type: string
+            managedFiles:
+              - source: first.txt
+                target: first.txt
+              - source: configuration.sbn
+                target: configuration.json
+                template: true
+                templateFormat: json
+            """;
+        using var workspace = await ProjectTemplates
+            .WithLocalSource("local", "source")
+            .CreateWorkspaceAsync();
+        var pack = Directory.CreateDirectory(Path.Combine(workspace.Path, "source", "example"));
+        var manifestPath = Path.Combine(pack.FullName, "pack.yml");
+        var sourceTemplate = Path.Combine(pack.FullName, "configuration.sbn");
+        var sourceFile = Path.Combine(pack.FullName, "first.txt");
+        if (command is "update")
+        {
+            File.WriteAllText(
+                manifestPath,
+                string.Format(CultureInfo.InvariantCulture, manifest, "1.0.0")
+            );
+            File.WriteAllText(sourceTemplate, """{"valid": true}""");
+            File.WriteAllText(sourceFile, "original content");
+            await RunAsync(workspace.Path, "install", "example");
+        }
+
+        File.WriteAllText(
+            manifestPath,
+            string.Format(CultureInfo.InvariantCulture, manifest, "2.0.0")
+        );
+        File.WriteAllText(sourceTemplate, """{"invalid": {{ token }}}""");
+        File.WriteAllText(sourceFile, "new content");
+        string[] projectFiles =
+        [
+            "first.txt",
+            "configuration.json",
+            "lunapack.yml",
+            "lunapack-lock.yml",
+        ];
+        var before = projectFiles.Select(ReadProjectFile).ToArray();
+
+        string[] options = dryRun ? ["--dry-run", "--format", "json"] : [];
+        var result = await CliProcess.InvokeAsync(
+            workspace.Path,
+            [command, "example", "--parameter", $"token={input}", .. options]
+        );
+
+        var diagnostics = $"{result.StandardOutput}{result.StandardError}";
+        await Assert.That(result.ExitCode).IsNotEqualTo(0).Because(diagnostics);
+        await Assert.That(diagnostics).Contains("configuration.sbn").And.Contains("invalid JSON");
+        await Assert.That(diagnostics).DoesNotContain(input);
+        for (var index = 0; index < projectFiles.Length; index++)
+        {
+            await Assert.That(ReadProjectFile(projectFiles[index])).IsEqualTo(before[index]);
+        }
+
+        string? ReadProjectFile(string name)
+        {
+            var path = Path.Combine(workspace.Path, name);
+            return File.Exists(path) ? Convert.ToBase64String(File.ReadAllBytes(path)) : null;
+        }
+    }
+
+    private static async Task<string> RenderManagedFileAsync(
+        string template,
+        string manifestOptions = ""
+    )
     {
         using var workspace = await ProjectTemplates
             .WithLocalSource("local", "source")
@@ -77,6 +179,7 @@ public sealed class TemplateSurfaceProcessTests
         File.WriteAllText(
             Path.Combine(pack.FullName, "pack.yml"),
             "id: example\nversion: 1.0.0\nlicense: MIT\nauthor: LunaPack Tests\nmanagedFiles:\n  - source: content.txt\n    target: rendered.txt\n    template: true\n"
+                + manifestOptions
         );
         File.WriteAllText(Path.Combine(pack.FullName, "content.txt"), template);
         await RunAsync(workspace.Path, "install", "example");
