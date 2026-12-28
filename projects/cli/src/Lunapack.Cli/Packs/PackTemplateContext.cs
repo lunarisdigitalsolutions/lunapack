@@ -1,7 +1,10 @@
+using System.Text.Json;
+using Lunapack.Cli.Application.Serialization;
 using Scriban;
 using Scriban.Functions;
 using Scriban.Parsing;
 using Scriban.Runtime;
+using Scriban.Syntax;
 
 namespace Lunapack.Cli.Packs;
 
@@ -14,8 +17,8 @@ namespace Lunapack.Cli.Packs;
 /// <c>date.now.year</c> rendered as empty and <c>date.parse</c> did not exist. This class names
 /// them explicitly instead. After a Scriban update, the template tests show what is missing.
 /// </remarks>
-internal sealed class PackTemplateContext()
-    : TemplateContext(CreateBuiltins(), StringComparer.Ordinal)
+internal sealed class PackTemplateContext(bool jsonTemplates = false)
+    : TemplateContext(CreateBuiltins(jsonTemplates), StringComparer.Ordinal)
 {
     // Members keep Scriban's default names, which are the .NET names in snake case, and the .NET
     // declaration order, which object.keys and object.values show.
@@ -82,7 +85,7 @@ internal sealed class PackTemplateContext()
             _ => base.GetMemberAccessorImpl(target),
         };
 
-    private static ScriptObject CreateBuiltins()
+    private static ScriptObject CreateBuiltins(bool jsonTemplates)
     {
         var builtins = GetDefaultBuiltinObject();
         var date = (ScriptObject)builtins["date"]!;
@@ -127,8 +130,34 @@ internal sealed class PackTemplateContext()
         );
         var timeSpan = (ScriptObject)builtins["timespan"]!;
         timeSpan.SetValue("zero", TimeSpanFunctions.Zero, readOnly: false);
+
+        if (jsonTemplates)
+        {
+            var json = new ScriptObject(StringComparer.Ordinal);
+            json.SetValue(
+                "string",
+                DelegateCustomFunction.CreateFunc<TemplateContext, SourceSpan, object?, string>(
+                    EncodeJsonString
+                ),
+                readOnly: true
+            );
+            builtins.SetValue("json", json, readOnly: true);
+        }
+
         return builtins;
     }
+
+    private static string EncodeJsonString(
+        TemplateContext context,
+        SourceSpan span,
+        object? value
+    ) =>
+        value is string text
+            ? JsonSerializer.Serialize(text, LunapackJsonContext.Default.String)
+            : throw new JsonStringArgumentException(span);
+
+    internal sealed class JsonStringArgumentException(SourceSpan span)
+        : ScriptRuntimeException(span, "json.string requires a non-null string.");
 
     private sealed record Member<T>(string Name, Func<T, object?> Read);
 

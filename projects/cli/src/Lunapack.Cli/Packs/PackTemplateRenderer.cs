@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using System.Text;
+using System.Text.Json;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
@@ -74,16 +75,18 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
 
     public ManifestOperationResult<RenderedManagedFileTemplate> RenderManagedFile(
         string templatePath,
-        bool isTemplate,
+        ManagedFileTemplateMode templateMode,
         ResolvedPackParameters parameters,
         ManagedFileTemplateContext managedFileContext,
         ResourceLimits? resourceLimits = null,
         RenderedOutputBudget? outputBudget = null
     )
     {
+        var jsonTemplate = templateMode == ManagedFileTemplateMode.Json;
         try
         {
             var limits = resourceLimits ?? ResourceLimits.Default;
+            var isTemplate = templateMode != ManagedFileTemplateMode.None;
             var contents = BoundedFileReader.ReadBytes(
                 fileSystem,
                 templatePath,
@@ -120,8 +123,9 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
             var rendered = RenderBytes(
                 templateText,
                 templatePath,
-                CreateContext(parameters, managedFileContext, diagnostics),
-                outputBudget ?? new RenderedOutputBudget(limits)
+                CreateContext(parameters, managedFileContext, diagnostics, jsonTemplate),
+                outputBudget ?? new RenderedOutputBudget(limits),
+                jsonTemplate
             );
             return rendered.Value is { } value
                 ? ManifestOperationResult<RenderedManagedFileTemplate>.Success(
@@ -140,7 +144,9 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
             )
         {
             return ManifestOperationResult<RenderedManagedFileTemplate>.Failure(
-                $"Template '{templatePath}' cannot be rendered: {exception.Message}"
+                jsonTemplate
+                    ? $"JSON template '{templatePath}' could not be read as UTF-8."
+                    : $"Template '{templatePath}' cannot be rendered: {exception.Message}"
             );
         }
     }
@@ -169,7 +175,8 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
         string templateText,
         string templateName,
         TemplateContext context,
-        RenderedOutputBudget outputBudget
+        RenderedOutputBudget outputBudget,
+        bool jsonTemplate = false
     )
     {
         try
@@ -177,6 +184,14 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
             var template = Template.Parse(templateText, templateName);
             if (template.HasErrors)
             {
+                if (jsonTemplate)
+                {
+                    var start = template.Messages[0].Span.Start;
+                    return ManifestOperationResult<byte[]>.Failure(
+                        $"JSON template '{templateName}' cannot be parsed at line {start.Line + 1}, column {start.Column + 1}."
+                    );
+                }
+
                 return ManifestOperationResult<byte[]>.Failure(
                     $"Template '{templateName}' cannot be parsed: {string.Join(Environment.NewLine, template.Messages)}"
                 );
@@ -187,12 +202,34 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
             try
             {
                 template.Render(context);
-                return ManifestOperationResult<byte[]>.Success(output.ToArray());
+                var bytes = output.ToArray();
+                return jsonTemplate
+                    ? ValidateRenderedJson(templateName, bytes)
+                    : ManifestOperationResult<byte[]>.Success(bytes);
             }
             finally
             {
                 context.PopOutput();
             }
+        }
+        catch (ScriptRuntimeException exception) when (jsonTemplate)
+        {
+            if (exception.InnerException is RenderedOutputLimitException limit)
+            {
+                return ManifestOperationResult<byte[]>.Failure(
+                    limit.Message,
+                    ManifestOperationErrorKind.ResourceLimitExceeded
+                );
+            }
+
+            var start = exception.Span.Start;
+            var detail =
+                exception is PackTemplateContext.JsonStringArgumentException
+                    ? exception.OriginalMessage
+                    : "Check the Scriban expression and its inputs.";
+            return ManifestOperationResult<byte[]>.Failure(
+                $"JSON template '{templateName}' cannot be rendered at line {start.Line + 1}, column {start.Column + 1}. {detail}"
+            );
         }
         catch (RenderedOutputLimitException exception)
         {
@@ -209,7 +246,27 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
             )
         {
             return ManifestOperationResult<byte[]>.Failure(
-                $"Template '{templateName}' cannot be rendered: {exception.Message}"
+                jsonTemplate
+                    ? $"JSON template '{templateName}' cannot be rendered."
+                    : $"Template '{templateName}' cannot be rendered: {exception.Message}"
+            );
+        }
+    }
+
+    private static ManifestOperationResult<byte[]> ValidateRenderedJson(
+        string templateName,
+        byte[] bytes
+    )
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(bytes);
+            return ManifestOperationResult<byte[]>.Success(bytes);
+        }
+        catch (JsonException exception)
+        {
+            return ManifestOperationResult<byte[]>.Failure(
+                $"Template '{templateName}' rendered invalid JSON at output line {exception.LineNumber + 1}, byte {exception.BytePositionInLine + 1}."
             );
         }
     }
@@ -217,10 +274,11 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
     private static PackTemplateContext CreateContext(
         ResolvedPackParameters parameters,
         ManagedFileTemplateContext? managedFileContext,
-        ICollection<ManagedFileTemplateDiagnostic>? diagnostics
+        ICollection<ManagedFileTemplateDiagnostic>? diagnostics,
+        bool jsonTemplate = false
     )
     {
-        var context = new PackTemplateContext { StrictVariables = true };
+        var context = new PackTemplateContext(jsonTemplate) { StrictVariables = true };
         var globals = new ScriptObject(StringComparer.Ordinal);
         foreach (var (name, value) in parameters.Values)
         {
@@ -247,14 +305,19 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
             files.SetValue(
                 "path",
                 DelegateCustomFunction.CreateFunc<string, string>(declaredTarget =>
-                    ResolvePath(declaredTarget, managedFileContext, diagnostics)
+                    ResolvePath(declaredTarget, managedFileContext, diagnostics, jsonTemplate)
                 ),
                 readOnly: true
             );
             files.SetValue(
                 "relative_path",
                 DelegateCustomFunction.CreateFunc<string, string>(declaredTarget =>
-                    ResolveRelativePath(declaredTarget, managedFileContext, diagnostics)
+                    ResolveRelativePath(
+                        declaredTarget,
+                        managedFileContext,
+                        diagnostics,
+                        jsonTemplate
+                    )
                 ),
                 readOnly: true
             );
@@ -327,7 +390,8 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
     private static string ResolvePath(
         string declaredTarget,
         ManagedFileTemplateContext context,
-        ICollection<ManagedFileTemplateDiagnostic> diagnostics
+        ICollection<ManagedFileTemplateDiagnostic> diagnostics,
+        bool redactTarget
     )
     {
         if (context.TryResolve(declaredTarget, out var effectiveTarget))
@@ -336,7 +400,10 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
         }
 
         diagnostics.Add(
-            new ManagedFileTemplateDiagnostic(declaredTarget, context.CurrentEffectiveTarget)
+            new ManagedFileTemplateDiagnostic(
+                redactTarget ? null : declaredTarget,
+                context.CurrentEffectiveTarget
+            )
         );
         return declaredTarget;
     }
@@ -344,13 +411,17 @@ internal sealed class PackTemplateRenderer(IFileSystem fileSystem)
     private static string ResolveRelativePath(
         string declaredTarget,
         ManagedFileTemplateContext context,
-        ICollection<ManagedFileTemplateDiagnostic> diagnostics
+        ICollection<ManagedFileTemplateDiagnostic> diagnostics,
+        bool redactTarget
     )
     {
         if (!context.TryResolve(declaredTarget, out var effectiveTarget))
         {
             diagnostics.Add(
-                new ManagedFileTemplateDiagnostic(declaredTarget, context.CurrentEffectiveTarget)
+                new ManagedFileTemplateDiagnostic(
+                    redactTarget ? null : declaredTarget,
+                    context.CurrentEffectiveTarget
+                )
             );
             return declaredTarget;
         }

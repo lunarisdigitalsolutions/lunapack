@@ -127,10 +127,11 @@ internal sealed class LockedPackPatchBaseline(
         }
 
         var match = matches[0];
-        if (match.IsTemplate || match.Strategy.Type is not "copy")
+        var isTemplate = match.TemplateMode is not ManagedFileTemplateMode.None;
+        if (isTemplate || match.Strategy.Type is not "copy")
         {
             return ManifestOperationResult<string>.Failure(
-                match.IsTemplate
+                isTemplate
                     ? "templates are not exported; describe the desired change to the pack author without sharing rendered values."
                     : "only verbatim copy files are exported; describe the merge change to the pack author."
             );

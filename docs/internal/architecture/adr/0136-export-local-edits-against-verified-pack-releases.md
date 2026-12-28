@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-28
 ---
 
-# ADR-0135: Export Local Edits Against Verified Pack Releases
+# ADR-0136: Export Local Edits Against Verified Pack Releases
 
 ## Context and Problem Statement
 

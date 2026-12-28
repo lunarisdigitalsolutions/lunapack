@@ -1,6 +1,6 @@
 namespace Lunapack.Cli.Packs.ManagedFiles;
 
 internal sealed record ManagedFileTemplateDiagnostic(
-    string ReferencedDeclaredTarget,
+    string? ReferencedDeclaredTarget,
     string CurrentEffectiveTarget
 );

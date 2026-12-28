@@ -110,6 +110,11 @@ internal sealed class PackManifestStore(IFileSystem fileSystem)
                 );
             }
 
+            if (PackManifestYamlValidator.Validate(contents.Text) is { } shapeError)
+            {
+                return ManifestOperationResult<PackManifest>.Failure(shapeError);
+            }
+
             var issues = ManifestModelValidator.Validate(manifest);
             return issues.Count == 0
                 ? ManifestOperationResult<PackManifest>.Success(
@@ -180,6 +185,10 @@ internal sealed class PackManifestStore(IFileSystem fileSystem)
             originalContents = contents.Text;
             manifest = _deserializer.Deserialize<PackManifest>(originalContents)
                 ?? throw new YamlDotNet.Core.YamlException("Manifest is empty.");
+            if (PackManifestYamlValidator.Validate(originalContents) is { } shapeError)
+            {
+                return ManifestOperationResult<PackManifest>.Failure(shapeError);
+            }
         }
         catch (Exception exception)
             when (exception
