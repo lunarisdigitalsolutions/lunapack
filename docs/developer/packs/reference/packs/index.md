@@ -101,6 +101,19 @@ installs on its own.
 - [`web-accessibility-lint`](web-accessibility-lint.md): static accessibility
   rules for HTML files.
 
+## Web testing foundation
+
+Install [`foundation-web-testing`](foundation-web-testing.md) to set up the
+tests of a web project in TypeScript or JavaScript. Each of the packs below
+also installs on its own.
+
+- [`web-vitest`](web-vitest.md): unit tests with Vitest, and database and live
+  tests that run only when asked for.
+- [`web-component-tests`](web-component-tests.md): component tests with jsdom
+  and Testing Library.
+- [`web-playwright`](web-playwright.md): end-to-end tests, a smoke test, and
+  automated accessibility checks with Playwright.
+
 ## GitHub governance and CI
 
 These packs set up how a repository on GitHub is reviewed, merged, and kept

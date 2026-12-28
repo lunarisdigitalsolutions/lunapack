@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Ten checks protect the maintained packs under `projects/packs`, in addition
+Eleven checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -530,13 +530,45 @@ The test needs the Luna CLI, PowerShell 7, Git, and the npm registry. It
 installs Node.js packages twice and takes about four minutes on Windows.
 Without `LUNA_CLI` or `pwsh` it is skipped locally and fails in CI.
 
+## Web testing foundation test
+
+`scripts/packs/tests/foundation-web-testing.test.mjs` installs
+`foundation-web-testing`, runs `npm install`, and runs the tests that the packs
+add:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/foundation-web-testing.test.mjs
+```
+
+- **TypeScript, `core` tier.** The foundation is installed after
+  `starter-repository` and `foundation-web-quality`. `lint.ps1` must pass on
+  the installed files and on tests in TypeScript. A failing unit or component
+  test must fail `test.ps1`. The end-to-end tests run against a small page: the
+  axe check must fail on an image without a text alternative, and the smoke
+  test on a script that is missing in the build.
+- **JavaScript, default tier.** The foundation is installed into an empty
+  repository. The database and live tiers must be skipped by default, run with
+  their setting, and fail when asked for without it. A local server stands in
+  for the database and the service. A live run on a pull request and a project
+  without a test must fail.
+- **Without packages.** The static server must not serve a file outside of its
+  folder, the environment must select the server, and the page must name every
+  key that uninstall leaves.
+
+The test needs the Luna CLI, PowerShell 7, Git, the npm registry, and the
+download server of Playwright. It installs Node.js packages twice, downloads
+the headless Chromium once, and takes about two minutes on Windows. Port 4173
+must be free. Without `LUNA_CLI` or `pwsh` it is skipped locally and fails in
+CI.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all ten checks. The
+The `PR: Packs` and `Packs: Validate` workflows run all eleven checks. The
 catalog check is a separate job. The fixture tests, the task script tests, the
 foundation commit test, the documentation foundation test, the security
-foundation test, the GitHub governance test, the coding agent test, and the
-repository starter test, and the web quality foundation test run in the
-`Validate packs` job, after pack validation. The fixture tests, the four
-foundation tests, the governance test, the coding agent test, and the starter
-test use the CLI built from the same commit.
+foundation test, the GitHub governance test, the coding agent test, the
+repository starter test, the web quality foundation test, and the web testing
+foundation test run in the `Validate packs` job, after pack validation. The
+fixture tests, the five foundation tests, the governance test, the coding agent
+test, and the starter test use the CLI built from the same commit.

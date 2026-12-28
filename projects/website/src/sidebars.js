@@ -247,6 +247,16 @@ const sidebars = {
             },
             {
               type: 'category',
+              label: 'Web testing foundation',
+              items: [
+                'packs/reference/packs/foundation-web-testing',
+                'packs/reference/packs/web-vitest',
+                'packs/reference/packs/web-component-tests',
+                'packs/reference/packs/web-playwright'
+              ]
+            },
+            {
+              type: 'category',
               label: 'GitHub governance and CI',
               items: [
                 'packs/reference/packs/repository-codeowners',
