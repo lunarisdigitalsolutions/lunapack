@@ -1,0 +1,23 @@
+id: lint-staged-stylelint
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Lint staged CSS and SCSS files with Stylelint before Prettier formats them.
+directInstallable: false
+tags: [lint-staged, css, scss, linting]
+packs:
+  # lint-staged runs the tasks of different patterns at the same time. This
+  # pack replaces the Prettier task of these two packs under the same pattern,
+  # so that Stylelint and Prettier never write one file at once.
+  - id: lint-staged-css
+    version: 1.0.0
+  - id: lint-staged-scss
+    version: 1.0.0
+  - id: web-stylelint-config
+    version: 1.0.0
+managedFiles:
+  - source: fragments/package.json/lint-staged-stylelint.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json

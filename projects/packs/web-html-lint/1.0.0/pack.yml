@@ -1,0 +1,30 @@
+id: web-html-lint
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check HTML files with html-validate and format them with Prettier from the root lint and format tasks.
+tags: [web, html, linting]
+packs:
+  - id: web-task-helpers
+    version: 1.0.0
+  - id: repository-prettier-config
+    version: 1.0.0
+managedFiles:
+  - source: fragments/.htmlvalidate.json/web-html-lint.json
+    target: .htmlvalidate.json
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/package.json/web-html-lint.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+  - source: targets/eng/tasks/lint.d/35-html.ps1
+    target: eng/tasks/lint.d/35-html.ps1
+  - source: targets/eng/tasks/format.d/35-html.ps1
+    target: eng/tasks/format.d/35-html.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

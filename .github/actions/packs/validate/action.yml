@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, and the repository starter.
+description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, the repository starter, and the checks of the web quality foundation.
 
 runs:
   using: composite
@@ -195,3 +195,9 @@ runs:
       env:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/starter-repository.test.mjs
+
+    - name: Test checks with the web quality foundation
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/foundation-web-quality.test.mjs

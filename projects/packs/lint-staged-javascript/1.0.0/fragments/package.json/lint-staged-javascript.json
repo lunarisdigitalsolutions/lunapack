@@ -1,0 +1,8 @@
+{
+  "lint-staged": {
+    "*.{js,mjs,cjs,jsx}": [
+      "eslint --fix --max-warnings 0 --no-warn-ignored",
+      "prettier --write"
+    ]
+  }
+}

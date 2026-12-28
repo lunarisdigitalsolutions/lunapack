@@ -1,0 +1,35 @@
+id: web-typescript-config
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Configure TypeScript in strict mode and check the types from the root lint task.
+tags: [web, typescript, type-checking]
+packs:
+  - id: web-task-helpers
+    version: 1.0.0
+managedFiles:
+  - source: targets/tsconfig.base.json
+    target: tsconfig.base.json
+  # The project owns tsconfig.json. An existing file stays as it is.
+  - source: targets/tsconfig.json
+    target: tsconfig.json
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: fragments/package.json/web-typescript-config.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+  # The build mode of the compiler writes *.tsbuildinfo files.
+  - source: fragments/.gitignore/web-typescript-config.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+  - source: targets/eng/tasks/lint.d/20-typescript.ps1
+    target: eng/tasks/lint.d/20-typescript.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

@@ -1,0 +1,7 @@
+{
+  "lint-staged": {
+    "*.md": [
+      "cspell lint --no-progress --no-summary --no-must-find-files --dot"
+    ]
+  }
+}

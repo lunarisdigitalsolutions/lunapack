@@ -1,0 +1,18 @@
+id: lint-staged-typescript
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Lint staged TypeScript files with ESLint and format them with Prettier.
+directInstallable: false
+tags: [lint-staged, typescript, linting]
+packs:
+  - id: lint-staged
+    version: 1.0.0
+  - id: web-eslint-config
+    version: 1.0.0
+managedFiles:
+  - source: fragments/package.json/lint-staged-typescript.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json

@@ -1,0 +1,13 @@
+id: web-task-helpers
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add the PowerShell functions that the lint and format steps of the web packs share.
+directInstallable: false
+tags: [web, tasks, powershell]
+packs:
+  - id: repository-tasks
+    version: 1.0.0
+managedFiles:
+  - source: targets/eng/tasks/lib/web-tools.ps1
+    target: eng/tasks/lib/web-tools.ps1
