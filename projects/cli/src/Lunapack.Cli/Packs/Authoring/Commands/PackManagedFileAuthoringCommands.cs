@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Guidance;
 using Lunapack.Cli.Application.Paths;
@@ -121,6 +122,7 @@ internal sealed class PackManagedFileAuthoringCommands(PackAuthoringCommandConte
             excludeOption,
             flattenOption,
         };
+        command.RejectOptionsAsValues(dashlessOptions: [templateFormatOption]);
         command.SetAction(async parseResult =>
             await AddAsync(
                 context.ResolveWorkspace(parseResult, projectDirectory, workspaceOption),
