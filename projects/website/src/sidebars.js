@@ -234,6 +234,19 @@ const sidebars = {
             },
             {
               type: 'category',
+              label: 'Web quality foundation',
+              items: [
+                'packs/reference/packs/foundation-web-quality',
+                'packs/reference/packs/web-npm-policy',
+                'packs/reference/packs/web-typescript-config',
+                'packs/reference/packs/web-eslint-config',
+                'packs/reference/packs/web-stylelint-config',
+                'packs/reference/packs/web-html-lint',
+                'packs/reference/packs/web-accessibility-lint'
+              ]
+            },
+            {
+              type: 'category',
               label: 'GitHub governance and CI',
               items: [
                 'packs/reference/packs/repository-codeowners',

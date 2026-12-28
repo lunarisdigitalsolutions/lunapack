@@ -1,0 +1,19 @@
+id: web-accessibility-lint
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add static accessibility rules for HTML files to the html-validate step of the root lint task.
+tags: [web, accessibility, html, linting]
+packs:
+  - id: web-html-lint
+    version: 1.0.0
+managedFiles:
+  - source: fragments/.htmlvalidate.json/web-accessibility-lint.json
+    target: .htmlvalidate.json
+    strategy:
+      type: merge
+      method: json
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

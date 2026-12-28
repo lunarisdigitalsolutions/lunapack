@@ -16,7 +16,14 @@
     ".remarkrc.json",
     ".gitleaks.toml",
     "eng/security/license-policy.json",
-    "eng/security/dependency-scan-exceptions.json"
+    "eng/security/dependency-scan-exceptions.json",
+    ".npmrc",
+    ".htmlvalidate.json",
+    ".prettierignore",
+    ".nvmrc",
+    "tsconfig.json",
+    "eslint.config.mjs",
+    "stylelint.config.mjs"
   ],
   "parameters": {},
   "existingFiles": {
@@ -295,6 +302,126 @@
         },
         "installs": [".github/workflows/required-check.yml"],
         "omits": [".github/dependabot.yml", "renovate.json"]
+      }
+    ],
+    "foundation-web-quality": [
+      {
+        "name": "default tier",
+        "installs": [
+          ".nvmrc",
+          ".npmrc",
+          "eslint.base.mjs",
+          "eslint.config.mjs",
+          "stylelint.config.mjs",
+          ".htmlvalidate.json",
+          "eng/security/npm-signatures.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/tasks/lint.d/25-eslint.ps1",
+          "eng/tasks/lint.d/30-stylelint.ps1",
+          "eng/tasks/lint.d/35-html.ps1",
+          "eng/tasks/lint.d/50-cspell.ps1",
+          ".husky/pre-commit.d/50-lint-staged.sh",
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      },
+      {
+        "name": "tier=core",
+        "parameters": {
+          "tier": "core"
+        },
+        "installs": [
+          ".nvmrc",
+          ".npmrc",
+          "eslint.base.mjs",
+          "eslint.config.mjs",
+          "stylelint.config.mjs",
+          ".htmlvalidate.json",
+          "eng/security/npm-signatures.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/tasks/lint.d/25-eslint.ps1",
+          "eng/tasks/lint.d/30-stylelint.ps1",
+          "eng/tasks/lint.d/35-html.ps1",
+          "eng/tasks/lint.d/50-cspell.ps1",
+          ".husky/pre-commit.d/50-lint-staged.sh",
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      },
+      {
+        "name": "tier=advanced",
+        "parameters": {
+          "tier": "advanced"
+        },
+        "installs": [
+          ".nvmrc",
+          ".npmrc",
+          "eslint.base.mjs",
+          "eslint.config.mjs",
+          "stylelint.config.mjs",
+          ".htmlvalidate.json",
+          "eng/security/npm-signatures.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/tasks/lint.d/25-eslint.ps1",
+          "eng/tasks/lint.d/30-stylelint.ps1",
+          "eng/tasks/lint.d/35-html.ps1",
+          "eng/tasks/lint.d/50-cspell.ps1",
+          ".husky/pre-commit.d/50-lint-staged.sh",
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      },
+      {
+        "name": "language=javascript",
+        "parameters": {
+          "language": "javascript"
+        },
+        "installs": [
+          ".nvmrc",
+          ".npmrc",
+          "eslint.base.mjs",
+          "eslint.config.mjs",
+          "stylelint.config.mjs",
+          ".htmlvalidate.json",
+          "eng/security/npm-signatures.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/tasks/lint.d/25-eslint.ps1",
+          "eng/tasks/lint.d/30-stylelint.ps1",
+          "eng/tasks/lint.d/35-html.ps1",
+          "eng/tasks/lint.d/50-cspell.ps1",
+          ".husky/pre-commit.d/50-lint-staged.sh"
+        ],
+        "omits": [
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      }
+    ],
+    "web-eslint-config": [
+      {
+        "name": "default language",
+        "installs": [
+          "eslint.base.mjs",
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      },
+      {
+        "name": "language=javascript",
+        "parameters": {
+          "language": "javascript"
+        },
+        "installs": ["eslint.base.mjs"],
+        "omits": [
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
       }
     ]
   },

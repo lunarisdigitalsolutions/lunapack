@@ -1,0 +1,5 @@
+# BEGIN Lunapack script formatting
+# Files that packs install. Luna counts a formatted file as edited.
+.commitlintrc.cjs
+.github/scripts/
+# END Lunapack script formatting

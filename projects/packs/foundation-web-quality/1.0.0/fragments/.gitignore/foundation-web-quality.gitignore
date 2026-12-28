@@ -1,0 +1,4 @@
+# BEGIN Lunapack web tool ignores
+# Packages that npm installs for the web checks
+node_modules/
+# END Lunapack web tool ignores

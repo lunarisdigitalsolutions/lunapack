@@ -82,6 +82,25 @@ GitHub Actions, and you install them next to it:
 - [`github-license-check-workflow`](github-license-check-workflow.md): the
   licence check for every pull request.
 
+## Web quality foundation
+
+Install [`foundation-web-quality`](foundation-web-quality.md) to set up the
+checks of a web project in TypeScript or JavaScript: an npm policy, linters,
+and the same checks before every commit. Each of the packs below also
+installs on its own.
+
+- [`web-npm-policy`](web-npm-policy.md): the Node.js version, exact versions,
+  a wait of five days for new releases, and checks of the installed packages.
+- [`web-typescript-config`](web-typescript-config.md): strict TypeScript
+  options and a type check.
+- [`web-eslint-config`](web-eslint-config.md): ESLint for TypeScript or
+  JavaScript.
+- [`web-stylelint-config`](web-stylelint-config.md): Stylelint for CSS and
+  SCSS.
+- [`web-html-lint`](web-html-lint.md): html-validate for HTML files.
+- [`web-accessibility-lint`](web-accessibility-lint.md): static accessibility
+  rules for HTML files.
+
 ## GitHub governance and CI
 
 These packs set up how a repository on GitHub is reviewed, merged, and kept

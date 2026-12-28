@@ -1,0 +1,4 @@
+# BEGIN Lunapack TypeScript ignores
+# State that the TypeScript compiler keeps between two builds
+*.tsbuildinfo
+# END Lunapack TypeScript ignores

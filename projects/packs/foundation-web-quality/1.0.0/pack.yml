@@ -1,0 +1,71 @@
+id: foundation-web-quality
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Set up the quality checks of a web project with an npm policy, linters for code, styles, and HTML, and checks before every commit.
+tags: [web, foundation, quality, composite]
+parameters:
+  tier:
+    type: enum
+    required: false
+    default: foundational
+    displayName: Tier
+    description: How much to install. Every tier installs the same in this version.
+    values:
+      - foundational
+      - core
+      - advanced
+  language:
+    type: enum
+    required: false
+    default: typescript
+    displayName: Language
+    description: The language of the project. With javascript, nothing for TypeScript is installed.
+    values:
+      - typescript
+      - javascript
+packs:
+  # The instruction of the foundation is the one list of steps for the web
+  # packs, so the instruction of each of them is turned off.
+  - id: web-npm-policy
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: web-typescript-config
+    version: 1.0.0
+    disabledHooks: [postInstall]
+    condition: language == "typescript"
+  - id: web-eslint-config
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: web-stylelint-config
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: web-html-lint
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: web-accessibility-lint
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: lint-staged-javascript
+    version: 1.0.0
+  - id: lint-staged-typescript
+    version: 1.0.0
+    condition: language == "typescript"
+  - id: lint-staged-stylelint
+    version: 1.0.0
+  - id: lint-staged-html
+    version: 1.0.0
+  - id: lint-staged-cspell
+    version: 1.0.0
+  - id: husky-lint-staged
+    version: 1.0.0
+managedFiles:
+  - source: fragments/.gitignore/foundation-web-quality.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
