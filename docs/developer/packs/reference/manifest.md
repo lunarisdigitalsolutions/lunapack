@@ -91,17 +91,16 @@ versions may ignore it and install the pack directly.
 Keep the default, directly installable, unless every statement in the second
 column is true.
 
-| Keep it directly installable when one is true                                 | Set `directInstallable: false` when all are true                        |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| It gives a result on its own, together with its dependencies.                 | It does nothing useful until another pack uses it.                      |
-| Someone could want it without the rest of the composites that include it.     | A small, directly installable pack with the same purpose includes it.   |
-| The smallest pack that includes it also installs much that is not needed.     | Nobody would search for it by name.                                     |
-| It has its own usage example, parameters for consumers, or setup instruction. | It is a shared helper, a fragment, or one line that a composite covers. |
+| Keep it directly installable when one is true                                    | Set `directInstallable: false` when all are true                        |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| People look for it by name, for one tool, language, or service.                  | Nobody would search for it by name.                                     |
+| The smallest pack that includes it also adds tools or files that are not needed. | A directly installable pack with the same purpose includes it.          |
+| It has its own usage example, or setup instructions for consumers.               | It is a shared helper, a fragment, or one line that a composite covers. |
 
 A pack can be part of a composite and still be directly installable. When in
-doubt, keep it installable: a dependency-only release cannot be installed or
-updated as a requested root, so hiding a pack later affects projects that
-already installed it.
+doubt, keep it installable. Hiding a pack later affects projects that already
+requested it: Luna keeps the pack at its locked version, warns on each update,
+and offers no newer dependency-only release.
 
 ## Earlier pack IDs
 
