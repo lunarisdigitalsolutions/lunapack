@@ -91,7 +91,8 @@ internal sealed class CliApplication(
         }
 
         var nextStepRenderer = new NextStepRenderer(console);
-        using var services = CreateCommandServices(console, nextStepRenderer);
+        var disableGitHooks = streams.IsPatchExportCommand;
+        using var services = CreateCommandServices(console, nextStepRenderer, disableGitHooks);
         var suppressNextStepsOption = CreateSuppressNextStepsOption();
         var workspaceOption = CreateWorkspaceOption();
         var rootCommand = CreateRootCommand(
@@ -676,7 +677,8 @@ internal sealed class CliApplication(
 
     private CommandServices CreateCommandServices(
         CliConsole console,
-        NextStepRenderer nextStepRenderer
+        NextStepRenderer nextStepRenderer,
+        bool disableGitHooks = false
     )
     {
         var preferences = CreatePreferenceServices(console);
@@ -686,8 +688,8 @@ internal sealed class CliApplication(
         var cliPreferenceService = preferences.CliPreferenceService;
         var gitTransportPolicy = preferences.GitTransportPolicy;
         var sourceIgnoreService = preferences.SourceIgnoreService;
-        var workspaceDirectoryResolver = new WorkspaceDirectoryResolver(fileSystem);
-        var effectiveGitProcessRunner = gitProcessRunner ?? new GitProcessRunner();
+        var effectiveGitProcessRunner = gitProcessRunner
+            ?? new GitProcessRunner(disableHooks: disableGitHooks);
         var gitRefResolver = CreateGitRefResolver(effectiveGitProcessRunner, console);
         var ociPackSource = CreateOciPackSource(console, effectiveUserSettingsStore);
         var packCatalog = CreatePackCatalog(
@@ -742,7 +744,7 @@ internal sealed class CliApplication(
             effectiveUserSettingsStore,
             lifecycleHookHistoryStore,
             cliPreferenceService,
-            workspaceDirectoryResolver,
+            new WorkspaceDirectoryResolver(fileSystem),
             new CatalogService(packCatalog, projectStateStore),
             packValidationService,
             packPublishingServices.AuthoringValidationService,

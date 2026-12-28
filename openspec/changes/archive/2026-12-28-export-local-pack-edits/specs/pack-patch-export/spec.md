@@ -7,7 +7,7 @@
 `luna export-patch [<pack-id>]` SHALL write deterministic unified patches to
 standard output. It SHALL select installed packs by ID or inspect all
 installed packs if no ID is supplied. Export SHALL make no project changes
-and SHALL NOT evaluate templates or execute lifecycle hooks.
+and SHALL NOT evaluate templates or execute lifecycle or Git hooks.
 
 #### Scenario: Export a moved or remapped target
 

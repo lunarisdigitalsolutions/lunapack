@@ -416,9 +416,9 @@ must be available; newer releases cannot serve as baselines.
 
 Skips are explained on standard error. Exit `0` means the export ran; the
 patch can be empty or partial. An unknown pack ID or unreadable workspace state
-returns `1`. The export runs no lifecycle hooks and does not change project
-files or the lock. Resolving a pinned release can contact the configured source
-and populate local caches.
+returns `1`. The export runs no lifecycle or Git hooks and does not change
+project files or the lock. Resolving a pinned release can contact the
+configured source and populate local caches.
 
 ## Machine-readable command output
 

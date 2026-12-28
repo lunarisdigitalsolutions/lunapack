@@ -9,6 +9,7 @@ internal sealed record CliInvocationStreams(
     IAnsiConsole DiagnosticConsole,
     bool RoutesDiagnosticsToError,
     bool IsSbomCommand,
+    bool IsPatchExportCommand,
     string? JsonCommand,
     bool HasInteractiveTerminal
 )
@@ -36,8 +37,14 @@ internal sealed record CliInvocationStreams(
         var rawError = commandError ?? Console.Error;
         CliOutputFormatOption.TryGetCommand(args, out var requestedCommand);
         var isSbomCommand = string.Equals(requestedCommand, "sbom", StringComparison.Ordinal);
+        var isPatchExportCommand = string.Equals(
+            requestedCommand,
+            "export-patch",
+            StringComparison.Ordinal
+        );
         var routesDiagnosticsToError =
-            requestedCommand is "sbom" or "export-patch"
+            isSbomCommand
+            || isPatchExportCommand
             || CliOutputFormatOption.RoutesDiagnosticsToError(args);
         var diagnosticOutput = routesDiagnosticsToError
             ? new CliSanitizingTextWriter(rawError)
@@ -64,6 +71,7 @@ internal sealed record CliInvocationStreams(
             diagnosticConsole,
             routesDiagnosticsToError,
             isSbomCommand,
+            isPatchExportCommand,
             jsonCommand,
             commandOutput is null
                 && commandError is null

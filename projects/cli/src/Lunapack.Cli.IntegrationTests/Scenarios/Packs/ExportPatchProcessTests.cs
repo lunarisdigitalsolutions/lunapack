@@ -133,8 +133,30 @@ public sealed class ExportPatchProcessTests
         await CommitAsync(repository.Path, "Amend the same advertised version");
         await File.WriteAllTextAsync(Path.Combine(workspace.Path, "declared.txt"), "local change");
 
-        var patch = await RunAsync(workspace.Path, "export-patch");
+        var hookRan = Path.Combine(workspace.Path, "checkout-hook-ran.txt");
+        var hooks = Directory.CreateDirectory(Path.Combine(repository.Path, "export-test-hooks"));
+        var hookPath = Path.Combine(hooks.FullName, "post-checkout");
+        var marker = hookRan.Replace('\\', '/').Replace("'", "'\\''", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(hookPath, $"#!/bin/sh\nprintf ran > '{marker}'\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(hookPath, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
 
+        var patch = await CliProcess.InvokeAsync(
+            workspace.Path,
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["LUNAPACK_USER_PROFILE"] = Path.Combine(workspace.Path, "fresh-export-profile"),
+                ["GIT_CONFIG_COUNT"] = "1",
+                ["GIT_CONFIG_KEY_0"] = "core.hooksPath",
+                ["GIT_CONFIG_VALUE_0"] = hooks.FullName,
+            },
+            "export-patch"
+        );
+
+        await Assert.That(patch.ExitCode).IsEqualTo(0).Because(patch.StandardError);
+        await Assert.That(File.Exists(hookRan)).IsFalse();
         await Assert.That(patch.StandardOutput).Contains($"LunaPack-Commit: {lockedCommit}");
         await Assert.That(patch.StandardOutput).Contains("-original baseline\n");
         await Assert.That(patch.StandardOutput).Contains("+local change\n");
