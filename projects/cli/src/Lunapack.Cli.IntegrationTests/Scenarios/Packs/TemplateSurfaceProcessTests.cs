@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Scriban;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
@@ -153,8 +154,13 @@ public sealed class TemplateSurfaceProcessTests
 
         var diagnostics = $"{result.StandardOutput}{result.StandardError}";
         await Assert.That(result.ExitCode).IsNotEqualTo(0).Because(diagnostics);
-        await Assert.That(diagnostics).Contains("configuration.sbn").And.Contains("invalid JSON");
+        var unwrappedDiagnostics = NormalizeDiagnostics(diagnostics);
+        await Assert
+            .That(unwrappedDiagnostics)
+            .Contains("configuration.sbn")
+            .And.Contains("invalidJSON");
         await Assert.That(diagnostics).DoesNotContain(input);
+        await Assert.That(unwrappedDiagnostics).DoesNotContain(input);
         for (var index = 0; index < projectFiles.Length; index++)
         {
             await Assert.That(ReadProjectFile(projectFiles[index])).IsEqualTo(before[index]);
@@ -165,6 +171,27 @@ public sealed class TemplateSurfaceProcessTests
             var path = Path.Combine(workspace.Path, name);
             return File.Exists(path) ? Convert.ToBase64String(File.ReadAllBytes(path)) : null;
         }
+    }
+
+    [Test]
+    public async Task NormalizeDiagnostics_WhenAnsiOutputWrapsWithinPath_PreservesDiagnostic()
+    {
+        var normalized = NormalizeDiagnostics(
+            "\u001b[31mconfiguration\n.sbn: invalid \nJSON\u001b[0m"
+        );
+
+        await Assert.That(normalized).Contains("configuration.sbn").And.Contains("invalidJSON");
+    }
+
+    private static string NormalizeDiagnostics(string diagnostics)
+    {
+        var plain = Regex.Replace(
+            diagnostics,
+            "\u001b\\[[0-9;]*m",
+            string.Empty,
+            RegexOptions.NonBacktracking
+        );
+        return string.Concat(plain.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     [Test]

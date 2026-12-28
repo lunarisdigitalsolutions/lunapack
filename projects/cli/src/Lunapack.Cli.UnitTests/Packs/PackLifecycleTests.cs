@@ -2164,24 +2164,55 @@ public sealed class PackLifecycleTests
             }
         };
         var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var configurationPath = GetManifestPath(workspace.Path);
+        var lockFilePath = Path.Combine(workspace.Path, ProjectStateStore.LockFileName);
+        var initialConfiguration = Convert.ToBase64String(File.ReadAllBytes(configurationPath));
+        var initialLockFile = Convert.ToBase64String(File.ReadAllBytes(lockFilePath));
+        var service = CreatePackLifecycleService(
+            workspace,
+            new FailingProjectStateStore(workspace.StateStore),
+            console,
+            faultingFileSystem
+        );
+        var request = new PackInstallationRequest(
+            new PackReference("multi-target", null),
+            null,
+            false
+        );
         var outputStart = ansiConsole.Output.Length;
 
-        var exitCode = await CreatePackLifecycleService(
-                workspace,
-                new FailingProjectStateStore(workspace.StateStore),
-                console,
-                faultingFileSystem
-            )
-            .InstallAsync(
-                workspace.Path,
-                new PackInstallationRequest(new PackReference("multi-target", null), null, false)
-            );
+        var preview = await service.DryRunInstallAsync(workspace.Path, request);
+        await Assert.That(preview.IsSuccess).IsTrue();
+        await Assert
+            .That(GetPlannedContents(preview.RequireValue().UpdatePlan, "third.txt"))
+            .IsEqualTo("third");
+        await Assert.That(rollbackFailureInjected).IsFalse();
+        await Assert
+            .That(new[] { firstTargetPath, secondTargetPath, thirdTargetPath }.Any(File.Exists))
+            .IsFalse();
+        await AssertStateBytesAsync(
+            configurationPath,
+            lockFilePath,
+            initialConfiguration,
+            initialLockFile
+        );
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .DoesNotContain("Simulated state write failure.");
+
+        var exitCode = await service.InstallAsync(workspace.Path, request);
 
         await Assert.That(exitCode).IsEqualTo(1);
         await Assert.That(rollbackFailureInjected).IsTrue();
-        await Assert.That(File.Exists(firstTargetPath)).IsFalse();
-        await Assert.That(File.Exists(secondTargetPath)).IsFalse();
+        await Assert.That(new[] { firstTargetPath, secondTargetPath }.Any(File.Exists)).IsFalse();
         await Assert.That(File.Exists(thirdTargetPath)).IsTrue();
+        await Assert.That(File.ReadAllText(thirdTargetPath)).IsEqualTo("third");
+        await AssertStateBytesAsync(
+            configurationPath,
+            lockFilePath,
+            initialConfiguration,
+            initialLockFile
+        );
         await Assert
             .That(ansiConsole.Output[outputStart..])
             .Contains("Simulated state write failure.");
@@ -2830,6 +2861,95 @@ public sealed class PackLifecycleTests
     }
 
     [Test]
+    public async Task Uninstall_WhenTargetChangesImmediatelyBeforeDelete_DeletesChangedTarget()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await ConfigureSourceAsync(workspace, CreatePackSource(workspace.Path));
+        await workspace.Application.RunAsync(["install", "dotnet-gitignore"], workspace.Path);
+        var target = Path.Combine(workspace.Path, ".gitignore");
+        var injected = false;
+        var fileSystem = new FaultInjectingFileSystem(workspace.FileSystem);
+        fileSystem.BeforeDelete = path =>
+        {
+            if (string.Equals(path, target, StringComparison.Ordinal))
+            {
+                injected = true;
+                File.WriteAllText(target, "in-flight change");
+            }
+        };
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var service = CreatePackLifecycleService(
+            workspace,
+            console: console,
+            configuredFileSystem: fileSystem
+        );
+        var request = new PackInstallationRequest(
+            new PackReference("dotnet-gitignore", null),
+            null,
+            false
+        );
+
+        var exitCode = await service.UninstallAsync(workspace.Path, request);
+
+        await Assert.That(injected).IsTrue();
+        await Assert.That(exitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(File.Exists(target)).IsFalse();
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+        await Assert.That(state.LockFile.Packs.Count).IsEqualTo(0);
+        await Assert.That(ansiConsole.Output).DoesNotContain("has changed");
+    }
+
+    [Test]
+    public async Task Uninstall_WhenFileCompensationFails_PropagatesFailureAndLeavesPartialState()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await ConfigureSourceAsync(workspace, CreatePackSource(workspace.Path));
+        await workspace.Application.RunAsync(["install", "dotnet-gitignore"], workspace.Path);
+        var target = Path.Combine(workspace.Path, ".gitignore");
+        var manifest = GetManifestPath(workspace.Path);
+        var lockPath = Path.Combine(workspace.Path, ProjectStateStore.LockFileName);
+        var initialManifest = File.ReadAllBytes(manifest);
+        var initialLock = File.ReadAllBytes(lockPath);
+        var fileSystem = new FaultInjectingFileSystem(workspace.FileSystem);
+        fileSystem.BeforeMove = (_, destination, _) =>
+        {
+            if (string.Equals(destination, target, StringComparison.Ordinal))
+            {
+                throw new IOException("Simulated uninstall compensation failure.");
+            }
+        };
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var service = CreatePackLifecycleService(
+            workspace,
+            new FailingProjectStateStore(workspace.StateStore),
+            console,
+            fileSystem
+        );
+        var request = new PackInstallationRequest(
+            new PackReference("dotnet-gitignore", null),
+            null,
+            false
+        );
+        IOException? failure = null;
+        try
+        {
+            await service.UninstallAsync(workspace.Path, request);
+        }
+        catch (IOException exception)
+        {
+            failure = exception;
+        }
+
+        await Assert.That(failure?.Message).IsEqualTo("Simulated uninstall compensation failure.");
+        await Assert.That(ansiConsole.Output).Contains("Simulated state write failure.");
+        await Assert.That(File.Exists(target)).IsFalse();
+        await Assert.That(File.ReadAllBytes(manifest).SequenceEqual(initialManifest)).IsTrue();
+        await Assert.That(File.ReadAllBytes(lockPath).SequenceEqual(initialLock)).IsTrue();
+    }
+
+    [Test]
     public async Task Uninstall_WhenTargetModified_PreservesProjectState()
     {
         using var workspace = new TestWorkspace();
@@ -3395,32 +3515,55 @@ public sealed class PackLifecycleTests
             }
         };
         var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var configurationPath = GetManifestPath(workspace.Path);
+        var lockFilePath = Path.Combine(workspace.Path, ProjectStateStore.LockFileName);
+        var initialConfiguration = Convert.ToBase64String(File.ReadAllBytes(configurationPath));
+        var initialLockFile = Convert.ToBase64String(File.ReadAllBytes(lockFilePath));
+        var service = CreatePackLifecycleService(
+            workspace,
+            new FailingProjectStateStore(workspace.StateStore),
+            console,
+            faultingFileSystem
+        );
+        ProjectConfiguration.RequestedPack[] requestedPacks =
+        [
+            new() { Id = "dotnet-gitignore", Version = "2.0.0" },
+        ];
+        var request = new PackInstallationRequest(
+            new PackReference("dotnet-gitignore", "2.0.0"),
+            null,
+            false
+        );
         var outputStart = ansiConsole.Output.Length;
 
-        var exitCode = await CreatePackLifecycleService(
-                workspace,
-                new FailingProjectStateStore(workspace.StateStore),
-                console,
-                faultingFileSystem
-            )
-            .UpdateAsync(
-                workspace.Path,
-                [
-                    new ProjectConfiguration.RequestedPack
-                    {
-                        Id = "dotnet-gitignore",
-                        Version = "2.0.0",
-                    },
-                ],
-                new PackInstallationRequest(
-                    new PackReference("dotnet-gitignore", "2.0.0"),
-                    null,
-                    false
-                )
-            );
+        var preview = await service.DryRunUpdateAsync(workspace.Path, requestedPacks, request);
+        await Assert.That(preview.IsSuccess).IsTrue();
+        await Assert
+            .That(GetPlannedContents(preview.RequireValue(), ".gitignore"))
+            .IsEqualTo("version two");
+        await Assert.That(targetMoves).IsEqualTo(0);
+        await Assert.That(File.ReadAllText(targetPath)).IsEqualTo("version one");
+        await Assert
+            .That(Convert.ToBase64String(File.ReadAllBytes(configurationPath)))
+            .IsEqualTo(initialConfiguration);
+        await Assert
+            .That(Convert.ToBase64String(File.ReadAllBytes(lockFilePath)))
+            .IsEqualTo(initialLockFile);
+        await Assert
+            .That(ansiConsole.Output[outputStart..])
+            .DoesNotContain("Simulated state write failure.");
+
+        var exitCode = await service.UpdateAsync(workspace.Path, requestedPacks, request);
 
         await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(targetMoves).IsEqualTo(2);
         await Assert.That(File.ReadAllText(targetPath)).IsEqualTo("version two");
+        await Assert
+            .That(Convert.ToBase64String(File.ReadAllBytes(configurationPath)))
+            .IsEqualTo(initialConfiguration);
+        await Assert
+            .That(Convert.ToBase64String(File.ReadAllBytes(lockFilePath)))
+            .IsEqualTo(initialLockFile);
         await Assert
             .That(ansiConsole.Output[outputStart..])
             .Contains("Simulated state write failure.");
@@ -3657,6 +3800,21 @@ public sealed class PackLifecycleTests
         return contents is null
             ? throw new InvalidOperationException($"Target '{targetPath}' has no planned content.")
             : Encoding.UTF8.GetString(contents);
+    }
+
+    private static async Task AssertStateBytesAsync(
+        string configurationPath,
+        string lockFilePath,
+        string initialConfiguration,
+        string initialLockFile
+    )
+    {
+        await Assert
+            .That(Convert.ToBase64String(File.ReadAllBytes(configurationPath)))
+            .IsEqualTo(initialConfiguration);
+        await Assert
+            .That(Convert.ToBase64String(File.ReadAllBytes(lockFilePath)))
+            .IsEqualTo(initialLockFile);
     }
 
     private static string CreateVersionedSectionMergePackSource(string projectDirectory)

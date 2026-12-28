@@ -52,10 +52,11 @@ only; `--skip-instructions` prevents instruction files from being loaded,
 rendered, parsed, or displayed.
 
 Prepared hooks retain dependency-first event order and declaration order.
-Pre-mutation hooks run before managed-file changes. Post-mutation hooks run
-before state persistence. Failure or interactive cancellation uses the existing
-transaction rollback boundary, although external script effects remain
-irreversible. Interactive instructions pause after each step; noninteractive
+Pre-mutation hooks run before managed-file changes. This decision originally
+placed post-mutation hooks before state persistence; [ADR-0055](0055-extend-recoverable-lifecycle-hooks-through-uninstall.md)
+supersedes that boundary with a checkpoint before post hooks and a final save
+afterward. Compensation is best effort, and arbitrary hook effects cannot
+generally be reversed. Interactive instructions pause after each step; noninteractive
 instructions print completely without reading input. Dry runs validate and
 describe hooks without executing scripts or entering guided display.
 
