@@ -125,6 +125,17 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/composites.test.mjs
 
+    - name: Set up the SDK pinned by the .NET repository pack
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: '10.0.405'
+
+    - name: Test .NET hardening packs
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/dotnet-hardening.test.mjs
+
     - name: Verify website install examples
       shell: bash
       env:

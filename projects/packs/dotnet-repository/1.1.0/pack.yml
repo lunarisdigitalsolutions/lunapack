@@ -1,0 +1,29 @@
+id: dotnet-repository
+version: 1.1.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Apply a .NET 10 repository foundation with audited restores, banned APIs and local Git hooks.
+tags: [dotnet, repository, composite]
+packs:
+  - id: repository-gitignore
+    version: 1.0.0
+  - id: dotnet-gitignore
+    version: 1.0.0
+  - id: dotnet-sdk-10
+    version: 1.0.0
+  - id: dotnet-editorconfig
+    version: 1.0.0
+  - id: dotnet-csharpier
+    version: 1.0.0
+  - id: dotnet-project
+    version: 1.0.0
+  - id: dotnet-vscode-workspace
+    version: 1.0.0
+  - id: dotnet-nuget-policy
+    version: 1.0.0
+  - id: dotnet-banned-apis
+    version: 1.0.0
+  - id: dotnet-tools
+    version: 1.0.0
+  - id: dotnet-husky
+    version: 1.0.0

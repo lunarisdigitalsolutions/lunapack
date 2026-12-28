@@ -1,0 +1,19 @@
+id: dotnet-banned-apis
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Reject direct clock reads in C# builds with the Roslyn banned API analyzer.
+tags: [dotnet, analyzers, composite]
+packs:
+  - id: dotnet-project
+    version: 1.0.0
+managedFiles:
+  - source: targets/eng/build/banned-apis.props
+    target: eng/build/banned-apis.props
+  - source: targets/eng/build/BannedSymbols.txt
+    target: eng/build/BannedSymbols.txt
+  - source: fragments/.editorconfig/banned-apis
+    target: .editorconfig
+    strategy:
+      type: merge
+      method: section

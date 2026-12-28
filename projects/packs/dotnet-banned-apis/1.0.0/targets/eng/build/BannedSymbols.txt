@@ -1,0 +1,4 @@
+P:System.DateTime.Now;Use an injected TimeProvider.
+P:System.DateTime.UtcNow;Use an injected TimeProvider.
+P:System.DateTimeOffset.Now;Use an injected TimeProvider.
+P:System.DateTimeOffset.UtcNow;Use an injected TimeProvider.
