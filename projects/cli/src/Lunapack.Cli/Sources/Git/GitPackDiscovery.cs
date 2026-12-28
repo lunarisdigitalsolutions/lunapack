@@ -948,7 +948,11 @@ internal sealed class GitPackDiscovery(
         try
         {
             var manifest = _deserializer.Deserialize<PackManifest>(contents);
-            if (manifest is null || !NuGetVersion.TryParse(manifest.Version, out _))
+            if (
+                manifest is null
+                || !NuGetVersion.TryParse(manifest.Version, out _)
+                || PackManifestYamlValidator.Validate(contents) is not null
+            )
             {
                 return null;
             }

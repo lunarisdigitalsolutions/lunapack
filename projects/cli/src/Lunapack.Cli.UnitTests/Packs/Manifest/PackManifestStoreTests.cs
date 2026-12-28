@@ -9,6 +9,12 @@ public sealed class PackManifestStoreTests
     [Arguments("xml", true, "templateFormat must be 'json'.")]
     [Arguments("JSON", true, "templateFormat must be 'json'.")]
     [Arguments("''", true, "templateFormat must be 'json'.")]
+    [Arguments("null", true, "templateFormat must be 'json'.")]
+    [Arguments("Null", true, "templateFormat must be 'json'.")]
+    [Arguments("NULL", true, "templateFormat must be 'json'.")]
+    [Arguments("~", true, "templateFormat must be 'json'.")]
+    [Arguments("", true, "templateFormat must be 'json'.")]
+    [Arguments("!!null null", true, "unresolved tag")]
     public async Task Load_WhenTemplateFormatIsInvalid_RejectsManifest(
         string format,
         bool template,
@@ -25,6 +31,31 @@ public sealed class PackManifestStoreTests
 
         await Assert.That(result.IsSuccess).IsFalse();
         await Assert.That(result.Error).Contains(expectedIssue);
+    }
+
+    [Test]
+    public async Task Update_WhenTemplateFormatIsNull_DoesNotMutateOrWrite()
+    {
+        using var workspace = new TestWorkspace();
+        var path = Path.Combine(workspace.Path, PackManifestStore.FileName);
+        const string original =
+            "id: example\nversion: 1.0.0\nauthor: Example\nlicense: MIT\nmanagedFiles:\n- source: file\n  target: file\n  template: true\n  templateFormat: null\n";
+        File.WriteAllText(path, original);
+        var called = false;
+
+        var result = await new PackManifestStore(workspace.FileSystem).UpdateAsync(
+            workspace.Path,
+            _ =>
+            {
+                called = true;
+                return null;
+            }
+        );
+
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("templateFormat must be 'json'.");
+        await Assert.That(called).IsFalse();
+        await Assert.That(File.ReadAllText(path)).IsEqualTo(original);
     }
 
     [Test]
