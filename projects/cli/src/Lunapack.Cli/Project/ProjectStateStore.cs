@@ -16,7 +16,8 @@ namespace Lunapack.Cli.Project;
 
 internal sealed class ProjectStateStore(
     IFileSystem fileSystem,
-    UserSettingsStore? userSettingsStore = null
+    UserSettingsStore? userSettingsStore = null,
+    bool requireRegularFiles = false
 ) : IProjectStateStore
 {
     public const string ConfigurationFileName = "lunapack.yml";
@@ -43,7 +44,24 @@ internal sealed class ProjectStateStore(
 
     private readonly IFileSystem _fileSystem = fileSystem;
 
-    public async Task<ManifestOperationResult<ProjectState>> LoadAsync(string projectDirectory)
+    public Task<ManifestOperationResult<ProjectState>> LoadAsync(string projectDirectory)
+    {
+        if (requireRegularFiles && !HasSafeStatePaths(projectDirectory))
+        {
+            return Task.FromResult(
+                ManifestOperationResult<ProjectState>.Failure(
+                    "Unable to read the workspace safely. Use a workspace with regular configuration and lock files and no symbolic links at those paths.",
+                    ManifestOperationErrorKind.UnsafeProjectStatePath
+                )
+            );
+        }
+
+        return LoadStateAsync(projectDirectory);
+    }
+
+    private async Task<ManifestOperationResult<ProjectState>> LoadStateAsync(
+        string projectDirectory
+    )
     {
         var userPreferences = await LoadUserResourceLimitPreferencesAsync(projectDirectory);
         if (userPreferences.Value is not { } userResourcePreferences)
@@ -121,6 +139,40 @@ internal sealed class ProjectStateStore(
         }
 
         return ManifestOperationResult<ProjectState>.Success(normalizedState);
+    }
+
+    private bool HasSafeStatePaths(string projectDirectory)
+    {
+        try
+        {
+            var root = _fileSystem.Path.GetPathRoot(projectDirectory);
+            if (root is null)
+            {
+                return false;
+            }
+
+            if (_fileSystem.Path.GetRelativePath(root, projectDirectory) is not ".")
+            {
+                ProjectMutationPathSecurity.EnsureNoAliases(_fileSystem, root, projectDirectory);
+            }
+
+            foreach (var name in new[] { ConfigurationFileName, LockFileName })
+            {
+                var path = GetDocumentPath(projectDirectory, name);
+                ProjectMutationPathSecurity.EnsureNoAliases(_fileSystem, projectDirectory, path);
+                if (_fileSystem.File.Exists(path) || _fileSystem.Directory.Exists(path))
+                {
+                    ProjectFileReader.EnsureRegularFile(_fileSystem, path);
+                }
+            }
+
+            return true;
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     public async Task<ManifestOperationResult<bool>> InitializeAsync(string projectDirectory)
@@ -684,12 +736,7 @@ internal sealed class ProjectStateStore(
 
         try
         {
-            var read = await BoundedFileReader.ReadTextAsync(
-                _fileSystem,
-                documentPath,
-                byteLimit,
-                fileName
-            );
+            var read = await ReadDocumentAsync(projectDirectory, fileName, documentPath, byteLimit);
             if (read.Value is not { } contents)
             {
                 return ManifestOperationResult<LoadedDocument<TDocument>>.Failure(read.Error!);
@@ -743,6 +790,37 @@ internal sealed class ProjectStateStore(
                 $"Unable to read {fileName} in '{projectDirectory}': {exception.Message}"
             );
         }
+    }
+
+    private async Task<ManifestOperationResult<BoundedFileReader.Contents>> ReadDocumentAsync(
+        string projectDirectory,
+        string fileName,
+        string documentPath,
+        long byteLimit
+    )
+    {
+        if (!requireRegularFiles)
+        {
+            return await BoundedFileReader.ReadTextAsync(
+                _fileSystem,
+                documentPath,
+                byteLimit,
+                fileName
+            );
+        }
+
+        await using var stream = ProjectFileReader.OpenRead(
+            _fileSystem,
+            projectDirectory,
+            fileName,
+            requireRegularFile: true
+        );
+        return await BoundedFileReader.ReadTextAsync(
+            stream,
+            byteLimit,
+            fileName,
+            includeSha256: false
+        );
     }
 
     private static string? ValidateYamlShape<TDocument>(string contents) =>

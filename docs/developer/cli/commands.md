@@ -411,9 +411,10 @@ against the lock before writing a diff.
 Only unambiguous, verbatim copies of UTF-8 files from within the pack are
 eligible. Both the original and the edited file must be at most 1 MiB or the
 configured rendered-file limit if lower. Binary files, templates, external
-files, merge and shared targets, deletions, unsafe paths, and diffs exceeding
-the line comparison limit are skipped. The exact locked source and release
-must be available; newer releases cannot serve as baselines.
+files, merge and shared targets, deletions, unsafe paths, special files such as
+named pipes, and diffs exceeding the line comparison limit are skipped. The
+exact locked source and release must be available; newer releases cannot serve
+as baselines.
 
 For a local release, the lock must record the original `pack.yml` digest and
 the selected copy source path. An older local lock without that evidence still

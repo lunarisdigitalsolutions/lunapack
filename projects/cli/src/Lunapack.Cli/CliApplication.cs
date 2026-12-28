@@ -86,8 +86,8 @@ internal sealed class CliApplication(
         }
 
         var nextStepRenderer = new NextStepRenderer(console);
-        var disableGitHooks = streams.IsPatchExportCommand;
-        using var services = CreateCommandServices(console, nextStepRenderer, disableGitHooks);
+        var patchExport = streams.IsPatchExportCommand;
+        using var services = CreateCommandServices(console, nextStepRenderer, patchExport);
         var suppressNextStepsOption = CreateSuppressNextStepsOption();
         var workspaceOption = CreateWorkspaceOption();
         var rootCommand = CreateRootCommand(
@@ -714,17 +714,17 @@ internal sealed class CliApplication(
     private CommandServices CreateCommandServices(
         CliConsole console,
         NextStepRenderer nextStepRenderer,
-        bool disableGitHooks = false
+        bool patchExport = false
     )
     {
-        var preferences = CreatePreferenceServices(console);
+        var preferences = CreatePreferenceServices(console, patchExport);
         var projectStateStore = preferences.ProjectStateStore;
         var effectiveUserSettingsStore = preferences.UserSettingsStore;
         var lifecycleHookHistoryStore = CreateLifecycleHookHistoryStore(effectiveUserSettingsStore);
         var gitTransportPolicy = preferences.GitTransportPolicy;
         var sourceIgnoreService = preferences.SourceIgnoreService;
         var effectiveGitProcessRunner = gitProcessRunner
-            ?? new GitProcessRunner(disableHooks: disableGitHooks);
+            ?? new GitProcessRunner(disableHooks: patchExport);
         var gitRefResolver = CreateGitRefResolver(effectiveGitProcessRunner, console);
         var ociPackSource = CreateOciPackSource(console, effectiveUserSettingsStore);
         var packCatalog = CreatePackCatalog(
@@ -734,7 +734,7 @@ internal sealed class CliApplication(
             ociPackSource,
             sourceIgnoreService,
             gitTransportPolicy,
-            readOnlyProjectCache: disableGitHooks
+            readOnlyProjectCache: patchExport
         );
         var packValidationService = CreatePackValidationService(
             projectStateStore,
@@ -798,10 +798,17 @@ internal sealed class CliApplication(
         );
     }
 
-    private PreferenceServices CreatePreferenceServices(CliConsole console)
+    private PreferenceServices CreatePreferenceServices(
+        CliConsole console,
+        bool requireRegularStateFiles
+    )
     {
         var effectiveUserSettingsStore = userSettingsStore ?? new UserSettingsStore(fileSystem);
-        var projectStateStore = new ProjectStateStore(fileSystem, effectiveUserSettingsStore);
+        var projectStateStore = new ProjectStateStore(
+            fileSystem,
+            effectiveUserSettingsStore,
+            requireRegularFiles: requireRegularStateFiles
+        );
         var cliPreferenceService = new CliPreferenceService(
             fileSystem,
             projectStateStore,

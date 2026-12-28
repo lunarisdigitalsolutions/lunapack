@@ -152,6 +152,35 @@ public sealed class ExportPatchProcessTests
     }
 
     [Test]
+    public async Task Export_WhenFlattenedSourceMoves_DoesNotUseAnotherFileWithTheSameBytes()
+    {
+        using var workspace = new TestWorkspace();
+        const string baseline = "same original bytes";
+        var source = await CreatePackAsync(Path.Combine(workspace.Path, "catalog"), baseline);
+        var pack = Path.GetDirectoryName(source)!;
+        var sources = Directory.CreateDirectory(Path.Combine(pack, "files", "original"));
+        var original = Path.Combine(sources.FullName, "selected.txt");
+        await File.WriteAllTextAsync(original, baseline);
+        await File.AppendAllTextAsync(
+            Path.Combine(pack, "pack.yml"),
+            "\n  - directory: files\n    target: dest\n    flatten: true\n"
+        );
+        await RunAsync(workspace.Path, "init");
+        await RunAsync(workspace.Path, "sources", "add", "local", "catalog", "catalog");
+        await RunAsync(workspace.Path, "install", "example");
+        var moved = Directory.CreateDirectory(Path.Combine(pack, "files", "moved"));
+        File.Move(original, Path.Combine(moved.FullName, "selected.txt"));
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "dest", "selected.txt"), "edit");
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "declared.txt"), "other edit");
+
+        var patch = await RunAsync(workspace.Path, "export-patch");
+
+        await Assert.That(patch.StandardOutput).Contains("+other edit\n");
+        await Assert.That(patch.StandardOutput).DoesNotContain("selected.txt");
+        await Assert.That(patch.StandardError).Contains("locked baseline file is missing");
+    }
+
+    [Test]
     public async Task Export_WhenCatalogHasAnUnrelatedLinkedDirectory_ReadsOnlyLockedPack()
     {
         using var workspace = new TestWorkspace();
@@ -213,6 +242,39 @@ public sealed class ExportPatchProcessTests
         await Assert.That(patch.ExitCode).IsEqualTo(1);
         await Assert.That(patch.StandardOutput).IsEmpty();
         await Assert.That(patch.StandardError).Contains("Unable to read the workspace safely");
+    }
+
+    [Test]
+    [Arguments("local name.txt", "project file could not be read safely", 0)]
+    [Arguments("catalog/example/pack café.txt", "baseline file could not be read safely", 0)]
+    [Arguments("catalog/example/pack.yml", "exact locked release is unavailable", 0)]
+    [Arguments(ProjectStateStore.ConfigurationFileName, "Unable to read the workspace safely", 1)]
+    [Arguments(ProjectStateStore.LockFileName, "Unable to read the workspace safely", 1)]
+    public async Task Export_WhenInputIsAFifo_RejectsItWithoutAWriter(
+        string path,
+        string diagnostic,
+        int expectedExitCode
+    )
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Skip.Test("FIFO filesystem entries are supported on Unix.");
+        }
+
+        using var workspace = new TestWorkspace();
+        await InstallAsync(workspace.Path, "original baseline");
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "local name.txt"), "local edit");
+        var fifo = Path.Combine(workspace.Path, path);
+        File.Delete(fifo);
+        var mkfifo = new ProcessStartInfo("mkfifo") { ArgumentList = { fifo } };
+        var setup = await TestProcess.RunAsync(mkfifo);
+        await Assert.That(setup.ExitCode).IsEqualTo(0).Because(setup.StandardError);
+
+        var patch = await CliProcess.InvokeAsync(workspace.Path, "export-patch");
+
+        await Assert.That(patch.ExitCode).IsEqualTo(expectedExitCode);
+        await Assert.That(patch.StandardOutput).IsEmpty();
+        await Assert.That(patch.StandardError).Contains(diagnostic);
     }
 
     private static async Task<string> InstallAsync(
@@ -342,12 +404,15 @@ public sealed class ExportPatchProcessTests
         var catalog = Path.Combine(workspace.Path, "catalog");
         var source = await CreatePackAsync(catalog, "baseline text");
         var pack = Path.GetDirectoryName(source) ?? throw new InvalidOperationException();
-        await File.WriteAllTextAsync(Path.Combine(pack, "template.txt"), "baseline template");
+        await File.WriteAllTextAsync(
+            Path.Combine(pack, "template.json"),
+            """{"value":"baseline"}"""
+        );
         await File.WriteAllTextAsync(Path.Combine(pack, "binary.txt"), "baseline binary");
         await File.WriteAllTextAsync(Path.Combine(pack, "large.txt"), "baseline large");
         await File.AppendAllTextAsync(
             Path.Combine(pack, "pack.yml"),
-            "\n  - path: template.txt\n    target: template.txt\n    template: true\n"
+            "\n  - path: template.json\n    target: template.json\n    template: true\n    templateFormat: json\n"
                 + "  - path: binary.txt\n    target: binary.txt\n"
                 + "  - path: large.txt\n    target: large.txt\n"
         );
@@ -356,8 +421,8 @@ public sealed class ExportPatchProcessTests
         await RunAsync(workspace.Path, "install", "example");
         await File.WriteAllTextAsync(Path.Combine(workspace.Path, "declared.txt"), "local change");
         await File.WriteAllTextAsync(
-            Path.Combine(workspace.Path, "template.txt"),
-            "private rendered value"
+            Path.Combine(workspace.Path, "template.json"),
+            """{"value":"private rendered value"}"""
         );
         await File.WriteAllBytesAsync(Path.Combine(workspace.Path, "binary.txt"), [0, 0xFF]);
         await File.WriteAllTextAsync(
@@ -368,7 +433,7 @@ public sealed class ExportPatchProcessTests
         var patch = await RunAsync(workspace.Path, "export-patch");
 
         await Assert.That(patch.StandardOutput).Contains("+local change\n");
-        await Assert.That(patch.StandardOutput).DoesNotContain("template.txt");
+        await Assert.That(patch.StandardOutput).DoesNotContain("template.json");
         await Assert.That(patch.StandardOutput).DoesNotContain("binary.txt");
         await Assert.That(patch.StandardOutput).DoesNotContain("large.txt");
         await Assert.That(patch.StandardOutput).DoesNotContain("private rendered value");

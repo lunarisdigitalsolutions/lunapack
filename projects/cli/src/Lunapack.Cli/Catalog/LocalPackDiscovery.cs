@@ -534,7 +534,8 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
         await using var stream = ProjectFileReader.OpenRead(
             _fileSystem,
             root,
-            _fileSystem.Path.GetRelativePath(root, manifestPath)
+            _fileSystem.Path.GetRelativePath(root, manifestPath),
+            requireRegularFile: true
         );
         return await BoundedFileReader.ReadTextAsync(
             stream,

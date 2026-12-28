@@ -56,8 +56,9 @@ It SHALL read the locked manifest without browsing other catalog directories.
 
 #### Scenario: Skip unsupported or unsafe files
 
-- **WHEN** a target is missing, binary, oversized, unsafe, merge-managed,
-  shared, templated, external, or lacks an unambiguous locked baseline
+- **WHEN** a target is missing, binary, oversized, unsafe, a special file
+  such as a named pipe, merge-managed, shared, templated, external, or lacks
+  an unambiguous locked baseline
 - **THEN** the command reports the skip without emitting that target's
   content
 - **AND** it may still export eligible edits from the same invocation

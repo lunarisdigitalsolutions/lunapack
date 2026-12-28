@@ -29,39 +29,13 @@ internal sealed class PackPatchExporter(
         CancellationToken cancellationToken
     )
     {
-        try
-        {
-            var workspaceRoot = fileSystem.Path.GetPathRoot(projectDirectory)
-                ?? throw new IOException("Unable to identify the workspace root.");
-            EnsureNoAliasesBelow(workspaceRoot, projectDirectory);
-            foreach (
-                var name in new[]
-                {
-                    ProjectStateStore.ConfigurationFileName,
-                    ProjectStateStore.LockFileName,
-                }
-            )
-            {
-                ProjectMutationPathSecurity.EnsureNoAliases(
-                    fileSystem,
-                    projectDirectory,
-                    fileSystem.Path.Combine(projectDirectory, name)
-                );
-            }
-        }
-        catch (Exception exception) when (IsReadFailure(exception))
-        {
-            error.WriteLine(
-                "Unable to read the workspace safely. Use a workspace with regular configuration and lock files and no symbolic links at those paths."
-            );
-            return 1;
-        }
-
         var loaded = await stateStore.LoadAsync(projectDirectory);
         if (loaded.Value is not { } state)
         {
             error.WriteLine(
-                "Unable to read workspace state. Check lunapack.yml and lunapack-lock.yml in the workspace."
+                loaded.ErrorKind is ManifestOperationErrorKind.UnsafeProjectStatePath
+                    ? loaded.Error
+                    : "Unable to read workspace state. Check lunapack.yml and lunapack-lock.yml in the workspace."
             );
             return 1;
         }
@@ -479,7 +453,12 @@ internal sealed class PackPatchExporter(
                 );
             }
 
-            using var stream = ProjectFileReader.OpenRead(fileSystem, directory, path);
+            using var stream = ProjectFileReader.OpenRead(
+                fileSystem,
+                directory,
+                path,
+                requireRegularFile: true
+            );
             var read = BoundedFileReader.ReadBytes(stream, byteLimit, inputName);
             return read.Value is null
                 ? ManifestOperationResult<byte[]>.Failure(
@@ -495,7 +474,7 @@ internal sealed class PackPatchExporter(
         catch (Exception exception) when (IsReadFailure(exception))
         {
             return ManifestOperationResult<byte[]>.Failure(
-                $"the {inputName} could not be read safely; check permissions and remove symbolic links or reparse points."
+                $"the {inputName} could not be read safely; check permissions and use a regular file without symbolic links or reparse points."
             );
         }
     }
