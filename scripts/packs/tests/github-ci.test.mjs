@@ -15,9 +15,28 @@ import { join, resolve } from 'node:path'
 import { it } from 'node:test'
 
 import { loadConfig } from '../generate-catalog.mjs'
+import { evaluate } from '../../../projects/packs/github-required-check/1.0.0/targets/.github/scripts/required-check.mjs'
 
 const luna = process.env.LUNA_CLI && resolve(process.env.LUNA_CLI)
 const skip = !luna && !process.env.CI && 'Set LUNA_CLI to the Luna executable.'
+
+it('keeps the merge-group gate pending until both workflows finish', () => {
+  const workflowRuns = [
+    { id: 1, workflow_id: 1, event: 'merge_group', name: 'Required check', status: 'in_progress' },
+    { id: 2, workflow_id: 2, event: 'merge_group', name: 'Web CI', status: 'in_progress' },
+    { id: 3, workflow_id: 3, event: 'merge_group', name: 'Documentation CI', status: 'in_progress' }
+  ]
+  const result = () => evaluate({ workflowRuns, self: { runId: 1 } })
+  assert.equal(result().pending.length, 2)
+  workflowRuns[1].status = 'completed'
+  workflowRuns[1].conclusion = 'success'
+  assert.deepEqual(result().pending, ['workflow Documentation CI (in_progress)'])
+  workflowRuns[2].status = 'completed'
+  workflowRuns[2].conclusion = 'success'
+  assert.equal(result().state, 'success')
+  workflowRuns[2].conclusion = 'failure'
+  assert.equal(result().state, 'failure')
+})
 
 it(
   'shares the starter checks and preserves them after removal',
@@ -70,6 +89,7 @@ it(
     const docs = workflow('ci-documentation')
     for (const text of [web, docs]) {
       assert.match(text, /on:\s+pull_request:/)
+      assert.match(text, /^\s+merge_group:/m)
       assert.match(text, /run: \.\/lint\.ps1/)
       assert.doesNotMatch(text, /name: Required checks|\.\/format\.ps1/)
     }
