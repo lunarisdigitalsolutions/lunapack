@@ -68,7 +68,7 @@ made while naming one pack.
 | `docs`         | Documentation content, document templates, written guidelines, and documentation linting                                 | `docs-madr-template`      |
 | `sdlc`         | Lifecycle process material such as work-item templates, checklists, and playbook skills                                  | No public pack yet        |
 | `dotnet`       | .NET SDK, build settings, C# code style, and .NET tooling                                                                | `dotnet-csharpier`        |
-| `web`          | TypeScript, JavaScript, and browser front-end tooling                                                                    | No public pack yet        |
+| `web`          | TypeScript, JavaScript, and browser front-end tooling                                                                    | `web-eslint-config`       |
 | `github`       | GitHub Actions, community files, and GitHub Copilot                                                                      | `github-issue-forms`      |
 | `azure-devops` | Azure Pipelines templates and Azure DevOps setup                                                                         | No public pack yet        |
 | `azure`        | Azure infrastructure modules and Azure operational scripts                                                               | No public pack yet        |

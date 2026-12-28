@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Nine checks protect the maintained packs under `projects/packs`, in addition
+Ten checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -490,13 +490,49 @@ get a copy. Each case installs its Node.js packages, because the tiers have
 different ones. The last run took about five minutes on Windows. Without
 `LUNA_CLI` or `pwsh` the cases are skipped locally and fail in CI.
 
+## Web quality foundation test
+
+`scripts/packs/tests/foundation-web-quality.test.mjs` installs
+`foundation-web-quality`, runs `npm install`, and runs the root tasks:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/foundation-web-quality.test.mjs
+```
+
+- **TypeScript.** The foundation is installed after `starter-repository`.
+  `lint.ps1` must pass on the installed files and on a small sample. One
+  mistake for each tool must fail the step of that tool: a type error, a rule
+  of ESLint with and without types, Stylelint for CSS and SCSS, the HTML
+  standard, and accessibility. A `tsconfig.json` without `strict` must give a
+  warning, and one that only has references must be followed.
+- **JavaScript.** The foundation is installed into an empty repository. The
+  lock file must not have `typescript` or `typescript-eslint`. The same
+  mistakes must fail, and an ESLint warning must fail as well. The case also
+  covers the format task, files that Git or html-validate ignores, real
+  commits through the pre-commit hook, and the signature check.
+- **Existing files.** The configuration files of a repository must stay, a
+  package that both name gets the version of the pack, and uninstall restores
+  `.npmrc`.
+- **Order of lint-staged tasks.** In both orders with `lint-staged-quality`,
+  only one list for each file type may have a tool that writes files.
+  lint-staged runs the lists at the same time.
+
+The test does not check the wait of five days, because that needs a package
+that was published in the last days. When you raise the npm version of
+`web-npm-policy`, install such a package by hand and expect `ETARGET`.
+
+The test needs the Luna CLI, PowerShell 7, Git, and the npm registry. It
+installs Node.js packages twice and takes about four minutes on Windows.
+Without `LUNA_CLI` or `pwsh` it is skipped locally and fails in CI.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all nine checks. The
+The `PR: Packs` and `Packs: Validate` workflows run all ten checks. The
 catalog check is a separate job. The fixture tests, the task script tests, the
 foundation commit test, the documentation foundation test, the security
 foundation test, the GitHub governance test, the coding agent test, and the
-repository starter test run in the `Validate packs`
-job, after pack validation. The fixture tests, the three foundation tests,
-the governance test, the coding agent test, and the starter test use the CLI
-built from the same commit.
+repository starter test, and the web quality foundation test run in the
+`Validate packs` job, after pack validation. The fixture tests, the four
+foundation tests, the governance test, the coding agent test, and the starter
+test use the CLI built from the same commit.
