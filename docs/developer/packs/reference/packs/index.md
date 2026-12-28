@@ -145,6 +145,10 @@ Dependency updates. Install one of the two, not both:
 
 Checks for every pull request:
 
+- [`github-ci-documentation`](github-ci-documentation.md): runs the root lint
+  task with the project's documentation tools.
+- [`github-ci-web`](github-ci-web.md): lints, tests and builds the web project
+  and saves reports from core browser tests.
 - [`github-format-check`](github-format-check.md): fails when the format task
   would change a file.
 - [`github-workflow-hygiene`](github-workflow-hygiene.md): checks the

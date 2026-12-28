@@ -1,0 +1,74 @@
+name: Web CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Check web project
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+
+      - name: Set up npm 11.21.3
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --retry 3 https://registry.npmjs.org/npm/-/npm-11.21.3.tgz -o npm.tgz
+          # SHA-512 from the npm release's dist.integrity field.
+          echo 'e427fe8c4f9772d6e11ffce338ea970be8adcbb79e73f4e4938425dfcb5feb0fb586da76c183c7984e1cd51d44b370d8db6ec0735e3e48bae5609c2406271b4e  npm.tgz' | sha512sum --check
+          tar -xzf npm.tgz
+          mkdir npm-bin
+          ln -s "$RUNNER_TEMP/package/bin/npm-cli.js" npm-bin/npm
+          ln -s "$RUNNER_TEMP/package/bin/npx-cli.js" npm-bin/npx
+          test "$(npm-bin/npm --version)" = 11.21.3
+          echo "$RUNNER_TEMP/npm-bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Initialize the project
+        shell: pwsh
+        env:
+          E2E_INSTALL_DEPS: 'true'
+        run: ./init.ps1
+
+      - name: Lint
+        shell: pwsh
+        run: ./lint.ps1
+
+      - name: Run project tests
+        shell: pwsh
+        run: ./test.ps1
+
+      - name: Build
+        run: npm run build
+
+      - name: Run core browser tests
+        run: npm run test:e2e:core
+
+      - name: Save browser reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-browser-reports
+          retention-days: 7
+          path: |
+            playwright-report/
+            test-results/

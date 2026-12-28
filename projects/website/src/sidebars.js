@@ -265,6 +265,8 @@ const sidebars = {
                 'packs/reference/packs/github-labels',
                 'packs/reference/packs/github-dependabot',
                 'packs/reference/packs/repository-renovate-config',
+                'packs/reference/packs/github-ci-documentation',
+                'packs/reference/packs/github-ci-web',
                 'packs/reference/packs/github-format-check',
                 'packs/reference/packs/github-workflow-hygiene',
                 'packs/reference/packs/github-required-check'

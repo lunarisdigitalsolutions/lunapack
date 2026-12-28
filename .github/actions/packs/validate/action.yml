@@ -181,6 +181,12 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/github-governance.test.mjs
 
+    - name: Test web and documentation workflows
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/github-ci.test.mjs
+
     - name: Test the coding agent packs
       shell: bash
       env:
