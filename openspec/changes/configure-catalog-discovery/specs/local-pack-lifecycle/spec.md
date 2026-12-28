@@ -87,6 +87,19 @@ preflight fails, or a target strategy cannot be applied. A pack whose version
 and selected source content are current SHALL remain unchanged and be reported
 as current.
 
+When a named update leaves another requested root unchanged and that root's
+locked release is no longer directly installable, LunaPack SHALL warn, retain
+the root's request, and resolve it to its locked version and source. The update
+SHALL fail without mutation when that locked release is unavailable or conflicts
+with the updated graph.
+
+#### Scenario: Keep an unrelated dependency-only root during a named update
+
+- **WHEN** a user runs `luna update <pack-id>` and another requested root's
+  locked release is marked `directInstallable: false`
+- **THEN** LunaPack updates the named root, keeps the other root at its locked
+  version and source, and warns that it is no longer directly installable
+
 #### Scenario: Update a named pack to its latest version
 
 - **WHEN** a user runs `luna update <pack-id>` and a newer

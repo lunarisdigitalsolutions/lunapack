@@ -52,6 +52,12 @@ are still resolved from the full catalog, even when they are not directly
 installable. See the
 [manifest reference](packs/reference/manifest.md#direct-installability).
 
+If another requested pack has become dependency-only, updating a named pack
+still works. Luna warns and keeps the other pack at its locked version and
+source. Run `luna uninstall <pack-id>` if you no longer want to request that
+pack directly. The update still fails if the locked release is unavailable or
+conflicts with the updated pack.
+
 ## Update renamed packs
 
 An author can give a pack a new ID. `luna outdated` shows the rename, and

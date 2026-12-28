@@ -198,6 +198,136 @@ public sealed class PackUpdateCommandTests
     }
 
     [Test]
+    [Arguments(false, "action")]
+    [Arguments(true, "action@1.0.0")]
+    public async Task Update_NamedRequest_KeepsUnrelatedDependencyOnlyRoot(
+        bool dryRun,
+        string unrelatedRequest
+    )
+    {
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Width = 500;
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreateVersionedPackSource(workspace.Path, "factory", "1.0.0", "2.0.0");
+        CreateVersionedPackSource(workspace.Path, "action", "1.0.0");
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await workspace.Application.RunAsync(["install", "factory@1.0.0"], workspace.Path);
+        await workspace.Application.RunAsync(
+            ["install", unrelatedRequest, "-d", "tools"],
+            workspace.Path
+        );
+        var before = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+
+        File.AppendAllText(
+            Path.Combine(workspace.Path, sourcePath, "action-1.0.0", "pack.yml"),
+            "directInstallable: false\n"
+        );
+        var outputStart = ansiConsole.Output.Length;
+        List<string> args = ["update", "factory", "--scripts", "skip", "--skip-instructions"];
+        if (dryRun)
+        {
+            args.Add("--dry-run");
+        }
+
+        var exitCode = await workspace.Application.RunAsync([.. args], workspace.Path);
+        var output = ansiConsole.Output[outputStart..];
+        var after = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output);
+        await Assert.That(output).Contains("Keeping 'action@1.0.0' from its locked source");
+        await Assert.That(output).Contains("luna uninstall action");
+        var retainedRequest = after.Configuration.Packs.Single(pack =>
+            string.Equals(pack.Id, "action", StringComparison.Ordinal)
+        );
+        await Assert
+            .That(retainedRequest.Version)
+            .IsEqualTo(
+                before
+                    .Configuration.Packs.Single(pack =>
+                        string.Equals(pack.Id, "action", StringComparison.Ordinal)
+                    )
+                    .Version
+            );
+        await Assert.That(retainedRequest.Destination).IsEqualTo("tools");
+        var retainedPack = after.LockFile.Packs.Single(pack =>
+            string.Equals(pack.Id, "action", StringComparison.Ordinal)
+        );
+        await Assert.That(retainedPack.Version).IsEqualTo("1.0.0");
+        await Assert
+            .That(retainedPack.SourceIdentity)
+            .IsEqualTo(
+                before
+                    .LockFile.Packs.Single(pack =>
+                        string.Equals(pack.Id, "action", StringComparison.Ordinal)
+                    )
+                    .SourceIdentity
+            );
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "tools", "action.txt")))
+            .IsEqualTo("1.0.0");
+        await Assert
+            .That(
+                after
+                    .LockFile.Packs.Single(pack =>
+                        string.Equals(pack.Id, "factory", StringComparison.Ordinal)
+                    )
+                    .Version
+            )
+            .IsEqualTo(dryRun ? "1.0.0" : "2.0.0");
+    }
+
+    [Test]
+    public async Task Update_NamedRequest_DoesNotDowngradeUnrelatedDependencyOnlyRoot()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Width = 500;
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreateVersionedPackSource(workspace.Path, "factory", "1.0.0", "2.0.0");
+        CreateVersionedPackSource(workspace.Path, "action", "1.0.0", "1.1.0");
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await workspace.Application.RunAsync(["install", "factory@1.0.0"], workspace.Path);
+        await workspace.Application.RunAsync(["install", "action"], workspace.Path);
+        File.AppendAllText(
+            Path.Combine(workspace.Path, sourcePath, "action-1.1.0", "pack.yml"),
+            "directInstallable: false\n"
+        );
+
+        var exitCode = await workspace.Application.RunAsync(["update", "factory"], workspace.Path);
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(ansiConsole.Output).Contains("Keeping 'action@1.1.0'");
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "action.txt")))
+            .IsEqualTo("1.1.0");
+    }
+
+    [Test]
+    public async Task Update_NamedDependencyOnlyRoot_FailsWithoutChanges()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Width = 500;
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        var sourcePath = CreateVersionedPackSource(workspace.Path, "action", "1.0.0", "2.0.0");
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await workspace.Application.RunAsync(["install", "action@1.0.0"], workspace.Path);
+        File.AppendAllText(
+            Path.Combine(workspace.Path, sourcePath, "action-2.0.0", "pack.yml"),
+            "directInstallable: false\n"
+        );
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["update", "action@2.0.0"],
+            workspace.Path
+        );
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(ansiConsole.Output).Contains("not directly installable");
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "action.txt")))
+            .IsEqualTo("1.0.0");
+    }
+
+    [Test]
     public async Task Scenario_UpdateSucceeds_ReportsManagedFileChanges()
     {
         var ansiConsole = new SpectreTestConsole();

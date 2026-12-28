@@ -405,10 +405,14 @@ internal sealed class PackLifecyclePreparation(
         var nextConfiguration = state.Configuration with { Packs = [.. selectedRequestedRoots] };
         var graph = await graphResolver.ResolveAsync(
             projectDirectory,
-            nextConfiguration,
+            state.Configuration,
             selectedRequestedRoots,
             state.LockFile,
-            resourceLimits: state.EffectiveResourceLimits
+            resourceLimits: state.EffectiveResourceLimits,
+            namedUpdatePackId: updateRequest.ReportRetainedRoot is null
+                ? null
+                : updateRequest.PackReference.Id,
+            reportRetainedRoot: updateRequest.ReportRetainedRoot
         );
         graph = ClassifyGraph(graph, null);
         return graph.Value is { } resolvedGraph
@@ -1157,7 +1161,11 @@ internal sealed class PackLifecyclePreparation(
             state.Configuration,
             selectedRequestedRoots,
             state.LockFile,
-            resourceLimits: state.EffectiveResourceLimits
+            resourceLimits: state.EffectiveResourceLimits,
+            namedUpdatePackId: updateRequest.ReportRetainedRoot is null
+                ? null
+                : updateRequest.PackReference.Id,
+            reportRetainedRoot: updateRequest.ReportRetainedRoot
         );
         graph = ClassifyGraph(graph, null);
         if (graph.Value is not { } resolvedGraph)

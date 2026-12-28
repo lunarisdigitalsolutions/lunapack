@@ -3,6 +3,7 @@ using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
+using NuGet.Versioning;
 
 namespace Lunapack.Cli.Catalog;
 
@@ -34,7 +35,9 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
         IReadOnlyList<ProjectConfiguration.RequestedPack> requestedPacks,
         ProjectLockFile? lockFile = null,
         bool resolveLockedRootPacks = false,
-        ResourceLimits? resourceLimits = null
+        ResourceLimits? resourceLimits = null,
+        string? namedUpdatePackId = null,
+        Action<DiscoveredPack>? reportRetainedRoot = null
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
@@ -56,7 +59,9 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                 resolveLockedRootPacks,
                 effectiveResourceLimits,
                 resolutionCache,
-                catalogBudget
+                catalogBudget,
+                namedUpdatePackId,
+                reportRetainedRoot
             );
             if (root.Value is not { } rootPack)
             {
@@ -67,14 +72,6 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
             }
 
             rootIds.Add(rootPack.Manifest.Id);
-            if (!rootPack.Manifest.DirectInstallable)
-            {
-                return ManifestOperationResult<ResolvedPackGraph>.Failure(
-                    $"Pack '{rootPack.Manifest.Id}' is not directly installable (directInstallable is false).",
-                    ManifestOperationErrorKind.PackNotDirectlyInstallable
-                );
-            }
-
             var error = await ResolveDepthFirstAsync(
                 rootPack,
                 projectDirectory,
@@ -431,7 +428,9 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
         bool resolveLockedRootPacks,
         ResourceLimits resourceLimits,
         IDictionary<PackRequest, ManifestOperationResult<DiscoveredPack>> resolutionCache,
-        CatalogManifestBudget catalogBudget
+        CatalogManifestBudget catalogBudget,
+        string? namedUpdatePackId,
+        Action<DiscoveredPack>? reportRetainedRoot
     )
     {
         var key = new PackRequest(
@@ -470,9 +469,101 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                         )
                         ?.SourceIdentity
                 );
+        if (resolution.Value is { Manifest.DirectInstallable: false } unavailable)
+        {
+            resolution = ManifestOperationResult<DiscoveredPack>.Failure(
+                $"Pack '{unavailable.Manifest.Id}' is not directly installable (directInstallable is false).",
+                ManifestOperationErrorKind.PackNotDirectlyInstallable
+            );
+        }
+
+        if (
+            FindRetainableRoot(configuration, rootRequest, lockFile, namedUpdatePackId)
+                is { } retained
+            && (
+                resolution.ErrorKind == ManifestOperationErrorKind.PackNotDirectlyInstallable
+                || IsDowngrade(resolution.Value, retained)
+            )
+        )
+        {
+            resolution = await RetainLockedRootAsync(
+                projectDirectory,
+                configuration,
+                retained,
+                resolution,
+                resourceLimits,
+                catalogBudget,
+                reportRetainedRoot
+            );
+        }
+
         resolutionCache.Add(key, resolution);
         return resolution;
     }
+
+    private async Task<ManifestOperationResult<DiscoveredPack>> RetainLockedRootAsync(
+        string projectDirectory,
+        ProjectConfiguration configuration,
+        ProjectLockFile.ResolvedPack lockedRoot,
+        ManifestOperationResult<DiscoveredPack> resolution,
+        ResourceLimits resourceLimits,
+        CatalogManifestBudget catalogBudget,
+        Action<DiscoveredPack>? reportRetainedRoot
+    )
+    {
+        var retained = await PackCatalog.ResolveLockedAsync(
+            projectDirectory,
+            configuration,
+            lockedRoot,
+            resourceLimits,
+            catalogBudget,
+            requireExactRelease: true
+        );
+        if (retained.Value is not { } pack)
+        {
+            return resolution.IsSuccess ? resolution : retained;
+        }
+
+        if (pack.Manifest.DirectInstallable)
+        {
+            return resolution;
+        }
+
+        reportRetainedRoot?.Invoke(pack);
+        return retained;
+    }
+
+    /// <summary>
+    /// An unpinned root falls back to an older release when its installed one becomes dependency-only.
+    /// </summary>
+    private static bool IsDowngrade(
+        DiscoveredPack? resolved,
+        ProjectLockFile.ResolvedPack lockedRoot
+    ) =>
+        resolved is not null
+        && string.Equals(resolved.Manifest.Id, lockedRoot.Id, StringComparison.Ordinal)
+        && NuGetVersion.TryParse(resolved.Manifest.Version, out var resolvedVersion)
+        && NuGetVersion.TryParse(lockedRoot.Version, out var lockedVersion)
+        && VersionComparer.VersionRelease.Compare(resolvedVersion, lockedVersion) < 0;
+
+    private static ProjectLockFile.ResolvedPack? FindRetainableRoot(
+        ProjectConfiguration configuration,
+        ProjectConfiguration.RequestedPack rootRequest,
+        ProjectLockFile? lockFile,
+        string? namedUpdatePackId
+    ) =>
+        namedUpdatePackId is not null
+        && !string.Equals(rootRequest.Id, namedUpdatePackId, StringComparison.Ordinal)
+        && configuration.Packs.Exists(request =>
+            string.Equals(request.Id, rootRequest.Id, StringComparison.Ordinal)
+            && string.Equals(request.Version, rootRequest.Version, StringComparison.Ordinal)
+        )
+            ? rootRequest.Version is null
+                ? lockFile?.Packs.Find(pack =>
+                    string.Equals(pack.Id, rootRequest.Id, StringComparison.Ordinal)
+                )
+                : FindLockedPack(lockFile, rootRequest.Id, rootRequest.Version)
+            : null;
 
     /// <summary>
     /// Finds the installed pack behind a reference that still uses an earlier ID. The lock already
