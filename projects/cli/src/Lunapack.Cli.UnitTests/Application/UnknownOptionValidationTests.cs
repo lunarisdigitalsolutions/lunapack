@@ -172,6 +172,30 @@ public sealed class UnknownOptionValidationTests
     }
 
     [Test]
+    [Arguments("file", "-t")]
+    [Arguments("directory", "--target")]
+    [Arguments("glob", "--bogus=x")]
+    [Arguments("file", "\u2013json")]
+    public async Task PackAdd_WhenTemplateFormatIsAnOption_RejectsIt(string selector, string value)
+    {
+        using var workspace = new TestWorkspace();
+        var root = workspace.Application.CreateCommandTree(workspace.Path);
+
+        var result = root.Parse(["pack", "add", selector, "value", "--template-format", value]);
+        var valid = root.Parse(["pack", "add", selector, "value", "--template-format", "json"]);
+
+        await Assert
+            .That(result.Errors.Select(error => error.Message))
+            .Contains(message =>
+                message.StartsWith(
+                    "Option '--template-format' requires a value",
+                    StringComparison.Ordinal
+                ) && message.Contains(value, StringComparison.Ordinal)
+            );
+        await Assert.That(valid.Errors).IsEmpty();
+    }
+
+    [Test]
     public async Task CommandTree_WhenOptionTakesAValue_RejectsOptionsAsValuesUnlessExempt()
     {
         using var workspace = new TestWorkspace();

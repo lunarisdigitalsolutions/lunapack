@@ -197,7 +197,7 @@ internal sealed class PackInstallationPlanner(
             candidate.Target,
             candidate.DeclaredTarget,
             candidate.Strategy,
-            candidate.IsTemplate,
+            candidate.TemplateMode,
             existingManagedTargets,
             installationRequest,
             parameters,
@@ -588,6 +588,12 @@ internal sealed class PackInstallationPlanner(
             );
         }
 
+        var templateMode = (managedFile.Template, managedFile.TemplateFormat) switch
+        {
+            (true, "json") => ManagedFileTemplateMode.Json,
+            (true, _) => ManagedFileTemplateMode.Raw,
+            _ => ManagedFileTemplateMode.None,
+        };
         return selector.Kind switch
         {
             PackManagedFileSelectorKind.File => CreateFileManagedFileCandidate(
@@ -596,6 +602,7 @@ internal sealed class PackInstallationPlanner(
                 selector,
                 managedFile,
                 declaredTarget,
+                templateMode,
                 selectionBudget
             ),
             PackManagedFileSelectorKind.Directory => CreateDirectoryManagedFileCandidates(
@@ -605,7 +612,7 @@ internal sealed class PackInstallationPlanner(
                 managedFile.Target,
                 declaredTarget,
                 managedFile.Strategy,
-                managedFile.Template,
+                templateMode,
                 selectionBudget
             ),
             _ => CreateGlobManagedFileCandidates(
@@ -615,7 +622,7 @@ internal sealed class PackInstallationPlanner(
                 managedFile.Target,
                 declaredTarget,
                 managedFile.Strategy,
-                managedFile.Template,
+                templateMode,
                 selectionBudget
             ),
         };
@@ -650,6 +657,7 @@ internal sealed class PackInstallationPlanner(
         PackManagedFileSelector selector,
         PackManifest.PackManagedFile managedFile,
         string declaredTarget,
+        ManagedFileTemplateMode templateMode,
         ManagedFileSelectionBudget selectionBudget
     )
     {
@@ -688,7 +696,7 @@ internal sealed class PackInstallationPlanner(
                 managedFile.Target,
                 declaredTarget,
                 managedFile.Strategy,
-                managedFile.Template
+                templateMode
             ),
         ]);
     }
@@ -702,7 +710,7 @@ internal sealed class PackInstallationPlanner(
         string targetDirectory,
         string declaredTargetDirectory,
         PackManifest.PackManagedFileStrategy strategy,
-        bool isTemplate,
+        ManagedFileTemplateMode templateMode,
         ManagedFileSelectionBudget selectionBudget
     )
     {
@@ -755,7 +763,7 @@ internal sealed class PackInstallationPlanner(
                 retained,
                 selector.Flatten,
                 strategy,
-                isTemplate
+                templateMode
             );
     }
 
@@ -766,7 +774,7 @@ internal sealed class PackInstallationPlanner(
         string targetDirectory,
         string declaredTargetDirectory,
         PackManifest.PackManagedFileStrategy strategy,
-        bool isTemplate,
+        ManagedFileTemplateMode templateMode,
         ManagedFileSelectionBudget selectionBudget
     )
     {
@@ -819,7 +827,7 @@ internal sealed class PackInstallationPlanner(
                 ],
                 selector.Flatten,
                 strategy,
-                isTemplate
+                templateMode
             );
     }
 
@@ -908,7 +916,7 @@ internal sealed class PackInstallationPlanner(
         IReadOnlyList<SourceFile> sourceFiles,
         bool flatten,
         PackManifest.PackManagedFileStrategy strategy,
-        bool isTemplate
+        ManagedFileTemplateMode templateMode
     )
     {
         var candidates = new List<ManagedFilePlanCandidate>(sourceFiles.Count);
@@ -952,7 +960,7 @@ internal sealed class PackInstallationPlanner(
                     targetPath,
                     declaredTargetPath,
                     strategy,
-                    isTemplate
+                    templateMode
                 )
             );
         }
@@ -968,7 +976,7 @@ internal sealed class PackInstallationPlanner(
         string target,
         string declaredTarget,
         PackManifest.PackManagedFileStrategy strategy,
-        bool isTemplate,
+        ManagedFileTemplateMode templateMode,
         Dictionary<string, List<ManagedRootOwner>> existingManagedTargets,
         PackInstallationRequest installationRequest,
         ResolvedPackParameters parameters,
@@ -980,7 +988,7 @@ internal sealed class PackInstallationPlanner(
     {
         var renderedContent = templateRenderer.RenderManagedFile(
             sourcePath,
-            isTemplate,
+            templateMode,
             parameters,
             templateContext,
             resourceLimits,

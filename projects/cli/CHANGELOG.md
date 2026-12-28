@@ -9,6 +9,11 @@ Update this section before creating a release tag.
 
 ### Added
 
+- Pack authors can opt managed-file Scriban templates into JSON validation with
+  `templateFormat: json` and use `json.string` to safely insert string values.
+  Install, update, and their dry runs reject invalid rendered JSON before
+  changing project files. Existing raw templates keep their behavior.
+
 - Luna shows the source alias, phase and elapsed time for slow Git and OCI
   work in an interactive terminal. This covers catalog discovery, pack
   downloads, external Git sources, Git links and OCI publishing. Periodic

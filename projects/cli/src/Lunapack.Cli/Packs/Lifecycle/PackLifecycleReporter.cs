@@ -20,7 +20,9 @@ internal sealed class PackLifecycleReporter(CliConsole console)
         foreach (var diagnostic in installationPlan.Diagnostics)
         {
             console.Warning(
-                $"Managed file target '{diagnostic.ReferencedDeclaredTarget}' could not be resolved while rendering '{diagnostic.CurrentEffectiveTarget}'."
+                diagnostic.ReferencedDeclaredTarget is { } target
+                    ? $"Managed file target '{target}' could not be resolved while rendering '{diagnostic.CurrentEffectiveTarget}'."
+                    : $"A managed file target could not be resolved while rendering '{diagnostic.CurrentEffectiveTarget}'."
             );
         }
     }

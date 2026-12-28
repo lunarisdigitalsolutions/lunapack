@@ -10,7 +10,7 @@ internal sealed record ManagedFilePlanCandidate(
     string Target,
     string DeclaredTarget,
     PackManifest.PackManagedFileStrategy Strategy,
-    bool IsTemplate
+    ManagedFileTemplateMode TemplateMode
 )
 {
     public ManagedFileRemapping? Remapping { get; init; }

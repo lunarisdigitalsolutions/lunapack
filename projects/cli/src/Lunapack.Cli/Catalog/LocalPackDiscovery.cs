@@ -394,7 +394,9 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
                 new LocalPackValidationResult(
                     manifestPath,
                     manifest,
-                    await PackManifestValidator.ValidateAsync(manifest, sourceFiles),
+                    PackManifestYamlValidator.Validate(contents.Text) is { } shapeError
+                        ? [shapeError]
+                        : await PackManifestValidator.ValidateAsync(manifest, sourceFiles),
                     contents.ByteCount
                 )
             );
