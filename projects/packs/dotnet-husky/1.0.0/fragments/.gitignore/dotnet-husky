@@ -1,0 +1,4 @@
+# BEGIN Lunapack .NET Husky
+/.husky/dotnet/_/
+/.husky/dotnet/task-runner.json
+# END Lunapack .NET Husky

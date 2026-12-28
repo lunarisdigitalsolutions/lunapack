@@ -1,0 +1,8 @@
+#!/bin/sh
+. "$(dirname "$0")/_/husky.sh"
+
+for script in .husky/pre-commit.d/*.sh; do
+  if [ -f "$script" ]; then
+    sh "$script" || exit $?
+  fi
+done

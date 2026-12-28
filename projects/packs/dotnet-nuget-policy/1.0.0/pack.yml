@@ -1,0 +1,21 @@
+id: dotnet-nuget-policy
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Restrict package sources, lock CI restores and fail on NuGet audit findings.
+tags: [dotnet, nuget, composite]
+packs:
+  - id: dotnet-project
+    version: 1.0.0
+managedFiles:
+  - source: targets/nuget.config
+    target: nuget.config
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/eng/build/nuget-policy.props
+    target: eng/build/nuget-policy.props
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

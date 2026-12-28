@@ -1,0 +1,30 @@
+id: dotnet-husky
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Install repository-local Git hooks with Husky for .NET and run shared pre-commit steps.
+tags: [dotnet, git, hooks, composite]
+packs:
+  - id: dotnet-tools
+    version: 1.0.0
+managedFiles:
+  - source: fragments/dotnet-tools.json/husky.json
+    target: dotnet-tools.json
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/.gitignore/dotnet-husky
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+  - source: targets/eng/tasks/init.d/20-dotnet-husky.ps1
+    target: eng/tasks/init.d/20-dotnet-husky.ps1
+  - source: targets/.husky/dotnet/pre-commit
+    target: .husky/dotnet/pre-commit
+  - source: targets/.husky/pre-commit.d/10-dotnet-tools.sh
+    target: .husky/pre-commit.d/10-dotnet-tools.sh
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

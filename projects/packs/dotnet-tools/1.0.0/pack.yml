@@ -1,0 +1,14 @@
+id: dotnet-tools
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Restore pinned repository tools from the shared .NET manifest during initialization.
+tags: [dotnet, tools, composite]
+packs:
+  - id: dotnet-csharpier
+    version: 1.0.0
+  - id: repository-tasks
+    version: 1.0.0
+managedFiles:
+  - source: targets/eng/tasks/init.d/10-dotnet-tools.ps1
+    target: eng/tasks/init.d/10-dotnet-tools.ps1

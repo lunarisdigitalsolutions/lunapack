@@ -187,6 +187,17 @@ const sidebars = {
             },
             {
               type: 'category',
+              label: '.NET repositories',
+              items: [
+                'packs/reference/packs/dotnet-repository',
+                'packs/reference/packs/dotnet-nuget-policy',
+                'packs/reference/packs/dotnet-banned-apis',
+                'packs/reference/packs/dotnet-tools',
+                'packs/reference/packs/dotnet-husky'
+              ]
+            },
+            {
+              type: 'category',
               label: 'Repository foundation',
               items: [
                 'packs/reference/packs/foundation-repository',

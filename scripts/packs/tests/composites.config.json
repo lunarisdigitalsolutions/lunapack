@@ -9,6 +9,7 @@
     ".editorconfig",
     "Directory.Build.props",
     "Directory.Packages.props",
+    "nuget.config",
     "AGENTS.md",
     "README.md",
     "cspell.json",
@@ -38,6 +39,24 @@
     ]
   },
   "variants": {
+    "dotnet-repository": [
+      {
+        "name": "hardened defaults",
+        "installs": [
+          "nuget.config",
+          "eng/build/nuget-policy.props",
+          "eng/build/BannedSymbols.txt",
+          "eng/build/banned-apis.props",
+          "dotnet-tools.json",
+          "init.ps1",
+          "eng/tasks/init.d/10-dotnet-tools.ps1",
+          "eng/tasks/init.d/20-dotnet-husky.ps1",
+          ".husky/dotnet/pre-commit",
+          ".husky/pre-commit.d/10-dotnet-tools.sh"
+        ],
+        "omits": ["package.json"]
+      }
+    ],
     "foundation-documentation": [
       {
         "name": "default tier",
