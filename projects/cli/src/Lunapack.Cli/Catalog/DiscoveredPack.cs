@@ -15,6 +15,8 @@ internal sealed record DiscoveredPack(
     OciSourceProvenance? OciSource = null
 )
 {
+    public string? LocalManifestSha256 { get; init; }
+
     /// <summary>
     /// The manifest as published, when <see cref="Manifest"/> has references to renamed packs rewritten.
     /// </summary>

@@ -9,11 +9,15 @@ Update this section before creating a release tag.
 
 ### Added
 
+- `luna export-patch [<pack-id>]` exports local edits to eligible pack-owned
+  files as a unified patch. Each diff identifies the installed release and its
+  verified baseline. Skipped files are explained on standard error. The
+  command does not change the workspace or run hooks. Local releases need a
+  lock that records their original manifest digest and copy source paths.
 - Pack authors can opt managed-file Scriban templates into JSON validation with
   `templateFormat: json` and use `json.string` to safely insert string values.
   Install, update, and their dry runs reject invalid rendered JSON before
   changing project files. Existing raw templates keep their behavior.
-
 - Luna shows the source alias, phase and elapsed time for slow Git and OCI
   work in an interactive terminal. This covers catalog discovery, pack
   downloads, external Git sources, Git links and OCI publishing. Periodic

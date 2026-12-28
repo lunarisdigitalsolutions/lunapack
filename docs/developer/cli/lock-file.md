@@ -107,6 +107,11 @@ The published lock schema requires an HTTPS registry origin without URL
 credentials, queries, or fragments and validates repository paths against OCI
 component rules.
 
+Local releases may record `localManifestSha256`, the 64-character hexadecimal
+SHA-256 digest of the installed release's original `pack.yml` bytes. Patch
+export uses this with the recorded copy source path to verify local releases.
+Existing local locks can omit both fields.
+
 Each entry in `externalSources` is keyed by the alias declared in `pack.yml` and
 contains:
 
@@ -136,6 +141,8 @@ detect local changes.
 
 The four external-source fields are all present or all absent. `content` is
 stored for section merges so uninstall can remove the section that pack added.
+For verbatim copies from a local release, the optional `localCopySourcePath`
+records the selected source relative to the pack directory.
 
 ## Resolved Luna Link
 

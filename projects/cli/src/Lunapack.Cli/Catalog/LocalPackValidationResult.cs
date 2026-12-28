@@ -9,6 +9,8 @@ internal sealed record LocalPackValidationResult(
     long ManifestByteCount = 0
 )
 {
+    public string? ManifestSha256 { get; init; }
+
     /// <summary>The rename that led from the requested ID to this pack.</summary>
     public PackRename? Rename { get; init; }
 

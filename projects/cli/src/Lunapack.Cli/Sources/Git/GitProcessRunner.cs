@@ -10,15 +10,21 @@ internal sealed class GitProcessRunner : IGitProcessRunner
     private const int MaximumDiagnosticCharacters = 64 * 1024;
     private static readonly Encoding _gitTextEncoding = new UTF8Encoding(false);
     private readonly GitCheckoutFilterGuard _checkoutFilterGuard;
+    private readonly bool _disableHooks;
     private readonly string _executable;
     private readonly bool _isGitExecutable;
     private readonly bool _nonInteractive;
     private readonly GitTransportSecurity _transportSecurity;
 
-    public GitProcessRunner(string executable = "git", bool nonInteractive = false)
+    public GitProcessRunner(
+        string executable = "git",
+        bool nonInteractive = false,
+        bool disableHooks = false
+    )
     {
         _executable = executable;
         _nonInteractive = nonInteractive;
+        _disableHooks = disableHooks;
         _isGitExecutable = string.Equals(
             Path.GetFileNameWithoutExtension(executable),
             "git",
@@ -545,16 +551,7 @@ internal sealed class GitProcessRunner : IGitProcessRunner
 
         if (_isGitExecutable)
         {
-            if (OperatingSystem.IsWindows())
-            {
-                startInfo.ArgumentList.Add("-c");
-                startInfo.ArgumentList.Add("core.longpaths=true");
-            }
-
-            foreach (var argument in GitTransportSecurity.CreateTransportArguments(transportMode))
-            {
-                startInfo.ArgumentList.Add(argument);
-            }
+            AddGitOptions(startInfo, transportMode);
         }
 
         foreach (var argument in arguments)
@@ -567,6 +564,26 @@ internal sealed class GitProcessRunner : IGitProcessRunner
 
     internal ProcessStartInfo CreateStartInfoForTests(string resolvedExecutable) =>
         CreateStartInfo(resolvedExecutable, [], GitTransportMode.SecureOnly);
+
+    private void AddGitOptions(ProcessStartInfo startInfo, GitTransportMode transportMode)
+    {
+        if (_disableHooks)
+        {
+            startInfo.ArgumentList.Add("-c");
+            startInfo.ArgumentList.Add("core.hooksPath=/dev/null");
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            startInfo.ArgumentList.Add("-c");
+            startInfo.ArgumentList.Add("core.longpaths=true");
+        }
+
+        foreach (var argument in GitTransportSecurity.CreateTransportArguments(transportMode))
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+    }
 
     private static string CreateSshCommand()
     {
