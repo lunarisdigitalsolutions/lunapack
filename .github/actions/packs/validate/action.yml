@@ -125,6 +125,12 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/composites.test.mjs
 
+    - name: Verify website install examples
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test projects/website/src/scripts/prepare-pack-catalog.test.mjs
+
     - name: Test task scripts
       shell: bash
       run: node --test scripts/packs/tests/repository-tasks.test.mjs

@@ -39,6 +39,7 @@ const config = {
     ]
   ],
   plugins: [
+    require.resolve('./packs/plugin'),
     [
       require.resolve('@docusaurus/plugin-content-docs'),
       {
@@ -80,6 +81,11 @@ const config = {
             sidebarId: 'developerSidebar',
             position: 'left',
             label: 'Documentation'
+          },
+          {
+            to: '/packs',
+            position: 'left',
+            label: 'Pack catalog'
           },
           {
             to: '/changelog/',

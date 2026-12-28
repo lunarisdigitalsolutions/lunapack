@@ -3,8 +3,9 @@
 Each page describes one maintained pack: what it installs, which parameters it
 has, how it shares files with other packs, and what uninstall leaves behind.
 
-The [maintained pack catalog][catalog] lists every pack. A pack has a page here
-once its behavior needs more than the one-line description in the catalog.
+Use the [website pack catalog](https://lunapack.dev/packs/) to choose a pack
+and find install commands and parameters. The [repository catalog][catalog]
+lists all maintained packs, including drafts.
 
 ## Starters
 

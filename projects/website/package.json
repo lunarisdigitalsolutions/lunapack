@@ -5,9 +5,12 @@
   "description": "LunaPack developer documentation website.",
   "scripts": {
     "prepare:changelog": "node src/scripts/prepare-cli-changelog.mjs",
+    "prepare:packs": "node src/scripts/prepare-pack-catalog.mjs",
     "test:changelog": "node --test src/scripts/prepare-cli-changelog.test.mjs",
-    "start": "npm run prepare:changelog && docusaurus start src",
-    "build": "npm run prepare:changelog && docusaurus build src",
+    "test:packs": "node --test src/scripts/prepare-pack-catalog.test.mjs",
+    "lint": "npm run test:changelog && npm run test:packs",
+    "start": "npm run prepare:changelog && npm run prepare:packs && docusaurus start src",
+    "build": "npm run prepare:changelog && npm run prepare:packs && docusaurus build src",
     "serve": "docusaurus serve src",
     "clear": "docusaurus clear src"
   },

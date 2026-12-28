@@ -138,6 +138,9 @@ export function readCatalog(catalogFolder) {
       version,
       folder: join(catalogFolder, id, version),
       description: String(manifest.description ?? '').trim(),
+      tags: (manifest.tags ?? []).map(String),
+      license: manifest.license ?? null,
+      author: manifest.author ?? null,
       draft: manifest.draft === true,
       directInstallable: manifest.directInstallable !== false,
       replaces: (manifest.replaces ?? []).map(String),
@@ -150,7 +153,8 @@ export function readCatalog(catalogFolder) {
         condition:
           dependency.condition === undefined || dependency.condition === null
             ? null
-            : String(dependency.condition)
+            : String(dependency.condition),
+        parameters: dependency.parameters ?? {}
       })),
       parameters: manifest.parameters ?? {},
       externalSources: manifest.sources ?? null,
@@ -187,13 +191,24 @@ export function isComposite(release) {
 // declaration order, each release once. "isActive" can leave out a dependency,
 // for example one whose condition is false. It receives the dependency and
 // the release that declares it.
-export function resolveGraph(releases, root, isActive = () => true) {
+export function dependencyLookup(releases) {
   const byReference = new Map(
     releases.map((release) => [`${release.id}@${release.version}`, release])
   )
   const latest = new Map(
     latestReleases(releases).map((release) => [release.id, release])
   )
+  return ({ id, version }) =>
+    version ? byReference.get(`${id}@${version}`) : latest.get(id)
+}
+
+export function resolveGraph(
+  releases,
+  root,
+  isActive = () => true,
+  { dependenciesFirst = false } = {}
+) {
+  const lookup = dependencyLookup(releases)
   const seen = new Set()
   const graph = []
   const visit = (release) => {
@@ -202,18 +217,17 @@ export function resolveGraph(releases, root, isActive = () => true) {
       return
     }
     seen.add(reference)
-    graph.push(release)
+    if (!dependenciesFirst) graph.push(release)
     for (const dependency of release.dependencies) {
       if (!isActive(dependency, release)) {
         continue
       }
-      const target = dependency.version
-        ? byReference.get(`${dependency.id}@${dependency.version}`)
-        : latest.get(dependency.id)
+      const target = lookup(dependency)
       if (target) {
         visit(target)
       }
     }
+    if (dependenciesFirst) graph.push(release)
   }
   visit(root)
   return graph
