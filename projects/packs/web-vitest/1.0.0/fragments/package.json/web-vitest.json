@@ -1,0 +1,15 @@
+{
+  "scripts": {
+    "test:unit": "vitest run --project unit",
+    "test:database": "vitest run --project database",
+    "test:live": "vitest run --project live",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2",
+    "vitest": "5.1.2"
+  },
+  "allowScripts": {
+    "fsevents": false
+  }
+}

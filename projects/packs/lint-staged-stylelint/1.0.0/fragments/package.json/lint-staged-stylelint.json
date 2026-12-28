@@ -1,0 +1,12 @@
+{
+  "lint-staged": {
+    "*.css": [
+      "stylelint --fix --max-warnings 0 --allow-empty-input",
+      "prettier --write"
+    ],
+    "*.scss": [
+      "stylelint --fix --max-warnings 0 --allow-empty-input",
+      "prettier --write"
+    ]
+  }
+}

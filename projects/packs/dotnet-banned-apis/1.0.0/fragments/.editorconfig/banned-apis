@@ -1,0 +1,4 @@
+# BEGIN Lunapack banned APIs
+[*.cs]
+dotnet_diagnostic.RS0030.severity = error
+# END Lunapack banned APIs

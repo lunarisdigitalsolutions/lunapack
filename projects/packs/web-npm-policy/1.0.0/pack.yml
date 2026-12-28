@@ -1,0 +1,33 @@
+id: web-npm-policy
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Pin Node.js and npm, save exact versions, wait five days for new releases, and check npm packages for vulnerabilities and signatures.
+tags: [web, npm, node, dependencies, supply-chain]
+packs:
+  # The vulnerability audit. This pack adds the signature check only.
+  - id: security-dependency-scan
+    version: 1.0.0
+managedFiles:
+  # A repository that already pins Node.js keeps its pin.
+  - source: targets/.nvmrc
+    target: .nvmrc
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: fragments/.npmrc/web-npm-policy.npmrc
+    target: .npmrc
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/package.json/web-npm-policy.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+  - source: targets/eng/security/npm-signatures.ps1
+    target: eng/security/npm-signatures.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

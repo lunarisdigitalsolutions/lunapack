@@ -1,0 +1,8 @@
+{
+  "starter-repository": "Set up a new GitHub repository with foundations, pull request checks, and dependency updates.",
+  "foundation-repository": "Give an existing repository shared settings, root tasks, and commit checks.",
+  "foundation-documentation": "Add a documentation structure, decision records, and Markdown checks to an existing repository.",
+  "foundation-security": "Add secret and dependency scanning to an existing repository.",
+  "foundation-web-quality": "Add an npm policy, linters, and pre-commit checks to a TypeScript or JavaScript web project.",
+  "foundation-web-testing": "Add unit, component, and end-to-end tests to a TypeScript or JavaScript web project."
+}

@@ -1,0 +1,57 @@
+id: web-eslint-config
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Lint JavaScript and TypeScript with ESLint and format them with Prettier from the root lint and format tasks.
+tags: [web, eslint, javascript, typescript, linting]
+parameters:
+  language:
+    type: enum
+    required: false
+    default: typescript
+    displayName: Language
+    description: The language of the project. With javascript, nothing for TypeScript is installed.
+    values:
+      - typescript
+      - javascript
+packs:
+  - id: web-task-helpers
+    version: 1.0.0
+  - id: repository-prettier-config
+    version: 1.0.0
+  # The rules with type information read tsconfig.json.
+  - id: web-typescript-config
+    version: 1.0.0
+    condition: language == "typescript"
+managedFiles:
+  - source: targets/typescript/eslint.base.mjs
+    target: eslint.base.mjs
+    condition: language == "typescript"
+  - source: targets/javascript/eslint.base.mjs
+    target: eslint.base.mjs
+    condition: language == "javascript"
+  # The project owns eslint.config.mjs. An existing file stays as it is.
+  - source: targets/eslint.config.mjs
+    target: eslint.config.mjs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: fragments/.prettierignore/web-eslint-config.prettierignore
+    target: .prettierignore
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/package.json/web-eslint-config.json
+    target: package.json
+    template: true
+    strategy:
+      type: merge
+      method: json
+  - source: targets/eng/tasks/lint.d/25-eslint.ps1
+    target: eng/tasks/lint.d/25-eslint.ps1
+  - source: targets/eng/tasks/format.d/25-eslint.ps1
+    target: eng/tasks/format.d/25-eslint.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

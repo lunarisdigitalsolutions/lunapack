@@ -6,8 +6,10 @@ on:
       - main
     paths:
       - 'docs/developer/**'
-      - 'projects/website/src/**'
+      - 'projects/website/**'
       - 'projects/cli/CHANGELOG.md'
+      - 'projects/packs/**'
+      - 'scripts/packs/**'
       - '.github/actions/website/**'
       - '.github/workflows/website.yml'
       - '.github/workflows/website-pr.yml'

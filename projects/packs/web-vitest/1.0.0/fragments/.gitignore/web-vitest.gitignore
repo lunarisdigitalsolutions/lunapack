@@ -1,0 +1,4 @@
+# BEGIN Lunapack Vitest ignores
+# Reports of the test coverage
+coverage/
+# END Lunapack Vitest ignores

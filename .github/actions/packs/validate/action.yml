@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, and the repository starter.
+description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, the repository starter, the checks of the web quality foundation, and the tests of the web testing foundation.
 
 runs:
   using: composite
@@ -125,6 +125,23 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/composites.test.mjs
 
+    - name: Set up the SDK pinned by the .NET repository pack
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        global-json-file: projects/packs/dotnet-sdk-10/1.0.0/fragments/global.json/dotnet-sdk-10.json
+
+    - name: Test .NET hardening packs
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/dotnet-hardening.test.mjs
+
+    - name: Verify website install examples
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test projects/website/src/scripts/prepare-pack-catalog.test.mjs
+
     - name: Test task scripts
       shell: bash
       run: node --test scripts/packs/tests/repository-tasks.test.mjs
@@ -175,6 +192,12 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/github-governance.test.mjs
 
+    - name: Test web and documentation workflows
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/github-ci.test.mjs
+
     - name: Test the coding agent packs
       shell: bash
       env:
@@ -189,3 +212,29 @@ runs:
       env:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/starter-repository.test.mjs
+
+    # The npm policy needs the npm that it pins: an older npm, such as npm 10
+    # of Node.js 22, ignores the wait for new releases and the review of
+    # install scripts. Keep this after the tests that use Node.js 22.
+    - name: Set up Node.js for the web foundations
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26
+
+    - name: Install the npm of the web npm policy
+      shell: bash
+      run: npm install --global npm@11.21.3
+
+    - name: Test checks with the web quality foundation
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/foundation-web-quality.test.mjs
+
+    # The init task of the packs downloads the headless Chromium. The runner
+    # image already has the system libraries that it needs.
+    - name: Test the web testing foundation
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/foundation-web-testing.test.mjs

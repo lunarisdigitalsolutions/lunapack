@@ -9,6 +9,7 @@
     ".editorconfig",
     "Directory.Build.props",
     "Directory.Packages.props",
+    "nuget.config",
     "AGENTS.md",
     "README.md",
     "cspell.json",
@@ -16,7 +17,17 @@
     ".remarkrc.json",
     ".gitleaks.toml",
     "eng/security/license-policy.json",
-    "eng/security/dependency-scan-exceptions.json"
+    "eng/security/dependency-scan-exceptions.json",
+    ".npmrc",
+    ".htmlvalidate.json",
+    ".prettierignore",
+    ".nvmrc",
+    "tsconfig.json",
+    "eslint.config.mjs",
+    "stylelint.config.mjs",
+    "vitest.config.mjs",
+    "vitest.component.config.mjs",
+    "playwright.config.mjs"
   ],
   "parameters": {},
   "existingFiles": {
@@ -28,6 +39,24 @@
     ]
   },
   "variants": {
+    "dotnet-repository": [
+      {
+        "name": "hardened defaults",
+        "installs": [
+          "nuget.config",
+          "eng/build/nuget-policy.props",
+          "eng/build/BannedSymbols.txt",
+          "eng/build/banned-apis.props",
+          "dotnet-tools.json",
+          "init.ps1",
+          "eng/tasks/init.d/10-dotnet-tools.ps1",
+          "eng/tasks/init.d/20-dotnet-husky.ps1",
+          ".husky/dotnet/pre-commit",
+          ".husky/pre-commit.d/10-dotnet-tools.sh"
+        ],
+        "omits": ["package.json"]
+      }
+    ],
     "foundation-documentation": [
       {
         "name": "default tier",
@@ -295,6 +324,211 @@
         },
         "installs": [".github/workflows/required-check.yml"],
         "omits": [".github/dependabot.yml", "renovate.json"]
+      }
+    ],
+    "foundation-web-quality": [
+      {
+        "name": "default tier",
+        "installs": [
+          ".nvmrc",
+          ".npmrc",
+          "eslint.base.mjs",
+          "eslint.config.mjs",
+          "stylelint.config.mjs",
+          ".htmlvalidate.json",
+          "eng/security/npm-signatures.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/tasks/lint.d/25-eslint.ps1",
+          "eng/tasks/lint.d/30-stylelint.ps1",
+          "eng/tasks/lint.d/35-html.ps1",
+          "eng/tasks/lint.d/50-cspell.ps1",
+          ".husky/pre-commit.d/50-lint-staged.sh",
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      },
+      {
+        "name": "tier=core",
+        "parameters": {
+          "tier": "core"
+        },
+        "installs": [
+          ".nvmrc",
+          ".npmrc",
+          "eslint.base.mjs",
+          "eslint.config.mjs",
+          "stylelint.config.mjs",
+          ".htmlvalidate.json",
+          "eng/security/npm-signatures.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/tasks/lint.d/25-eslint.ps1",
+          "eng/tasks/lint.d/30-stylelint.ps1",
+          "eng/tasks/lint.d/35-html.ps1",
+          "eng/tasks/lint.d/50-cspell.ps1",
+          ".husky/pre-commit.d/50-lint-staged.sh",
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      },
+      {
+        "name": "tier=advanced",
+        "parameters": {
+          "tier": "advanced"
+        },
+        "installs": [
+          ".nvmrc",
+          ".npmrc",
+          "eslint.base.mjs",
+          "eslint.config.mjs",
+          "stylelint.config.mjs",
+          ".htmlvalidate.json",
+          "eng/security/npm-signatures.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/tasks/lint.d/25-eslint.ps1",
+          "eng/tasks/lint.d/30-stylelint.ps1",
+          "eng/tasks/lint.d/35-html.ps1",
+          "eng/tasks/lint.d/50-cspell.ps1",
+          ".husky/pre-commit.d/50-lint-staged.sh",
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      },
+      {
+        "name": "language=javascript",
+        "parameters": {
+          "language": "javascript"
+        },
+        "installs": [
+          ".nvmrc",
+          ".npmrc",
+          "eslint.base.mjs",
+          "eslint.config.mjs",
+          "stylelint.config.mjs",
+          ".htmlvalidate.json",
+          "eng/security/npm-signatures.ps1",
+          "eng/security/dependency-scan.ps1",
+          "eng/tasks/lint.d/25-eslint.ps1",
+          "eng/tasks/lint.d/30-stylelint.ps1",
+          "eng/tasks/lint.d/35-html.ps1",
+          "eng/tasks/lint.d/50-cspell.ps1",
+          ".husky/pre-commit.d/50-lint-staged.sh"
+        ],
+        "omits": [
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      }
+    ],
+    "web-eslint-config": [
+      {
+        "name": "default language",
+        "installs": [
+          "eslint.base.mjs",
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      },
+      {
+        "name": "language=javascript",
+        "parameters": {
+          "language": "javascript"
+        },
+        "installs": ["eslint.base.mjs"],
+        "omits": [
+          "tsconfig.json",
+          "tsconfig.base.json",
+          "eng/tasks/lint.d/20-typescript.ps1"
+        ]
+      }
+    ],
+    "foundation-web-testing": [
+      {
+        "name": "default tier",
+        "installs": [
+          "vitest.base.mjs",
+          "vitest.base.d.mts",
+          "vitest.config.mjs",
+          "tests/unit/sample.test.mjs",
+          "tests/database/sample.database.test.mjs",
+          "tests/live/sample.live.test.mjs",
+          "eng/tasks/test.d/50-vitest.ps1",
+          "vitest.component.config.mjs",
+          "tests/component/sample.component.test.mjs"
+        ],
+        "omits": [
+          "playwright.base.mjs",
+          "playwright.base.d.mts",
+          "playwright.config.mjs",
+          "tests/e2e/smoke.spec.mjs",
+          "tests/e2e/accessibility.spec.mjs",
+          "eng/testing/axe.cjs",
+          "eng/testing/axe.d.cts",
+          "eng/testing/serve-build.mjs",
+          "eng/testing/check-config.mjs",
+          "eng/testing/install-browsers.mjs",
+          "eng/tasks/init.d/60-playwright-browsers.ps1"
+        ]
+      },
+      {
+        "name": "tier=core",
+        "parameters": {
+          "tier": "core"
+        },
+        "installs": [
+          "vitest.base.mjs",
+          "vitest.base.d.mts",
+          "vitest.config.mjs",
+          "tests/unit/sample.test.mjs",
+          "tests/database/sample.database.test.mjs",
+          "tests/live/sample.live.test.mjs",
+          "eng/tasks/test.d/50-vitest.ps1",
+          "vitest.component.config.mjs",
+          "tests/component/sample.component.test.mjs",
+          "playwright.base.mjs",
+          "playwright.base.d.mts",
+          "playwright.config.mjs",
+          "tests/e2e/smoke.spec.mjs",
+          "tests/e2e/accessibility.spec.mjs",
+          "eng/testing/axe.cjs",
+          "eng/testing/axe.d.cts",
+          "eng/testing/serve-build.mjs",
+          "eng/testing/check-config.mjs",
+          "eng/testing/install-browsers.mjs",
+          "eng/tasks/init.d/60-playwright-browsers.ps1"
+        ]
+      },
+      {
+        "name": "tier=advanced",
+        "parameters": {
+          "tier": "advanced"
+        },
+        "installs": [
+          "vitest.base.mjs",
+          "vitest.base.d.mts",
+          "vitest.config.mjs",
+          "tests/unit/sample.test.mjs",
+          "tests/database/sample.database.test.mjs",
+          "tests/live/sample.live.test.mjs",
+          "eng/tasks/test.d/50-vitest.ps1",
+          "vitest.component.config.mjs",
+          "tests/component/sample.component.test.mjs",
+          "playwright.base.mjs",
+          "playwright.base.d.mts",
+          "playwright.config.mjs",
+          "tests/e2e/smoke.spec.mjs",
+          "tests/e2e/accessibility.spec.mjs",
+          "eng/testing/axe.cjs",
+          "eng/testing/axe.d.cts",
+          "eng/testing/serve-build.mjs",
+          "eng/testing/check-config.mjs",
+          "eng/testing/install-browsers.mjs",
+          "eng/tasks/init.d/60-playwright-browsers.ps1"
+        ]
       }
     ]
   },

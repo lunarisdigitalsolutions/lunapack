@@ -1,0 +1,21 @@
+id: lint-staged-cspell
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check the spelling of staged Markdown files with cspell.
+directInstallable: false
+tags: [lint-staged, spelling, cspell]
+packs:
+  - id: lint-staged
+    version: 1.0.0
+  - id: docs-cspell
+    version: 1.0.0
+managedFiles:
+  # The pattern is not the one of lint-staged-markdown. That pack replaces the
+  # value of its pattern when it is installed later. cspell only reads files,
+  # so it can run next to the tasks of that pack.
+  - source: fragments/package.json/lint-staged-cspell.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json

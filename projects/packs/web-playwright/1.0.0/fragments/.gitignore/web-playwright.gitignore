@@ -1,0 +1,5 @@
+# BEGIN Lunapack Playwright ignores
+# The HTML report, and the traces and screenshots of failed tests
+playwright-report/
+test-results/
+# END Lunapack Playwright ignores

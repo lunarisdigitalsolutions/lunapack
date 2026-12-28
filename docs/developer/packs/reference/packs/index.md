@@ -3,8 +3,9 @@
 Each page describes one maintained pack: what it installs, which parameters it
 has, how it shares files with other packs, and what uninstall leaves behind.
 
-The [maintained pack catalog][catalog] lists every pack. A pack has a page here
-once its behavior needs more than the one-line description in the catalog.
+Use the [website pack catalog](https://lunapack.dev/packs/) to choose a pack
+and find install commands and parameters. The [repository catalog][catalog]
+lists all maintained packs, including drafts.
 
 ## Starters
 
@@ -15,6 +16,14 @@ foundations and single packs, and adds no file of its own.
   with the three foundations below, the pull request checks, the protection
   of the default branch as a file, dependency updates, and instructions for
   coding agents.
+
+## .NET repositories
+
+- [dotnet-repository](dotnet-repository.md): .NET 10 repository setup.
+- [dotnet-nuget-policy](dotnet-nuget-policy.md): feeds, locks and audit errors.
+- [dotnet-banned-apis](dotnet-banned-apis.md): clock access checks for C#.
+- [dotnet-tools](dotnet-tools.md): local tools and restore on initialization.
+- [dotnet-husky](dotnet-husky.md): Git hooks without npm.
 
 ## Repository foundation
 
@@ -81,6 +90,38 @@ GitHub Actions, and you install them next to it:
 - [`github-license-check-workflow`](github-license-check-workflow.md): the
   licence check for every pull request.
 
+## Web quality foundation
+
+Install [`foundation-web-quality`](foundation-web-quality.md) to set up the
+checks of a web project in TypeScript or JavaScript: an npm policy, linters,
+and the same checks before every commit. Each of the packs below also
+installs on its own.
+
+- [`web-npm-policy`](web-npm-policy.md): the Node.js version, exact versions,
+  a wait of five days for new releases, and checks of the installed packages.
+- [`web-typescript-config`](web-typescript-config.md): strict TypeScript
+  options and a type check.
+- [`web-eslint-config`](web-eslint-config.md): ESLint for TypeScript or
+  JavaScript.
+- [`web-stylelint-config`](web-stylelint-config.md): Stylelint for CSS and
+  SCSS.
+- [`web-html-lint`](web-html-lint.md): html-validate for HTML files.
+- [`web-accessibility-lint`](web-accessibility-lint.md): static accessibility
+  rules for HTML files.
+
+## Web testing foundation
+
+Install [`foundation-web-testing`](foundation-web-testing.md) to set up the
+tests of a web project in TypeScript or JavaScript. Each of the packs below
+also installs on its own.
+
+- [`web-vitest`](web-vitest.md): unit tests with Vitest, and database and live
+  tests that run only when asked for.
+- [`web-component-tests`](web-component-tests.md): component tests with jsdom
+  and Testing Library.
+- [`web-playwright`](web-playwright.md): end-to-end tests, a smoke test, and
+  automated accessibility checks with Playwright.
+
 ## GitHub governance and CI
 
 These packs set up how a repository on GitHub is reviewed, merged, and kept
@@ -112,6 +153,10 @@ Dependency updates. Install one of the two, not both:
 
 Checks for every pull request:
 
+- [`github-ci-documentation`](github-ci-documentation.md): runs the root lint
+  task with the project's documentation tools.
+- [`github-ci-web`](github-ci-web.md): lints, tests and builds the web project
+  and saves reports from core browser tests.
 - [`github-format-check`](github-format-check.md): fails when the format task
   would change a file.
 - [`github-workflow-hygiene`](github-workflow-hygiene.md): checks the

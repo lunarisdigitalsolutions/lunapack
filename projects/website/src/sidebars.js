@@ -187,6 +187,17 @@ const sidebars = {
             },
             {
               type: 'category',
+              label: '.NET repositories',
+              items: [
+                'packs/reference/packs/dotnet-repository',
+                'packs/reference/packs/dotnet-nuget-policy',
+                'packs/reference/packs/dotnet-banned-apis',
+                'packs/reference/packs/dotnet-tools',
+                'packs/reference/packs/dotnet-husky'
+              ]
+            },
+            {
+              type: 'category',
               label: 'Repository foundation',
               items: [
                 'packs/reference/packs/foundation-repository',
@@ -234,6 +245,29 @@ const sidebars = {
             },
             {
               type: 'category',
+              label: 'Web quality foundation',
+              items: [
+                'packs/reference/packs/foundation-web-quality',
+                'packs/reference/packs/web-npm-policy',
+                'packs/reference/packs/web-typescript-config',
+                'packs/reference/packs/web-eslint-config',
+                'packs/reference/packs/web-stylelint-config',
+                'packs/reference/packs/web-html-lint',
+                'packs/reference/packs/web-accessibility-lint'
+              ]
+            },
+            {
+              type: 'category',
+              label: 'Web testing foundation',
+              items: [
+                'packs/reference/packs/foundation-web-testing',
+                'packs/reference/packs/web-vitest',
+                'packs/reference/packs/web-component-tests',
+                'packs/reference/packs/web-playwright'
+              ]
+            },
+            {
+              type: 'category',
               label: 'GitHub governance and CI',
               items: [
                 'packs/reference/packs/repository-codeowners',
@@ -242,6 +276,8 @@ const sidebars = {
                 'packs/reference/packs/github-labels',
                 'packs/reference/packs/github-dependabot',
                 'packs/reference/packs/repository-renovate-config',
+                'packs/reference/packs/github-ci-documentation',
+                'packs/reference/packs/github-ci-web',
                 'packs/reference/packs/github-format-check',
                 'packs/reference/packs/github-workflow-hygiene',
                 'packs/reference/packs/github-required-check'

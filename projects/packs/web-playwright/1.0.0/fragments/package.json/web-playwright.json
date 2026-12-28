@@ -1,0 +1,14 @@
+{
+  "scripts": {
+    "test:e2e": "node eng/testing/check-config.mjs && playwright test",
+    "test:e2e:core": "node eng/testing/check-config.mjs && playwright test --grep @core",
+    "test:e2e:smoke": "node eng/testing/check-config.mjs && playwright test --grep @smoke"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1"
+  },
+  "allowScripts": {
+    "fsevents": false
+  }
+}

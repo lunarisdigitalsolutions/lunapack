@@ -1,6 +1,6 @@
 # Maintained pack checks
 
-Nine checks protect the maintained packs under `projects/packs`, in addition
+Eleven checks protect the maintained packs under `projects/packs`, in addition
 to `luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
@@ -490,13 +490,89 @@ get a copy. Each case installs its Node.js packages, because the tiers have
 different ones. The last run took about five minutes on Windows. Without
 `LUNA_CLI` or `pwsh` the cases are skipped locally and fail in CI.
 
+## Web quality foundation test
+
+`scripts/packs/tests/foundation-web-quality.test.mjs` installs
+`foundation-web-quality`, runs `npm install`, and runs the root tasks:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/foundation-web-quality.test.mjs
+```
+
+The test needs npm 11.16.0 or later, because an older npm ignores two settings
+of the web npm policy. `Validate packs` runs it with Node.js 26 and npm
+11.21.3, and the other tests with Node.js 22.
+
+- **TypeScript.** The foundation is installed after `starter-repository`.
+  `lint.ps1` must pass on the installed files and on a small sample. One
+  mistake for each tool must fail the step of that tool: a type error, a rule
+  of ESLint with and without types, Stylelint for CSS and SCSS, the HTML
+  standard, and accessibility. A `tsconfig.json` without `strict` must give a
+  warning, and one that only has references must be followed.
+- **JavaScript.** The foundation is installed into an empty repository. The
+  lock file must not have `typescript` or `typescript-eslint`. The same
+  mistakes must fail, and an ESLint warning must fail as well. The case also
+  covers the format task, files that Git or html-validate ignores, real
+  commits through the pre-commit hook, and the signature check.
+- **Existing files.** The configuration files of a repository must stay, a
+  package that both name gets the version of the pack, and uninstall restores
+  `.npmrc`.
+- **Order of lint-staged tasks.** In both orders with `lint-staged-quality`,
+  only one list for each file type may have a tool that writes files.
+  lint-staged runs the lists at the same time.
+
+The test does not check the wait of five days, because that needs a package
+that was published in the last days. When you raise the npm version of
+`web-npm-policy`, install such a package by hand and expect `ETARGET`.
+
+The test needs the Luna CLI, PowerShell 7, Git, and the npm registry. It
+installs Node.js packages twice and takes about four minutes on Windows.
+Without `LUNA_CLI` or `pwsh` it is skipped locally and fails in CI.
+
+## Web testing foundation test
+
+`scripts/packs/tests/foundation-web-testing.test.mjs` installs
+`foundation-web-testing`, runs `npm install`, and runs the tests that the packs
+add:
+
+```powershell
+$env:LUNA_CLI = 'C:\path\to\luna.exe'
+node --test scripts/packs/tests/foundation-web-testing.test.mjs
+```
+
+- **TypeScript, `core` tier.** The foundation is installed after
+  `starter-repository` and `foundation-web-quality`. `lint.ps1` must pass on
+  the installed files and on tests in TypeScript. A failing unit or component
+  test must fail `test.ps1`. A configuration in TypeScript that imports a base
+  must pass the lint task, a second configuration file must give a warning, and
+  an end-to-end run without a matching test must fail. The tests run against a
+  small page: the
+  axe check must fail on an image without a text alternative, and the smoke
+  test on a script that is missing in the build.
+- **JavaScript, default tier.** The foundation is installed into an empty
+  repository. The database and live tiers must be skipped by default, run with
+  their setting, and fail when asked for without it. A local server stands in
+  for the database and the service. A selected tier without a test file, the
+  live sample without its address, a live run on a pull request, and a project
+  without a test must fail.
+- **Without packages.** The static server must not serve a file outside of its
+  folder, the environment must select the server, and the page must name every
+  key that uninstall leaves.
+
+The test needs the Luna CLI, PowerShell 7, Git, the npm registry, and the
+download server of Playwright. It installs Node.js packages twice, downloads
+the headless Chromium once, and takes about two minutes on Windows. Port 4173
+must be free. Without `LUNA_CLI` or `pwsh` it is skipped locally and fails in
+CI.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all nine checks. The
+The `PR: Packs` and `Packs: Validate` workflows run all eleven checks. The
 catalog check is a separate job. The fixture tests, the task script tests, the
 foundation commit test, the documentation foundation test, the security
-foundation test, the GitHub governance test, the coding agent test, and the
-repository starter test run in the `Validate packs`
-job, after pack validation. The fixture tests, the three foundation tests,
-the governance test, the coding agent test, and the starter test use the CLI
-built from the same commit.
+foundation test, the GitHub governance test, the coding agent test, the
+repository starter test, the web quality foundation test, and the web testing
+foundation test run in the `Validate packs` job, after pack validation. The
+fixture tests, the five foundation tests, the governance test, the coding agent
+test, and the starter test use the CLI built from the same commit.

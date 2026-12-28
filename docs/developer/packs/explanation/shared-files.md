@@ -42,6 +42,8 @@ the contribution to work.
 | Root task scripts                 | `repository-tasks`                      | Fragments in `eng/tasks/<task>.d/`               |
 | `cspell.json`                     | None needed                             | `merge:json`                                     |
 | `.remarkrc.json`                  | None needed                             | `merge:json`                                     |
+| `.npmrc`, `.prettierignore`       | None needed                             | `merge:section`                                  |
+| `.htmlvalidate.json`              | None needed                             | `merge:json`                                     |
 | `index.md` below `docs/`          | None needed                             | `merge:section`                                  |
 | `SECURITY.md`                     | None needed                             | `merge:section`                                  |
 | `.github/CODEOWNERS`              | None needed                             | `merge:section`                                  |
