@@ -333,6 +333,71 @@ test('the role of a project comes from its name', { skip }, (t) => {
   }
 })
 
+test('a reference of the project replaces a default', { skip }, (t) => {
+  const { run, write, install } = fixture(t)
+  install('dotnet-repository')
+  install(composite, 'tier=core')
+  const common = ['TUnit']
+  const database = [
+    ...common,
+    'Microsoft.Data.SqlClient',
+    'Respawn',
+    'Testcontainers.MsSql',
+    'TUnit.AspNetCore'
+  ]
+  const own = (id) =>
+    `<PackageReference Include="${id}" PrivateAssets="compile" />`
+  for (const [name, packages] of [
+    ['Own.UnitTests', common],
+    ['Own.IntegrationTests', database],
+    ['Own.ApiTests', database],
+    ['Own.ArchitectureTests', [...common, 'TngTech.ArchUnitNET.TUnit']]
+  ]) {
+    const path = `roles/${name}/${name}.csproj`
+    write(
+      path,
+      `<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>${packages.map(own).join('')}</ItemGroup></Project>\n`
+    )
+    const { Items } = JSON.parse(
+      run('dotnet', ['msbuild', path, '-getItem:PackageReference'])
+    )
+    for (const id of packages) {
+      assert.deepEqual(
+        Items.PackageReference.filter(({ Identity }) => Identity === id).map(
+          ({ PrivateAssets }) => PrivateAssets
+        ),
+        ['compile'],
+        `${name}: ${id}`
+      )
+    }
+    for (const graph of ['false', 'true']) {
+      run('dotnet', [
+        'restore',
+        path,
+        '--force-evaluate',
+        '-warnaserror:NU1504',
+        `-p:RestoreUseStaticGraphEvaluation=${graph}`
+      ])
+    }
+  }
+
+  // An update of a default stays.
+  const path = 'roles/Updated.UnitTests/Updated.UnitTests.csproj'
+  write(
+    path,
+    '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Update="TUnit" VersionOverride="1.95.5" /></ItemGroup></Project>\n'
+  )
+  const { Items } = JSON.parse(
+    run('dotnet', ['msbuild', path, '-getItem:PackageReference'])
+  )
+  assert.deepEqual(
+    Items.PackageReference.filter(({ Identity }) => Identity === 'TUnit').map(
+      ({ VersionOverride }) => VersionOverride
+    ),
+    ['1.95.5']
+  )
+})
+
 test(
   'every role runs next to the starter and the .NET repository pack',
   { skip: skipContainers },

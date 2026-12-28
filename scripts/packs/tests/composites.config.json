@@ -537,6 +537,7 @@
         "name": "default tier",
         "installs": [
           "eng/build/dotnet-testing.props",
+          "eng/build/dotnet-testing.targets",
           "eng/packages/dotnet-testing.props",
           "eng/tasks/test.d/40-dotnet-test.ps1",
           "global.json",
@@ -565,6 +566,7 @@
         },
         "installs": [
           "eng/build/dotnet-testing.props",
+          "eng/build/dotnet-testing.targets",
           "eng/packages/dotnet-testing.props",
           "eng/tasks/test.d/40-dotnet-test.ps1",
           "global.json",
@@ -594,6 +596,7 @@
         },
         "installs": [
           "eng/build/dotnet-testing.props",
+          "eng/build/dotnet-testing.targets",
           "eng/packages/dotnet-testing.props",
           "eng/tasks/test.d/40-dotnet-test.ps1",
           "global.json",

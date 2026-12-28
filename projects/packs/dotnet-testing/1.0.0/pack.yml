@@ -12,6 +12,8 @@ packs:
 managedFiles:
   - source: targets/eng/build/dotnet-testing.props
     target: eng/build/dotnet-testing.props
+  - source: targets/eng/build/dotnet-testing.targets
+    target: eng/build/dotnet-testing.targets
   - source: targets/eng/packages/dotnet-testing.props
     target: eng/packages/dotnet-testing.props
   - source: targets/eng/tasks/test.d/40-dotnet-test.ps1

@@ -1,9 +1,13 @@
 <Project>
   <ItemGroup Condition="'$(TestRole)' == 'integration' or '$(TestRole)' == 'api'">
-    <PackageReference Include="Npgsql" Exclude="@(PackageReference)" />
-    <PackageReference Include="Respawn" Exclude="@(PackageReference)" />
-    <PackageReference Include="Testcontainers.PostgreSql" Exclude="@(PackageReference)" />
-    <PackageReference Include="TUnit.AspNetCore" Exclude="@(PackageReference)" />
+    <PackageReference Include="Npgsql" Exclude="@(PackageReference)" TestDefault="true" />
+    <PackageReference Include="Respawn" Exclude="@(PackageReference)" TestDefault="true" />
+    <PackageReference
+      Include="Testcontainers.PostgreSql"
+      Exclude="@(PackageReference)"
+      TestDefault="true"
+    />
+    <PackageReference Include="TUnit.AspNetCore" Exclude="@(PackageReference)" TestDefault="true" />
     <Compile
       Include="$(MSBuildThisFileDirectory)../testing/integration/*.cs"
       LinkBase="IntegrationTesting"

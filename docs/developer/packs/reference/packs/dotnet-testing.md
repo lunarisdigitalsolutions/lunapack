@@ -33,6 +33,9 @@ The project file only names the project under test:
 A test project is not packed, and the analyzer rules `CA2007` and `MA0004`
 about `ConfigureAwait` are off in it.
 
+A `PackageReference` that the project file already has for one of these packages
+stays as it is.
+
 ## The check of the roles
 
 Restore and build stop when the role is wrong or not clear:

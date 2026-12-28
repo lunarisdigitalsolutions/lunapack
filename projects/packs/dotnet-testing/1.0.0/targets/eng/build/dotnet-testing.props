@@ -21,6 +21,7 @@
       >ambiguous</_NamedTestRole>
     <TestRole>$(_NamedTestRole)</TestRole>
     <_TestRoles>;unit;integration;api;architecture;</_TestRoles>
+    <AfterMicrosoftNETSdkTargets>$(AfterMicrosoftNETSdkTargets);$(MSBuildThisFileDirectory)dotnet-testing.targets</AfterMicrosoftNETSdkTargets>
   </PropertyGroup>
 
   <PropertyGroup Condition="$(_TestRoles.Contains(';$(TestRole);'))">
@@ -30,7 +31,9 @@
   </PropertyGroup>
 
   <ItemGroup Condition="$(_TestRoles.Contains(';$(TestRole);'))">
-    <PackageReference Include="TUnit" Exclude="@(PackageReference)" />
+    <!-- Directory.Build.props can add TUnit by name. That one is a default too. -->
+    <PackageReference Update="TUnit" TestDefault="true" />
+    <PackageReference Include="TUnit" Exclude="@(PackageReference)" TestDefault="true" />
   </ItemGroup>
 
   <!-- Directory.Build.props can add TUnit to every project that ends in Tests. -->
