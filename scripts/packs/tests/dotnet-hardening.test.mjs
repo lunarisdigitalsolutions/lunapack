@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import {
-  cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
+  cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -91,6 +91,10 @@ test('Git invokes shared steps without npm and propagates failures', options, (t
   install('dotnet-husky')
   assert.ok(!existsSync(file('package.json')))
   const init = () => run('pwsh', ['-NoProfile', '-File', './init.ps1'])
+  writeFileSync(file('.git/hooks/pre-commit'), '# custom hook\n')
+  assert.match(run('pwsh', ['-NoProfile', '-File', './init.ps1'], true), /Integrate existing Git hooks/)
+  assert.equal(readFileSync(file('.git/hooks/pre-commit'), 'utf8'), '# custom hook\n')
+  unlinkSync(file('.git/hooks/pre-commit'))
   init()
   init()
   assert.equal(run('git', ['config', '--local', 'core.hooksPath']), '.husky/dotnet')
@@ -100,6 +104,29 @@ test('Git invokes shared steps without npm and propagates failures', options, (t
   run('git', ['config', '--local', 'core.hooksPath', '.husky/_'])
   init()
   assert.equal(run('git', ['config', '--local', 'core.hooksPath']), '.husky/_')
+})
+
+test('starter hook must be activated before .NET initialization', options, (t) => {
+  const { file, read, run, install } = fixture(t)
+  install('starter-repository', '--parameter', 'projectName=Example')
+  const hook = read('.husky/pre-commit')
+  install('dotnet-husky')
+  const init = () => run('pwsh', ['-NoProfile', '-File', './init.ps1'], true)
+  assert.match(init(), /manager is not active/)
+  assert.equal(read('.husky/pre-commit'), hook)
+  assert.equal(run('git', ['config', '--default', '.git/hooks', '--get', 'core.hooksPath']), '.git/hooks')
+  // Activate the starter's real npm manager, then exercise its shared hook.
+  const npm = ['exec', '--yes', '--package', 'husky@9.1.7', '--', 'husky']
+  if (process.platform === 'win32') run('cmd.exe', ['/d', '/c', 'npm', ...npm])
+  else run('npm', npm)
+  run('pwsh', ['-NoProfile', '-File', './init.ps1'])
+  assert.equal(run('git', ['config', '--local', 'core.hooksPath']), '.husky/_')
+  assert.equal(read('.husky/pre-commit'), hook)
+  for (const name of readdirSync(file('.husky/pre-commit.d'))) {
+    if (name.endsWith('.sh')) writeFileSync(file(`.husky/pre-commit.d/${name}`), 'exit 0\n')
+  }
+  writeFileSync(file('.husky/pre-commit.d/99-test.sh'), 'echo starter-hook-ran >&2\nexit 1\n')
+  assert.match(run('git', ['hook', 'run', 'pre-commit'], true), /starter-hook-ran/)
 })
 
 test('removing .NET preserves the starter and shared hooks', options, (t) => {

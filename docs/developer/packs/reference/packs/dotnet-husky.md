@@ -15,8 +15,11 @@ section excludes generated Husky files. The pre-commit hook runs shell steps
 in `.husky/pre-commit.d/` in filename order, starting with tool preparation
 at `10-dotnet-tools.sh`. A failed step stops the commit.
 
-If another manager owns the Git hooks path or provides `.husky/pre-commit`,
-keep its setup and check that it runs the shared steps. The
+If another manager owns the Git hooks path, keep its setup and check that it
+runs the shared steps. If `.husky/pre-commit` exists but Git still uses its
+default hooks folder, initialization stops: prepare that manager first, then
+rerun initialization. This avoids silently leaving both managers inactive or
+setting up competing managers. The
 [repository foundation](foundation-repository.md) already does this.
 Initialization stops if it finds custom hooks in Git's default hooks folder.
 Review and integrate them first. Set `HUSKY=0` to skip hook installation.
