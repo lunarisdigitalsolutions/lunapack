@@ -86,6 +86,23 @@ older directly installable release.
 This metadata is a compatibility signal, not a security boundary: older Luna
 versions may ignore it and install the pack directly.
 
+### Decide whether a pack is directly installable
+
+Keep the default, directly installable, unless every statement in the second
+column is true.
+
+| Keep it directly installable when one is true                                 | Set `directInstallable: false` when all are true                        |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| It gives a result on its own, together with its dependencies.                 | It does nothing useful until another pack uses it.                      |
+| Someone could want it without the rest of the composites that include it.     | A small, directly installable pack with the same purpose includes it.   |
+| The smallest pack that includes it also installs much that is not needed.     | Nobody would search for it by name.                                     |
+| It has its own usage example, parameters for consumers, or setup instruction. | It is a shared helper, a fragment, or one line that a composite covers. |
+
+A pack can be part of a composite and still be directly installable. When in
+doubt, keep it installable: a dependency-only release cannot be installed or
+updated as a requested root, so hiding a pack later affects projects that
+already installed it.
+
 ## Earlier pack IDs
 
 Use `replaces` when a pack gets a new ID:
