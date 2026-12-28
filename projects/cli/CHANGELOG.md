@@ -7,6 +7,8 @@ pack-package, documentation, CI, build, test, and release-process changes.
 
 Update this section before creating a release tag.
 
+## Version 1.14.0 - 2026-12-28
+
 ### Added
 
 - `luna export-patch [<pack-id>]` exports local edits to eligible pack-owned
