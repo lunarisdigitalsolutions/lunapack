@@ -1,4 +1,5 @@
 using System.IO.Abstractions;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Lunapack.Cli.Application.CommandExecution;
@@ -59,7 +60,8 @@ internal static class BoundedFileReader
         IFileSystem fileSystem,
         string path,
         long byteLimit,
-        string inputName
+        string inputName,
+        bool includeSha256 = false
     )
     {
         ArgumentNullException.ThrowIfNull(fileSystem);
@@ -68,6 +70,16 @@ internal static class BoundedFileReader
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(byteLimit);
 
         await using var input = fileSystem.File.OpenRead(path);
+        return await ReadTextAsync(input, byteLimit, inputName, includeSha256);
+    }
+
+    public static async Task<ManifestOperationResult<Contents>> ReadTextAsync(
+        Stream input,
+        long byteLimit,
+        string inputName,
+        bool includeSha256
+    )
+    {
         await using var buffer = new MemoryStream();
         var readBuffer = new byte[81_920];
         long bytesRead = 0;
@@ -101,8 +113,11 @@ internal static class BoundedFileReader
             leaveOpen: true
         );
         var text = await reader.ReadToEndAsync();
-        return ManifestOperationResult<Contents>.Success(new Contents(text, bytesRead));
+        var sha256 = includeSha256
+            ? Convert.ToHexString(SHA256.HashData(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)))
+            : null;
+        return ManifestOperationResult<Contents>.Success(new Contents(text, bytesRead, sha256));
     }
 
-    internal sealed record Contents(string Text, long ByteCount);
+    internal sealed record Contents(string Text, long ByteCount, string? Sha256);
 }

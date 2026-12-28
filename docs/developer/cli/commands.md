@@ -414,11 +414,19 @@ files, merge and shared targets, deletions, unsafe paths, and diffs exceeding
 the line comparison limit are skipped. The exact locked source and release
 must be available; newer releases cannot serve as baselines.
 
+For a local release, the lock must record the original `pack.yml` digest and
+the selected copy source path. An older local lock without that evidence still
+works for other commands, but export skips its edits. Share those edits
+manually, or back them up, reinstall the original release, and reapply them.
+Even edits to comments or formatting in the local `pack.yml` invalidate its
+original digest. Pass `export-patch` and its arguments directly on the command
+line rather than through an `@response-file`.
+
 Skips are explained on standard error. Exit `0` means the export ran; the
 patch can be empty or partial. An unknown pack ID or unreadable workspace state
 returns `1`. The export runs no lifecycle or Git hooks and does not change
-project files or the lock. Resolving a pinned release can contact the
-configured source and populate local caches.
+project files, the lock, or the legacy project Git cache. Resolving a pinned
+release can contact the configured source and use the user cache.
 
 ## Machine-readable command output
 

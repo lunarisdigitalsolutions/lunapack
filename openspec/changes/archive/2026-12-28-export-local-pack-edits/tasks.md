@@ -10,3 +10,4 @@
 
 - [x] 2.1 Update the CLI changelog, developer documentation, and ADR index.
 - [x] 2.2 Record the shipped requirements in OpenSpec.
+- [x] 2.3 Document optional lock evidence and legacy local export limitations.

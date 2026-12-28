@@ -12,7 +12,8 @@ Update this section before creating a release tag.
 - `luna export-patch [<pack-id>]` exports local edits to eligible pack-owned
   files as a unified patch. Each diff identifies the installed release and its
   verified baseline. Skipped files are explained on standard error. The
-  command does not change the workspace or run hooks.
+  command does not change the workspace or run hooks. Local releases need a
+  lock that records their original manifest digest and copy source paths.
 - Luna shows the source alias, phase and elapsed time for slow Git and OCI
   work in an interactive terminal. This covers catalog discovery, pack
   downloads, external Git sources, Git links and OCI publishing. Periodic

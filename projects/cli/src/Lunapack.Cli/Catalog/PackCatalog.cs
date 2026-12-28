@@ -777,6 +777,7 @@ internal sealed class PackCatalog : IDisposable
                 selectedPack.OciSource
             )
             {
+                LocalManifestSha256 = selectedPack.LocalManifestSha256,
                 Rename = rename,
                 SourceSelection = GetSourceSelection(
                     FilterEligible(redirected.AllPacks, eligibility),
@@ -1097,7 +1098,8 @@ internal sealed class PackCatalog : IDisposable
         ProjectLockFile.ResolvedPack lockedPack,
         ResourceLimits? resourceLimits = null,
         CatalogManifestBudget? workBudget = null,
-        bool requireExactRelease = false
+        bool requireExactRelease = false,
+        bool requireLocalManifestEvidence = false
     )
     {
         var effectiveResourceLimits = resourceLimits ?? ResourceLimits.Default;
@@ -1133,7 +1135,8 @@ internal sealed class PackCatalog : IDisposable
             lockedPack,
             effectiveResourceLimits,
             workBudget,
-            requireExactRelease
+            requireExactRelease,
+            requireLocalManifestEvidence
         );
     }
 
@@ -1143,7 +1146,8 @@ internal sealed class PackCatalog : IDisposable
         ProjectLockFile.ResolvedPack lockedPack,
         ResourceLimits resourceLimits,
         CatalogManifestBudget? workBudget,
-        bool requireExactRelease
+        bool requireExactRelease,
+        bool requireLocalManifestEvidence
     )
     {
         if (lockedPack.SourceIdentity is not { } sourceIdentity)
@@ -1194,7 +1198,8 @@ internal sealed class PackCatalog : IDisposable
             source,
             sourceOrder,
             lockedPack,
-            resourceLimits
+            resourceLimits,
+            requireLocalManifestEvidence
         );
 
         if (sourceCatalog.Value is not { } candidates)
@@ -1264,11 +1269,26 @@ internal sealed class PackCatalog : IDisposable
         ProjectConfiguration.Source source,
         int sourceOrder,
         ProjectLockFile.ResolvedPack lockedPack,
-        ResourceLimits resourceLimits
+        ResourceLimits resourceLimits,
+        bool requireLocalManifestEvidence
     ) =>
-        _sourceProviders
-            .Get(source)
-            .BrowseLockedAsync(projectDirectory, source, sourceOrder, lockedPack, resourceLimits);
+        requireLocalManifestEvidence && source is ProjectConfiguration.LocalSource local
+            ? _localPackDiscovery.BrowsePinnedAsync(
+                projectDirectory,
+                local,
+                sourceOrder,
+                lockedPack,
+                resourceLimits
+            )
+            : _sourceProviders
+                .Get(source)
+                .BrowseLockedAsync(
+                    projectDirectory,
+                    source,
+                    sourceOrder,
+                    lockedPack,
+                    resourceLimits
+                );
 
     public async Task<ManifestOperationResult<CatalogPack?>> ResolveLockedOciTagAsync(
         string projectDirectory,
@@ -1619,6 +1639,7 @@ internal sealed class PackCatalog : IDisposable
                     selectedPack.OciSource
                 )
                 {
+                    LocalManifestSha256 = selectedPack.LocalManifestSha256,
                     SourceSelection = GetSourceSelection(catalog, selectedPack),
                 }
             )

@@ -94,6 +94,96 @@ public sealed class ExportPatchProcessTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Export_WhenManifestChangesWithEqualBaselineBytes_SkipsLocalEdit(
+        bool originalWasTemplate
+    )
+    {
+        using var workspace = new TestWorkspace();
+        const string baseline = "same original bytes";
+        var source = await InstallAsync(workspace.Path, baseline, originalWasTemplate);
+        var pack = Path.GetDirectoryName(source)!;
+        var manifestPath = Path.Combine(pack, "pack.yml");
+        var manifest = await File.ReadAllTextAsync(manifestPath);
+        var replacementManifest = originalWasTemplate
+            ? manifest.Replace("template: true", "template: false", StringComparison.Ordinal)
+            : manifest.Replace(
+                Path.GetFileName(source),
+                "replacement.txt",
+                StringComparison.Ordinal
+            );
+        await File.WriteAllTextAsync(Path.Combine(pack, "replacement.txt"), baseline);
+        await File.WriteAllTextAsync(manifestPath, replacementManifest);
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.Path, "local name.txt"),
+            "local change"
+        );
+
+        var patch = await RunAsync(workspace.Path, "export-patch");
+
+        await Assert.That(patch.StandardOutput).IsEmpty();
+        await Assert.That(patch.StandardError).Contains("locked manifest digest");
+    }
+
+    [Test]
+    public async Task Export_WhenLegacyLocalLockHasNoEvidence_SkipsAndLeavesLockReadable()
+    {
+        using var workspace = new TestWorkspace();
+        await InstallAsync(workspace.Path, "original baseline");
+        var lockPath = Path.Combine(workspace.Path, ProjectStateStore.LockFileName);
+        var installedLock = await File.ReadAllLinesAsync(lockPath);
+        var legacyLock = installedLock.Where(line =>
+            !line.TrimStart().StartsWith("localManifestSha256:", StringComparison.Ordinal)
+            && !line.TrimStart().StartsWith("localCopySourcePath:", StringComparison.Ordinal)
+        );
+        await File.WriteAllLinesAsync(lockPath, legacyLock);
+        var before = await File.ReadAllTextAsync(lockPath);
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.Path, "local name.txt"),
+            "local change"
+        );
+
+        var patch = await RunAsync(workspace.Path, "export-patch");
+
+        await Assert.That(patch.StandardOutput).IsEmpty();
+        await Assert.That(patch.StandardError).Contains("predates source evidence");
+        await Assert.That(await File.ReadAllTextAsync(lockPath)).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task Export_WhenCatalogHasAnUnrelatedLinkedDirectory_ReadsOnlyLockedPack()
+    {
+        using var workspace = new TestWorkspace();
+        using var outside = new TestWorkspace();
+        await InstallAsync(workspace.Path, "original baseline");
+        await File.WriteAllTextAsync(Path.Combine(outside.Path, "pack.yml"), "malformed: [");
+        try
+        {
+            Directory.CreateSymbolicLink(
+                Path.Combine(workspace.Path, "catalog", "other"),
+                outside.Path
+            );
+        }
+        catch (Exception exception)
+            when (OperatingSystem.IsWindows()
+                && exception is UnauthorizedAccessException or IOException
+            )
+        {
+            Skip.Test("Creating symbolic links requires Developer Mode on this system.");
+        }
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.Path, "local name.txt"),
+            "local change"
+        );
+
+        var patch = await RunAsync(workspace.Path, "export-patch");
+
+        await Assert.That(patch.StandardOutput).Contains("+local change\n");
+        await Assert.That(patch.StandardError).IsEmpty();
+    }
+
+    [Test]
     [Arguments(ProjectStateStore.ConfigurationFileName)]
     [Arguments(ProjectStateStore.LockFileName)]
     public async Task Export_WhenStateFileIsLinked_RejectsItBeforeReadingPreferences(string name)
@@ -125,9 +215,19 @@ public sealed class ExportPatchProcessTests
         await Assert.That(patch.StandardError).Contains("Unable to read the workspace safely");
     }
 
-    private static async Task<string> InstallAsync(string workspace, string baseline)
+    private static async Task<string> InstallAsync(
+        string workspace,
+        string baseline,
+        bool template = false
+    )
     {
         var source = await CreatePackAsync(Path.Combine(workspace, "catalog"), baseline);
+        if (template)
+        {
+            var manifest = Path.Combine(Path.GetDirectoryName(source)!, "pack.yml");
+            await File.AppendAllTextAsync(manifest, "\n    template: true\n");
+        }
+
         await RunAsync(workspace, "init");
         await RunAsync(workspace, "sources", "add", "local", "catalog", "catalog");
         await RunAsync(

@@ -13,6 +13,12 @@ standard output. It SHALL select installed packs by ID or inspect all
 installed packs if no ID is supplied. Export SHALL make no project changes
 and SHALL NOT evaluate templates or execute lifecycle or Git hooks.
 
+#### Scenario: Supply the export command in a response file
+
+- **WHEN** a response file supplies the command or its arguments
+- **THEN** the CLI rejects the invocation before exporting or invoking Git
+- **AND** standard output is empty
+
 #### Scenario: Export a moved or remapped target
 
 - **WHEN** a singly owned, pack-local verbatim UTF-8 copy is modified
@@ -33,6 +39,17 @@ The command SHALL resolve the recorded source, pack path, version, and
 immutable pin when applicable. It SHALL verify each candidate baseline
 against the locked file digest before emitting a patch. Skips SHALL include
 actionable reasons on standard error.
+
+For local releases, the command SHALL verify the recorded manifest digest
+and use the source path selected at install time for an eligible verbatim copy.
+It SHALL read the locked manifest without browsing other catalog directories.
+
+#### Scenario: A local manifest changes or lacks lock evidence
+
+- **WHEN** the local manifest no longer matches the original digest or the
+  lock predates local source evidence
+- **THEN** the command skips the edit even if a candidate source has the
+  same bytes as the originally installed file
 
 #### Scenario: Detect a changed local baseline
 

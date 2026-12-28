@@ -1072,7 +1072,8 @@ internal sealed class PackInstallationPlanner(
                     targetPath,
                     targetPathRelativeToProject,
                     strategy,
-                    CreateExternalProvenance(contentRoot, sourcePath)
+                    CreateExternalProvenance(contentRoot, sourcePath),
+                    isTemplate
                 ),
                 KeepsUnmanagedTarget: !existingTarget.Value
             )

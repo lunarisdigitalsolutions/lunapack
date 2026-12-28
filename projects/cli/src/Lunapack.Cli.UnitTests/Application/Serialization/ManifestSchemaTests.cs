@@ -114,6 +114,27 @@ public sealed class ManifestSchemaTests
     }
 
     [Test]
+    [Arguments("localResolvedPack", "localManifestSha256")]
+    [Arguments("managedFile", "localCopySourcePath")]
+    public async Task LockSchema_WhenLocalExportEvidenceIsOmitted_KeepsLegacyLocksValid(
+        string definition,
+        string property
+    )
+    {
+        using var schema = JsonDocument.Parse(
+            File.ReadAllText(
+                Path.Combine(AppContext.BaseDirectory, "TestData", "lunapack-lock.schema.json")
+            )
+        );
+        var entry = schema.RootElement.GetProperty("definitions").GetProperty(definition);
+
+        await Assert.That(entry.GetProperty("properties").TryGetProperty(property, out _)).IsTrue();
+        await Assert
+            .That(entry.GetProperty("required").EnumerateArray().Select(field => field.GetString()))
+            .DoesNotContain(property);
+    }
+
+    [Test]
     public async Task Scenario_OciLockSchema_RequiresSerializedProvenanceFields()
     {
         using var schema = JsonDocument.Parse(

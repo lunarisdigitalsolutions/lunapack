@@ -4,7 +4,6 @@ using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.ManagedFiles;
-using Lunapack.Cli.Packs.Manifest;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources.Git;
@@ -268,13 +267,10 @@ internal sealed class PackPatchExporter(
             );
         }
 
-        if (
-            pack.SourceIdentity is { Type: "local", Path: { } path }
-            && !CanReadLocalRelease(projectDirectory, path, pack.PackPath)
-        )
+        if (pack.SourceIdentity.Type is "local" && pack.LocalManifestSha256 is null)
         {
             return ManifestOperationResult<DiscoveredPack>.Failure(
-                "the locked local pack or manifest is missing or unsafe; restore it at the recorded path without symbolic links."
+                "this local lock predates source evidence; share the edit manually, or back it up and reinstall the original release before reapplying it."
             );
         }
 
@@ -284,8 +280,19 @@ internal sealed class PackPatchExporter(
             pack,
             state.EffectiveResourceLimits,
             catalogBudget,
-            requireExactRelease: true
+            requireExactRelease: true,
+            requireLocalManifestEvidence: true
         );
+        if (
+            pack.SourceIdentity.Type is "local"
+            && resolved.ErrorKind == ManifestOperationErrorKind.SourceIntegrityMismatch
+        )
+        {
+            return ManifestOperationResult<DiscoveredPack>.Failure(
+                "the local manifest does not match the locked manifest digest; restore the original pack.yml."
+            );
+        }
+
         if (
             resolved.Value is not { } baseline
             || baseline.SourceIdentity != pack.SourceIdentity
@@ -307,42 +314,11 @@ internal sealed class PackPatchExporter(
         )
         {
             return ManifestOperationResult<DiscoveredPack>.Failure(
-                "the exact locked release is unavailable; restore or unignore its configured source and recorded version, path, and pin."
+                "the exact locked release is unavailable; restore it at the recorded path without symbolic links, or check its configured source, version, pin, and ignore settings."
             );
         }
 
         return resolved;
-    }
-
-    private bool CanReadLocalRelease(string projectDirectory, string sourcePath, string packPath)
-    {
-        try
-        {
-            var sourceRoot = fileSystem.Path.GetFullPath(sourcePath, projectDirectory);
-            var packDirectory = fileSystem.Path.GetFullPath(packPath, sourceRoot);
-            var fromWorkspace = fileSystem.Path.GetRelativePath(projectDirectory, sourceRoot);
-            var insideWorkspace = ProjectPath
-                .NormalizeProjectRelativePath(fileSystem, projectDirectory, fromWorkspace)
-                .IsSuccess;
-            var boundary = insideWorkspace
-                ? projectDirectory
-                : fileSystem.Path.GetPathRoot(sourceRoot);
-            if (boundary is null)
-            {
-                return false;
-            }
-
-            EnsureNoRootAlias(sourceRoot);
-            EnsureNoAliasesBelow(boundary, sourceRoot);
-            EnsureNoAliasesBelow(sourceRoot, packDirectory);
-            var manifest = fileSystem.Path.Combine(packDirectory, PackManifestStore.FileName);
-            ProjectMutationPathSecurity.EnsureNoAliases(fileSystem, packDirectory, manifest);
-            return fileSystem.File.Exists(manifest);
-        }
-        catch (Exception exception) when (IsReadFailure(exception))
-        {
-            return false;
-        }
     }
 
     private void ExportPack(

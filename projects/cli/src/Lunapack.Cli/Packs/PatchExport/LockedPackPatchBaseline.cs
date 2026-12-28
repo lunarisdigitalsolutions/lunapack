@@ -21,6 +21,27 @@ internal sealed class LockedPackPatchBaseline(
         DiscoveredPack pack,
         IReadOnlyList<ProjectLockFile.ManagedFile> edits,
         ResourceLimits limits
+    ) =>
+        pack.LocalManifestSha256 is not null
+            ? edits.Select(file =>
+                (
+                    file,
+                    file.LocalCopySourcePath is { } path
+                        ? ManifestOperationResult<string>.Success(path)
+                        : ManifestOperationResult<string>.Failure(
+                            "the lock has no verified verbatim source path; templates are not exported. Share the edit manually if appropriate."
+                        )
+                )
+            )
+            : MapImmutableRelease(pack, edits, limits);
+
+    private IEnumerable<(
+        ProjectLockFile.ManagedFile File,
+        ManifestOperationResult<string> Source
+    )> MapImmutableRelease(
+        DiscoveredPack pack,
+        IReadOnlyList<ProjectLockFile.ManagedFile> edits,
+        ResourceLimits limits
     )
     {
         var declaredTargets = edits.Select(GetDeclaredTarget).ToHashSet(StringComparer.Ordinal);
