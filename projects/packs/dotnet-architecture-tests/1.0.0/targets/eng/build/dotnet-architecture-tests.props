@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(TestRole)' == 'architecture'">
+    <PackageReference Include="TngTech.ArchUnitNET.TUnit" Exclude="@(PackageReference)" />
+  </ItemGroup>
+</Project>

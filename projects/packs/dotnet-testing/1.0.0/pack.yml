@@ -1,0 +1,33 @@
+id: dotnet-testing
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Give each .NET test project a role from its name, wire TUnit, and run the tests from the root test task.
+tags: [dotnet, testing, tunit, composite]
+packs:
+  - id: dotnet-project
+    version: 1.0.0
+  - id: repository-tasks
+    version: 1.0.0
+managedFiles:
+  - source: targets/eng/build/dotnet-testing.props
+    target: eng/build/dotnet-testing.props
+  - source: targets/eng/packages/dotnet-testing.props
+    target: eng/packages/dotnet-testing.props
+  - source: targets/eng/tasks/test.d/40-dotnet-test.ps1
+    target: eng/tasks/test.d/40-dotnet-test.ps1
+  # Only the runner. The project or dotnet-sdk-10 owns the SDK version.
+  - source: fragments/global.json/dotnet-testing.json
+    target: global.json
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/.gitignore/dotnet-testing.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

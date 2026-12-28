@@ -1,0 +1,34 @@
+id: dotnet-mutation-tests
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check on demand with Stryker.NET whether the unit tests of a critical .NET project notice changed code.
+tags: [dotnet, testing, mutation, stryker, composite]
+packs:
+  - id: dotnet-testing
+    version: 1.0.0
+  - id: dotnet-tools
+    version: 1.0.0
+managedFiles:
+  - source: fragments/dotnet-tools.json/stryker.json
+    target: dotnet-tools.json
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/.gitignore/dotnet-mutation-tests.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+  # The project owns the settings. An existing file stays as it is.
+  - source: targets/stryker-config.json
+    target: stryker-config.json
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/eng/testing/mutation-tests.ps1
+    target: eng/testing/mutation-tests.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

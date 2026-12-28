@@ -27,7 +27,8 @@
     "stylelint.config.mjs",
     "vitest.config.mjs",
     "vitest.component.config.mjs",
-    "playwright.config.mjs"
+    "playwright.config.mjs",
+    "stryker-config.json"
   ],
   "parameters": {},
   "existingFiles": {
@@ -528,6 +529,88 @@
           "eng/testing/check-config.mjs",
           "eng/testing/install-browsers.mjs",
           "eng/tasks/init.d/60-playwright-browsers.ps1"
+        ]
+      }
+    ],
+    "foundation-dotnet-testing": [
+      {
+        "name": "default tier",
+        "installs": [
+          "eng/build/dotnet-testing.props",
+          "eng/packages/dotnet-testing.props",
+          "eng/tasks/test.d/40-dotnet-test.ps1",
+          "global.json",
+          "eng/build/dotnet-coverage.props",
+          "eng/testing/coverage.config",
+          "eng/tasks/test.d/45-dotnet-coverage.ps1"
+        ],
+        "omits": [
+          "eng/build/dotnet-integration-tests.props",
+          "eng/packages/dotnet-integration-tests.props",
+          "eng/testing/integration/DatabaseServer.cs",
+          "eng/testing/integration/DatabasePool.cs",
+          "eng/testing/integration/DatabaseTest.cs",
+          "eng/testing/integration/DatabaseApiTest.cs",
+          "eng/build/dotnet-architecture-tests.props",
+          "eng/packages/dotnet-architecture-tests.props",
+          "dotnet-tools.json",
+          "stryker-config.json",
+          "eng/testing/mutation-tests.ps1"
+        ]
+      },
+      {
+        "name": "tier=core",
+        "parameters": {
+          "tier": "core"
+        },
+        "installs": [
+          "eng/build/dotnet-testing.props",
+          "eng/packages/dotnet-testing.props",
+          "eng/tasks/test.d/40-dotnet-test.ps1",
+          "global.json",
+          "eng/build/dotnet-coverage.props",
+          "eng/testing/coverage.config",
+          "eng/tasks/test.d/45-dotnet-coverage.ps1",
+          "eng/build/dotnet-integration-tests.props",
+          "eng/packages/dotnet-integration-tests.props",
+          "eng/testing/integration/DatabaseServer.cs",
+          "eng/testing/integration/DatabasePool.cs",
+          "eng/testing/integration/DatabaseTest.cs",
+          "eng/testing/integration/DatabaseApiTest.cs",
+          "eng/build/dotnet-architecture-tests.props",
+          "eng/packages/dotnet-architecture-tests.props"
+        ],
+        "omits": [
+          "dotnet-tools.json",
+          "stryker-config.json",
+          "eng/testing/mutation-tests.ps1"
+        ]
+      },
+      {
+        "name": "tier=advanced with testDatabase=postgresql",
+        "parameters": {
+          "tier": "advanced",
+          "testDatabase": "postgresql"
+        },
+        "installs": [
+          "eng/build/dotnet-testing.props",
+          "eng/packages/dotnet-testing.props",
+          "eng/tasks/test.d/40-dotnet-test.ps1",
+          "global.json",
+          "eng/build/dotnet-coverage.props",
+          "eng/testing/coverage.config",
+          "eng/tasks/test.d/45-dotnet-coverage.ps1",
+          "eng/build/dotnet-integration-tests.props",
+          "eng/packages/dotnet-integration-tests.props",
+          "eng/testing/integration/DatabaseServer.cs",
+          "eng/testing/integration/DatabasePool.cs",
+          "eng/testing/integration/DatabaseTest.cs",
+          "eng/testing/integration/DatabaseApiTest.cs",
+          "eng/build/dotnet-architecture-tests.props",
+          "eng/packages/dotnet-architecture-tests.props",
+          "dotnet-tools.json",
+          "stryker-config.json",
+          "eng/testing/mutation-tests.ps1"
         ]
       }
     ]

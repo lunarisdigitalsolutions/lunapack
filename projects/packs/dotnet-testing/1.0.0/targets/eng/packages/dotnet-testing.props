@@ -1,0 +1,6 @@
+<Project>
+  <!-- A version that Directory.Packages.props already has wins. -->
+  <ItemGroup>
+    <PackageVersion Include="TUnit" Version="1.95.6" Exclude="@(PackageVersion)" />
+  </ItemGroup>
+</Project>
