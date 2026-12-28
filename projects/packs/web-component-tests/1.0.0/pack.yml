@@ -1,0 +1,31 @@
+id: web-component-tests
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Add component tests with jsdom and Testing Library to the Vitest tests, with a place for the plugin of your framework.
+tags: [web, testing, components, vitest, testing-library]
+packs:
+  - id: web-vitest
+    version: 1.0.0
+managedFiles:
+  # The project owns this file, because the plugin of its framework goes here.
+  - source: targets/vitest.component.config.mjs
+    target: vitest.component.config.mjs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  # A sample. The project changes or deletes it.
+  - source: targets/tests/component/sample.component.test.mjs
+    target: tests/component/sample.component.test.mjs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: fragments/package.json/web-component-tests.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
