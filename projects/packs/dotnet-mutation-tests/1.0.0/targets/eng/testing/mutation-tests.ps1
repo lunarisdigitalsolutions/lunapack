@@ -33,6 +33,8 @@ $arguments = @(
     '--config-file', (Join-Path $root 'stryker-config.json')
     '--output', (Join-Path $root "artifacts/mutation/$($file.BaseName)")
     '--skip-version-check'
+    # Without it, failing tests can end in a score of 100 % and exit code 0.
+    '--break-on-initial-test-failure'
 )
 if ($Project) { $arguments += '--project', $Project }
 

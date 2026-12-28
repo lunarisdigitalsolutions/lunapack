@@ -531,8 +531,15 @@ public class LayerTests
     )
     assert.ok(statuses.includes('Killed'), String(statuses))
     assert.ok(statuses.includes('Survived'), String(statuses))
+    // A failing test is not a failed build, and both fail the run.
+    write('src/Shop/Price.cs', price.replace('0.9m', '0.8m'))
+    const failing = mutation({ fails: true })
+    assert.match(failing, /initial test/i)
+    assert.doesNotMatch(failing, /error CS\d+/)
     write('src/Shop/Price.cs', 'broken')
-    mutation({ fails: true })
+    const unbuildable = mutation({ fails: true })
+    assert.match(unbuildable, /error CS\d+/)
+    assert.doesNotMatch(unbuildable, /initial test/i)
     write('src/Shop/Price.cs', price)
 
     // A selected role without a project, and a project without a test, fail.
