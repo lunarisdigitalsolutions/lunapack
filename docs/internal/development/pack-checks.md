@@ -20,6 +20,24 @@ catalog folder, and the output file. A repository whose packs depend on another
 catalog names that catalog in `externalCatalog`; the generator then marks those
 dependencies.
 
+## Direct installability
+
+Decide for every new pack whether it is directly installable, with the
+[criteria for pack authors](../../developer/packs/reference/manifest.md#decide-whether-a-pack-is-directly-installable).
+Installable is the default. The checks below only prove that a hidden pack can
+be reached; whether hiding it makes sense is a review question:
+
+- Name the smallest directly installable pack that includes the hidden pack,
+  and count what else that pack installs. If a user would not want the rest,
+  keep the pack installable.
+- Examples that stay hidden: `web-task-helpers` (shared functions),
+  `github-publish-changed-packs` (script of the publishing workflows), and
+  `lint-staged-json` (one line that `lint-staged-quality` covers).
+- Examples that stay installable: `lint-staged-typescript` and
+  `lint-staged-csharp`, because the packs that include them add many others.
+
+See [ADR-0137](../architecture/adr/0137-keep-packs-directly-installable-by-default.md).
+
 ## Composite fixture tests
 
 `scripts/packs/tests/composites.test.mjs` installs every composite that is
