@@ -128,7 +128,7 @@ runs:
     - name: Set up the SDK pinned by the .NET repository pack
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
-        dotnet-version: '10.0.405'
+        global-json-file: projects/packs/dotnet-sdk-10/1.0.0/fragments/global.json/dotnet-sdk-10.json
 
     - name: Test .NET hardening packs
       shell: bash
