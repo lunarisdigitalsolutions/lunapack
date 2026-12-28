@@ -135,6 +135,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0129](0129-compose-starters-from-released-parts-and-select-them-by-tier.md)       | Compose `starter-` composites from released packs; select parts by tier or parameter.   |
 | [ADR-0130](0130-emit-lifecycle-dry-run-plans-as-json.md)                               | Emit pack install, update and uninstall dry runs as versioned JSON plans.               |
 | [ADR-0131](0131-test-the-native-binary-and-collect-coverage-on-one-platform.md)        | Run process tests on the published binary, and collect coverage on Linux x64 only.      |
+| [ADR-0132](0132-build-the-website-catalog-from-pack-manifests.md)                      | Generate public pack discovery and detail pages from manifests during the site build.   |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

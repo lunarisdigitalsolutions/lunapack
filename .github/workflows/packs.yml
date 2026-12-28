@@ -10,6 +10,9 @@ on:
       - '.github/actions/packs/catalog/**'
       - '.github/workflows/packs.yml'
       - 'scripts/packs/**'
+      - 'projects/website/src/scripts/catalog-parameters.mjs'
+      - 'projects/website/src/scripts/prepare-pack-catalog*.mjs'
+      - 'projects/website/src/packs/when-to-use.json'
       - 'CATALOG.md'
 
 permissions:
