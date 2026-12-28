@@ -6,8 +6,8 @@ The packs that LunaPack maintains in `projects/packs`. See [Pack scope, taxonomy
 
 This file is generated from the pack manifests. Run `node scripts/packs/generate-catalog.mjs` after you change a manifest.
 
-- Packs: 103 (105 releases)
-- Composites: 57
+- Packs: 105 (107 releases)
+- Composites: 59
 - Parts: 46
 - Not directly installable: 15
 
@@ -53,6 +53,8 @@ No pack uses the `adopt-` prefix yet.
 | `dotnet-project`                     | 1.0.0          | Apply shared .NET build and package-management policy.                                                                                | Composite | Yes                  | `dotnet-build-config@1.0.0`, `dotnet-central-package-management@1.0.0`                                                                                                                        |
 | `dotnet-repository`                  | 1.0.0          | Apply an opinionated .NET 10 repository foundation.                                                                                   | Composite | Yes                  | `repository-gitignore@1.0.0`, `dotnet-gitignore@1.0.0`, `dotnet-sdk-10@1.0.0`, `dotnet-editorconfig@1.0.0`, `dotnet-csharpier@1.0.0`, `dotnet-project@1.0.0`, `dotnet-vscode-workspace@1.0.0` |
 | `github-acr-publish-workflow`        | 1.0.0          | Publish changed LunaPack directories to Azure Container Registry with GitHub OIDC.                                                    | Composite | Yes                  | `github-publish-changed-packs@1.0.0`                                                                                                                                                          |
+| `github-ci-documentation`            | 1.0.0          | Run the repository lint task on documentation pull requests alongside formatting and the shared required check.                       | Composite | Yes                  | `github-format-check@1.0.0`, `github-required-check@1.0.0`                                                                                                                                    |
+| `github-ci-web`                      | 1.0.0          | Lint, test and build a web project on pull requests, then run core browser tests and keep their reports.                              | Composite | Yes                  | `github-format-check@1.0.0`, `github-required-check@1.0.0`                                                                                                                                    |
 | `github-commitlint-workflow`         | 1.0.0          | Validate conventional pull request titles with GitHub Actions.                                                                        | Composite | Yes                  | `repository-commitlint@1.0.0`                                                                                                                                                                 |
 | `github-copilot-dotnet-instructions` | 1.0.0          | Add scoped GitHub Copilot instructions for C# and .NET project files.                                                                 | Composite | Yes                  | `docs-clean-code-guidelines@1.0.0`, `dotnet-csharp-guidelines@1.0.0`                                                                                                                          |
 | `github-dependency-scan-workflow`    | 1.0.0          | Check dependencies for known vulnerabilities on every pull request and once a day in GitHub Actions.                                  | Composite | Yes                  | `security-dependency-scan@1.0.0`                                                                                                                                                              |
