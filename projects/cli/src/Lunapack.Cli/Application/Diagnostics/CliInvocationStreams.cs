@@ -34,11 +34,11 @@ internal sealed record CliInvocationStreams(
     {
         var output = commandOutput ?? Console.Out;
         var rawError = commandError ?? Console.Error;
-        var isSbomCommand =
-            CliOutputFormatOption.TryGetCommand(args, out var requestedCommand)
-            && string.Equals(requestedCommand, "sbom", StringComparison.Ordinal);
+        CliOutputFormatOption.TryGetCommand(args, out var requestedCommand);
+        var isSbomCommand = string.Equals(requestedCommand, "sbom", StringComparison.Ordinal);
         var routesDiagnosticsToError =
-            isSbomCommand || CliOutputFormatOption.RoutesDiagnosticsToError(args);
+            requestedCommand is "sbom" or "export-patch"
+            || CliOutputFormatOption.RoutesDiagnosticsToError(args);
         var diagnosticOutput = routesDiagnosticsToError
             ? new CliSanitizingTextWriter(rawError)
             : rawError;

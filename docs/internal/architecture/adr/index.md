@@ -138,6 +138,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0132](0132-build-the-website-catalog-from-pack-manifests.md)                      | Generate public pack discovery and detail pages from manifests during the site build.                        |
 | [ADR-0133](0133-let-the-web-foundation-choose-a-language.md)                           | Give the web foundation a second parameter, `language`, and keep web tool configuration in the `web` family. |
 | [ADR-0134](0134-select-web-tests-by-file-name-and-environment.md)                      | Select web tests by file name, and run tests with outside dependencies only on request.                      |
+| [ADR-0135](0135-export-local-edits-against-verified-pack-releases.md)                  | Export local edits as patches against verified pack releases.                                                |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

@@ -1,0 +1,244 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
+
+[Property("FileSystem", "Real")]
+public sealed class ExportPatchProcessTests
+{
+    [Test]
+    public async Task Export_RoundTripsRemappedEditAgainstPackSource()
+    {
+        using var workspace = new TestWorkspace();
+        using var recipient = new TestWorkspace();
+        const string middle = "one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\n";
+        const string baseline = "first\r\nold\r\n" + middle + "last";
+        const string edited = "first\r\nnew é\r\n" + middle + "last\r\n";
+        var source = await InstallAsync(workspace.Path, baseline);
+        var target = Path.Combine(workspace.Path, "local name.txt");
+        await File.WriteAllTextAsync(target, edited);
+        var before = WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(workspace.Path));
+
+        var first = await RunAsync(workspace.Path, "export-patch", "example");
+        var second = await RunAsync(workspace.Path, "export-patch");
+
+        await Assert.That(first.StandardOutput).IsEqualTo(second.StandardOutput);
+        await Assert.That(first.StandardOutput).Contains("LunaPack: example@1.0.0");
+        await Assert.That(first.StandardOutput).Contains("LunaPack-Baseline-SHA256:");
+        await Assert.That(first.StandardOutput).DoesNotContain("local name.txt");
+        await Assert.That(first.StandardOutput).DoesNotContain("four");
+        await Assert.That(first.StandardError).IsEmpty();
+        await Assert
+            .That(WorkspaceSnapshot.Format(WorkspaceSnapshot.ReadProject(workspace.Path)))
+            .IsEqualTo(before);
+        await Assert.That(await File.ReadAllTextAsync(source)).IsEqualTo(baseline);
+
+        await RunGitAsync(recipient.Path, "init");
+        var recipientPack = Directory.CreateDirectory(
+            Path.Combine(recipient.Path, "pack directory")
+        );
+        var receivedFile = Path.Combine(recipientPack.FullName, "pack café.txt");
+        await File.WriteAllTextAsync(receivedFile, baseline);
+        await File.WriteAllTextAsync(
+            Path.Combine(recipient.Path, "received.patch"),
+            first.StandardOutput
+        );
+        await RunGitAsync(recipient.Path, "apply", "--directory=pack directory", "received.patch");
+        await Assert
+            .That(Convert.ToHexString(await File.ReadAllBytesAsync(receivedFile)))
+            .IsEqualTo(Convert.ToHexString(Encoding.UTF8.GetBytes(edited)));
+    }
+
+    [Test]
+    public async Task Export_SkipsChangedMutableBaselineAndProjectDeletion()
+    {
+        using var workspace = new TestWorkspace();
+        var source = await InstallAsync(workspace.Path, "original baseline");
+        var target = Path.Combine(workspace.Path, "local name.txt");
+        await File.WriteAllTextAsync(source, "wrong replacement baseline");
+        await File.WriteAllTextAsync(target, "local change");
+
+        var drift = await RunAsync(workspace.Path, "export-patch", "example");
+
+        await Assert.That(drift.StandardOutput).IsEmpty();
+        await Assert.That(drift.StandardError).Contains("locked digest");
+        await Assert.That(drift.StandardError).DoesNotContain("wrong replacement baseline");
+
+        File.Delete(target);
+        var deletion = await RunAsync(workspace.Path, "export-patch");
+
+        await Assert.That(deletion.StandardOutput).IsEmpty();
+        await Assert.That(deletion.StandardError).Contains("deletion");
+        await Assert.That(File.Exists(target)).IsFalse();
+    }
+
+    [Test]
+    public async Task Export_DoesNotUseTheSameReleaseFromADifferentPackPath()
+    {
+        using var workspace = new TestWorkspace();
+        await InstallAsync(workspace.Path, "original baseline");
+        var catalog = Path.Combine(workspace.Path, "catalog");
+        Directory.Move(Path.Combine(catalog, "example"), Path.Combine(catalog, "relocated"));
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.Path, "local name.txt"),
+            "local change"
+        );
+
+        var patch = await RunAsync(workspace.Path, "export-patch");
+
+        await Assert.That(patch.StandardOutput).IsEmpty();
+        await Assert.That(patch.StandardError).Contains("at the recorded path");
+    }
+
+    private static async Task<string> InstallAsync(string workspace, string baseline)
+    {
+        var source = await CreatePackAsync(Path.Combine(workspace, "catalog"), baseline);
+        await RunAsync(workspace, "init");
+        await RunAsync(workspace, "sources", "add", "local", "catalog", "catalog");
+        await RunAsync(
+            workspace,
+            "install",
+            "example",
+            "--remap-file",
+            "declared.txt=local name.txt"
+        );
+        return source;
+    }
+
+    [Test]
+    public async Task Export_UsesLockedGitCommitAfterTheRefMoves()
+    {
+        using var workspace = new TestWorkspace();
+        using var repository = new TestWorkspace();
+        await RunGitAsync(repository.Path, "init", "-b", "main");
+        var source = await CreatePackAsync(repository.Path, "original baseline");
+        await RunGitAsync(repository.Path, "add", ".");
+        await CommitAsync(repository.Path, "Publish first version");
+        var lockedCommit = (await RunGitAsync(repository.Path, "rev-parse", "HEAD")).Trim();
+        await RunAsync(workspace.Path, "init");
+        await RunAsync(
+            workspace.Path,
+            "sources",
+            "add",
+            "git",
+            "catalog",
+            repository.Path,
+            "--ref",
+            "main"
+        );
+        await RunAsync(workspace.Path, "install", "example");
+
+        await File.WriteAllTextAsync(source, "new upstream content");
+        await RunGitAsync(repository.Path, "add", ".");
+        await CommitAsync(repository.Path, "Amend the same advertised version");
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "declared.txt"), "local change");
+
+        var patch = await RunAsync(workspace.Path, "export-patch");
+
+        await Assert.That(patch.StandardOutput).Contains($"LunaPack-Commit: {lockedCommit}");
+        await Assert.That(patch.StandardOutput).Contains("-original baseline\n");
+        await Assert.That(patch.StandardOutput).Contains("+local change\n");
+        await Assert.That(patch.StandardOutput).DoesNotContain("new upstream content");
+        await Assert.That(patch.StandardOutput).DoesNotContain(repository.Path);
+    }
+
+    [Test]
+    public async Task Export_SkipsBinaryOversizedAndRenderedFilesAndKeepsEligibleEdit()
+    {
+        using var workspace = new TestWorkspace();
+        var catalog = Path.Combine(workspace.Path, "catalog");
+        var source = await CreatePackAsync(catalog, "baseline text");
+        var pack = Path.GetDirectoryName(source) ?? throw new InvalidOperationException();
+        await File.WriteAllTextAsync(Path.Combine(pack, "template.txt"), "baseline template");
+        await File.WriteAllTextAsync(Path.Combine(pack, "binary.txt"), "baseline binary");
+        await File.WriteAllTextAsync(Path.Combine(pack, "large.txt"), "baseline large");
+        await File.AppendAllTextAsync(
+            Path.Combine(pack, "pack.yml"),
+            "\n  - path: template.txt\n    target: template.txt\n    template: true\n"
+                + "  - path: binary.txt\n    target: binary.txt\n"
+                + "  - path: large.txt\n    target: large.txt\n"
+        );
+        await RunAsync(workspace.Path, "init");
+        await RunAsync(workspace.Path, "sources", "add", "local", "catalog", "catalog");
+        await RunAsync(workspace.Path, "install", "example");
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "declared.txt"), "local change");
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.Path, "template.txt"),
+            "private rendered value"
+        );
+        await File.WriteAllBytesAsync(Path.Combine(workspace.Path, "binary.txt"), [0, 0xFF]);
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.Path, "large.txt"),
+            new string('x', 1024 * 1024 + 1)
+        );
+
+        var patch = await RunAsync(workspace.Path, "export-patch");
+
+        await Assert.That(patch.StandardOutput).Contains("+local change\n");
+        await Assert.That(patch.StandardOutput).DoesNotContain("template.txt");
+        await Assert.That(patch.StandardOutput).DoesNotContain("binary.txt");
+        await Assert.That(patch.StandardOutput).DoesNotContain("large.txt");
+        await Assert.That(patch.StandardOutput).DoesNotContain("private rendered value");
+        await Assert.That(patch.StandardError).DoesNotContain("private rendered value");
+        await Assert.That(patch.StandardError).Contains("templates are not exported");
+        await Assert.That(patch.StandardError).Contains("binary or non-UTF-8");
+        await Assert.That(patch.StandardError).Contains("byte limit");
+    }
+
+    private static async Task<string> CreatePackAsync(string catalog, string baseline)
+    {
+        var pack = Directory.CreateDirectory(Path.Combine(catalog, "example"));
+        var source = Path.Combine(pack.FullName, "pack café.txt");
+        await File.WriteAllTextAsync(source, baseline);
+        await File.WriteAllTextAsync(
+            Path.Combine(pack.FullName, "pack.yml"),
+            """
+            id: example
+            version: 1.0.0
+            license: MIT
+            author: LunaPack Tests
+            managedFiles:
+              - path: pack café.txt
+                target: declared.txt
+            """
+        );
+        return source;
+    }
+
+    private static Task<string> CommitAsync(string repository, string subject) =>
+        RunGitAsync(
+            repository,
+            "-c",
+            "user.name=LunaPack Tests",
+            "-c",
+            "user.email=luna@example.test",
+            "-c",
+            "commit.gpgSign=false",
+            "commit",
+            "-m",
+            subject
+        );
+
+    private static async Task<string> RunGitAsync(string directory, params string[] arguments)
+    {
+        var info = new ProcessStartInfo("git") { WorkingDirectory = directory };
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        var result = await TestProcess.RunAsync(info);
+        await Assert.That(result.ExitCode).IsEqualTo(0).Because(result.StandardError);
+        return result.StandardOutput;
+    }
+
+    private static async Task<CliResult> RunAsync(string workspace, params string[] arguments)
+    {
+        var result = await CliProcess.InvokeAsync(workspace, arguments);
+        await Assert
+            .That(result.ExitCode)
+            .IsEqualTo(0)
+            .Because($"{result.StandardOutput}{result.StandardError}");
+        return result;
+    }
+}

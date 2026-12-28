@@ -27,6 +27,7 @@ commands for the current workspace stage.
 | [Move](commands/mv.md)                 | `luna mv`                                                        |
 | [Links](commands/links.md)             | `luna links`                                                     |
 | [Audit](commands/audit.md)             | `luna audit`                                                     |
+| [Export a patch](#export-patch)        | `luna export-patch [<pack-id>]`                                  |
 | [SBOM](commands/sbom.md)               | `luna sbom`                                                      |
 | [Hook history](commands/hooks.md)      | `luna hooks history`                                             |
 | [Completions](commands/completions.md) | `luna completions`                                               |
@@ -389,6 +390,35 @@ Actions](../advanced/publish-private-packs.md).
 - `luna hooks history [--limit <count>]`: Shows recent local lifecycle script
   attempts newest first. It is read-only, displays 20 entries by default, and
   accepts limits from 1 through 100.
+
+## Export patch
+
+`luna export-patch [<pack-id>]` writes local edits to installed packs as a
+UTF-8 unified patch on standard output. Give a pack ID to select one installed
+pack, including a dependency. Omit it to inspect all installed packs. See
+[Share a local edit with its pack author](../advanced/audit-and-recover.md#share-a-local-edit-with-its-pack-author)
+for an example.
+
+Each file diff uses the source path relative to its pack directory. Its
+`LunaPack` header identifies the owning pack and locked version,
+`LunaPack-Baseline-SHA256` identifies the original file bytes, and
+`LunaPack-Commit` or `LunaPack-Manifest-Digest` identifies a pinned Git or OCI
+release when applicable. The command reads the effective locked workspace
+target, even if it was moved or remapped. It verifies the original bytes
+against the lock before writing a diff.
+
+Only unambiguous, verbatim copies of UTF-8 files from within the pack are
+eligible. Both the original and the edited file must be at most 1 MiB or the
+configured rendered-file limit if lower. Binary files, templates, external
+files, merge and shared targets, deletions, unsafe paths, and diffs exceeding
+the line comparison limit are skipped. The exact locked source and release
+must be available; newer releases cannot serve as baselines.
+
+Skips are explained on standard error. Exit `0` means the export ran; the
+patch can be empty or partial. An unknown pack ID or unreadable workspace state
+returns `1`. The export runs no lifecycle hooks and does not change project
+files or the lock. Resolving a pinned release can contact the configured source
+and populate local caches.
 
 ## Machine-readable command output
 

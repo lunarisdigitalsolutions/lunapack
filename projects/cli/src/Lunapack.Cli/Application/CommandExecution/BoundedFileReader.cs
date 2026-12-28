@@ -18,6 +18,16 @@ internal static class BoundedFileReader
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(byteLimit);
 
         using var input = fileSystem.File.OpenRead(path);
+        return ReadBytes(input, byteLimit, inputName);
+    }
+
+    public static ManifestOperationResult<byte[]> ReadBytes(
+        Stream input,
+        long byteLimit,
+        string inputName
+    )
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(byteLimit);
         using var buffer = new MemoryStream();
         var readBuffer = new byte[81_920];
         long bytesRead = 0;

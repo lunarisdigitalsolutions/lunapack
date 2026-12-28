@@ -19,6 +19,7 @@ using Lunapack.Cli.Packs.Commands;
 using Lunapack.Cli.Packs.ExternalSources;
 using Lunapack.Cli.Packs.Lifecycle;
 using Lunapack.Cli.Packs.Manifest;
+using Lunapack.Cli.Packs.PatchExport;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Packs.Publishing;
 using Lunapack.Cli.Packs.Validation;
@@ -438,7 +439,7 @@ internal sealed class CliApplication(
             workspaceOption,
             console
         );
-        AddAuditAndSbomCommands(
+        AddReportingCommands(
             rootCommand,
             fileSystem,
             services,
@@ -1112,27 +1113,29 @@ internal sealed class CliApplication(
         LifecycleHookHistoryStore lifecycleHookHistoryStore
     )
     {
+        var packMaterializer = new GitPackMaterializer(
+            fileSystem,
+            gitProcessRunner,
+            console,
+            transportPolicy,
+            ociPackSource: ociPackSource,
+            packContentCache: new PackContentCache(fileSystem, userSettingsStore.SettingsDirectory)
+        );
+        var installationPlanner = new PackInstallationPlanner(
+            fileSystem,
+            new PackTemplateRenderer(fileSystem)
+        );
         var packLifecycleService = new PackLifecycleService(
             fileSystem,
             new CompositePackGraphResolver(packCatalog),
-            new PackInstallationPlanner(fileSystem, new PackTemplateRenderer(fileSystem)),
+            installationPlanner,
             new PackUpdatePlanner(fileSystem),
             new PackUpdateTransaction(fileSystem, console),
             projectStateStore,
             console,
             transportPolicy,
             new LifecycleHookPolicyStore(fileSystem, userSettingsStore.SettingsDirectory),
-            new GitPackMaterializer(
-                fileSystem,
-                gitProcessRunner,
-                console,
-                transportPolicy,
-                ociPackSource: ociPackSource,
-                packContentCache: new PackContentCache(
-                    fileSystem,
-                    userSettingsStore.SettingsDirectory
-                )
-            ),
+            packMaterializer,
             configuredHookAuthorizer: new LifecycleHookAuthorizer(
                 userSettingsStore,
                 new TrustPolicy(fileSystem),
@@ -1155,13 +1158,8 @@ internal sealed class CliApplication(
                 transportPolicy,
                 console
             ),
-            configuredExternalSourceConsentCoordinator: new ExternalSourceConsentCoordinator(
-                console.IsInteractive
-                    ? new ConsoleExternalSourceApprover(console)
-                    : new DenyExternalSourceApprover(),
-                console.IsInteractive
-                    ? new ConsoleExternalSourceIdentifierPrompter(console)
-                    : new DenyExternalSourceIdentifierPrompter()
+            configuredExternalSourceConsentCoordinator: CreateExternalSourceConsentCoordinator(
+                console
             ),
             configuredSourceIgnoreService: sourceIgnoreService
         );
@@ -1183,9 +1181,28 @@ internal sealed class CliApplication(
                 new ConsoleSourceSwitchConfirmer(console),
                 sourceIgnoreService
             ),
-            updateSelectionService
+            updateSelectionService,
+            new PackPatchExporter(
+                fileSystem,
+                projectStateStore,
+                packCatalog,
+                packMaterializer,
+                installationPlanner
+            )
         );
     }
+
+    private static ExternalSourceConsentCoordinator CreateExternalSourceConsentCoordinator(
+        CliConsole console
+    ) =>
+        new(
+            console.IsInteractive
+                ? new ConsoleExternalSourceApprover(console)
+                : new DenyExternalSourceApprover(),
+            console.IsInteractive
+                ? new ConsoleExternalSourceIdentifierPrompter(console)
+                : new DenyExternalSourceIdentifierPrompter()
+        );
 
     private static void AddProjectCommands(
         RootCommand rootCommand,
@@ -1401,7 +1418,7 @@ internal sealed class CliApplication(
             ).CreateCommand(projectDirectory, workspaceOption)
         );
 
-    private static void AddAuditAndSbomCommands(
+    private static void AddReportingCommands(
         RootCommand rootCommand,
         IFileSystem fileSystem,
         CommandServices services,
@@ -1412,6 +1429,12 @@ internal sealed class CliApplication(
         CliConsole console
     )
     {
+        rootCommand.Add(
+            new ExportPatchCommandHandler(
+                services.LifecycleServices.PackPatchExporter,
+                services.WorkspaceDirectoryResolver
+            ).CreateCommand(projectDirectory, workspaceOption)
+        );
         AddAuditCommand(
             rootCommand,
             fileSystem,
@@ -1529,7 +1552,8 @@ internal sealed class CliApplication(
     private sealed record LifecycleServices(
         PackLifecycleService PackLifecycleService,
         PackUpdateService PackUpdateService,
-        PackUpdateSelectionService PackUpdateSelectionService
+        PackUpdateSelectionService PackUpdateSelectionService,
+        PackPatchExporter PackPatchExporter
     );
 
     private sealed record CommandServices(
