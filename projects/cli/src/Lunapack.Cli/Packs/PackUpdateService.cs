@@ -137,6 +137,7 @@ internal sealed class PackUpdateService(
         }
 
         var cachedPromptParameters = CachePromptedParameters(promptParameters);
+        options = options with { ReportRetainedRoot = CreateRetainedRootReporter() };
 
         return packReference is { } reference
             ? await UpdateNamedAsync(
@@ -420,6 +421,22 @@ internal sealed class PackUpdateService(
             cancellationToken: cancellationToken
         );
         return result with { ProposedSourceSwitch = dryRun ? update.SourceSwitch : null };
+    }
+
+    private Action<DiscoveredPack> CreateRetainedRootReporter()
+    {
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        return pack =>
+        {
+            if (reported.Add(pack.Manifest.Id))
+            {
+                console.Warning(
+                    $"Keeping '{pack.Manifest.Id}@{pack.Manifest.Version}' from its locked source '{pack.SourceName}'. "
+                        + "It is still requested in lunapack.yml but is no longer directly installable. "
+                        + $"Run 'luna uninstall {pack.Manifest.Id}' if you no longer want it as a direct request."
+                );
+            }
+        };
     }
 
     private static UpdateOutcome CreateNamedOutcome(
@@ -1115,6 +1132,7 @@ internal sealed class PackUpdateService(
             AcceptSources = acceptSources,
             RemoveModified = options.RemoveModified,
             Trace = options.Trace,
+            ReportRetainedRoot = options.ReportRetainedRoot,
         };
 
     private static IReadOnlyList<ProjectConfiguration.RequestedPack> ApplySavedRemapping(

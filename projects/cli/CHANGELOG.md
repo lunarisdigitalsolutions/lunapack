@@ -76,6 +76,11 @@ Update this section before creating a release tag.
 
 ### Fixed
 
+- `luna update`, `luna update <pack>`, and `luna update --prompt` no longer fail
+  when the installed release of another requested pack becomes dependency-only
+  (`directInstallable: false`). Luna warns and keeps that pack at its locked
+  version and source. `luna outdated` can now also check external sources in this
+  case. Requesting a dependency-only version explicitly still fails.
 - A rejected JSON update plan now retains a selected pack source switch and its
   confirmation warning alongside the reason for rejection.
 - Rejected JSON install and update plans retain hook dispositions when the

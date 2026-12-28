@@ -1,3 +1,4 @@
+using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.Planning;
 
 namespace Lunapack.Cli.Packs;
@@ -19,6 +20,8 @@ internal sealed record PackUpdateOptions
     public bool RemoveModified { get; init; }
 
     public bool AllowHiddenCharacters { get; init; }
+
+    public Action<DiscoveredPack>? ReportRetainedRoot { get; init; }
 
     public PackPlanTrace? Trace { get; init; }
 
