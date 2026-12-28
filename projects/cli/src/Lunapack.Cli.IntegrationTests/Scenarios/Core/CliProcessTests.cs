@@ -3106,7 +3106,9 @@ public sealed class CliProcessTests
             ("husky-lint-staged-dotnet-quality", "1.0.0"),
             ("repository-license-mit", "1.0.0"),
             ("lint-staged", "1.0.0"),
+            ("lint-staged-csharp", "1.0.0"),
             ("lint-staged-dotnet-quality", "1.0.0"),
+            ("lint-staged-markdown", "1.0.0"),
             ("lint-staged-quality", "1.0.0"),
             ("lunapack-luna-cli", "1.0.0"),
             ("docs-madr-template", "1.0.0"),
@@ -3117,16 +3119,15 @@ public sealed class CliProcessTests
             ("repository-documentation-quality", "1.0.0"),
         ];
 
+    // The test compares the first 20 characters, so lint-staged-markdownlint
+    // cannot be told apart from the installable lint-staged-markdown.
     private static IReadOnlyList<string> GetDependencyOnlyPackIds() =>
         [
             "dotnet-csharp-editorconfig",
             "github-publish-changed-packs",
-            "lint-staged-csharp",
             "lint-staged-css",
             "lint-staged-html",
             "lint-staged-json",
-            "lint-staged-markdown",
-            "lint-staged-markdownlint",
             "lint-staged-scss",
             "lint-staged-yaml",
         ];
