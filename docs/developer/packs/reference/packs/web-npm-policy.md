@@ -37,6 +37,10 @@ names the versions that the tools of the web packs support:
 `^22.22.2 || ^24.15.0 || >=26.0.0`. `packageManager` names npm 11.21.3, which
 is part of Node.js 26. npm itself does not enforce that field.
 
+A repository that pins Node.js in `.node-version` also gets `.nvmrc`, and the
+two pins can disagree. Keep one: delete `.nvmrc` and keep `.node-version`, or
+the other way round. If a tool needs both, give them the same version.
+
 ## What enforces the wait of five days
 
 npm enforces it in `npm install` and `npm update`, from version 11.10.0 on.
@@ -55,7 +59,7 @@ A version that is too new ends the install with `ETARGET`, also when
 For a security fix that cannot wait, pass `--min-release-age=0` to that one
 install. To exempt your own packages, add
 `min-release-age-exclude=@your-scope/*` to `.npmrc` outside the marked
-section.
+section. `min-release-age-exclude` needs npm 11.17.0 or later.
 
 ## Install scripts
 
@@ -63,12 +67,13 @@ When an install stops with `ESTRICTALLOWSCRIPTS`, read the script of the
 package that npm names. Then record your decision, and commit `package.json`:
 
 ```powershell
-npm install-scripts approve esbuild
-npm install-scripts deny esbuild
+npm approve-scripts esbuild
+npm deny-scripts esbuild
 ```
 
 This setting needs npm 11.16.0 or later. An older npm ignores it and runs the
-scripts.
+scripts. From npm 11.18.0, the same commands are also available as
+`npm install-scripts approve` and `npm install-scripts deny`.
 
 ## Check the installed packages
 

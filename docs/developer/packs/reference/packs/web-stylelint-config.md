@@ -38,3 +38,12 @@ keep only one of the two configurations. Versions of the same packages in
 
 The keys in `package.json`, and a `stylelint.config.mjs` that existed before.
 Uninstall stops when you edited the file that the pack created.
+
+Luna does not remove merged JSON values. If `lint-staged` in `package.json`
+runs `stylelint`, for example because
+[`foundation-web-quality`](foundation-web-quality.md) added the entries
+`*.css` and `*.scss`, **remove those entries or take `stylelint` out of
+them, or commits of these files fail** without a configuration file. Then
+remove `stylelint`, `stylelint-config-standard`, and
+`stylelint-config-standard-scss` from `devDependencies`, unless you use them
+yourself.

@@ -30,7 +30,7 @@ and scripts for development only, and no code that runs in your application.
 | Requirement | Version                               | Needed by                         |
 | ----------- | ------------------------------------- | --------------------------------- |
 | Node.js     | 22.22.2, 24.15.0, or 26.0.0 and later | Stylelint and html-validate       |
-| npm         | 11.10.0 or later                      | The wait of five days             |
+| npm         | 11.16.0 or later                      | The install script review         |
 | PowerShell  | 7 or later                            | The root task scripts             |
 | Git         | Any                                   | The hooks and the scopes of tasks |
 
@@ -138,3 +138,37 @@ that existed before the install stay.
 Uninstall stops and changes nothing when you edited a file that Luna created,
 which is normal for `eslint.config.mjs`. Save your version, restore the file
 to its content right after the install, uninstall, and put your version back.
+
+### Clean up `package.json` so that commits keep working
+
+Luna does not remove merged JSON values. When the pre-commit hook stays, for
+example because `starter-repository` is installed, `lint-staged` still runs
+ESLint and Stylelint, whose configuration files are gone. **A commit with a
+JavaScript, TypeScript, CSS, or SCSS file then fails**, for example with
+"ESLint couldn't find an eslint.config.* file".
+
+Remove these entries from `lint-staged` in `package.json`:
+
+- `*.{js,mjs,cjs,jsx}`
+- `*.{ts,tsx,mts,cts}` (only with `language=typescript`)
+- `*.css`
+- `*.scss`
+
+If a CSS or SCSS entry ran Prettier before the install, set it back to
+`prettier --write` instead. The `*.html` entry runs only Prettier. The
+`*.md` entry runs cspell, which keeps working while
+[`docs-cspell`](docs-cspell.md) is installed. Remove it if you no longer use
+cspell.
+
+Then remove these from `devDependencies`, unless you use them yourself, and
+run `npm install`:
+
+- `eslint`, `@eslint/js`,
+  `@eslint-community/eslint-plugin-eslint-comments`, and `globals`
+- `typescript` and `typescript-eslint` (only with `language=typescript`)
+- `stylelint`, `stylelint-config-standard`, and
+  `stylelint-config-standard-scss`
+- `html-validate`
+
+To keep a tool, keep its entry and its packages, and keep a configuration file
+of your own for it that does not import `eslint.base.mjs`.

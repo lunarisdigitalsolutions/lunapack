@@ -18,7 +18,7 @@ function Get-NodeTool {
 }
 
 # Returns the files of the scope with one of the extensions, which are written
-# without a dot and in lower case. With the "all" scope these are the files
+# without a dot. The case of an extension does not matter. With the "all" scope these are the files
 # that Git tracks and the new files that Git does not ignore. A file in a
 # "node_modules" folder is never returned.
 function Get-WebFiles {
@@ -57,7 +57,7 @@ function Get-WebFiles {
     $pattern = '\.(' + ($Extensions -join '|') + ')$'
     $set = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($file in $files) {
-        if ($file -cmatch $pattern -and $file -cnotmatch '(^|/)node_modules/' -and
+        if ($file -match $pattern -and $file -cnotmatch '(^|/)node_modules/' -and
             (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) {
             $null = $set.Add($file)
         }
@@ -66,7 +66,8 @@ function Get-WebFiles {
 }
 
 # Runs a command of a Node.js package on the files, in groups that each fit on
-# one command line. Returns 0, or the last exit code that was not 0. A failure
+# one command line. Without files it runs nothing, also when the package is not
+# installed. Returns 0, or the last exit code that was not 0. A failure
 # whose output has the text of NothingToCheck does not count: some tools end
 # with an error when their own ignore file excludes every file.
 function Invoke-NodeTool {
@@ -79,6 +80,9 @@ function Invoke-NodeTool {
         [string] $NothingToCheck
     )
 
+    if ($Files.Count -eq 0) {
+        return 0
+    }
     $tool = Get-NodeTool -Context $Context -Package $Package -Command $Command
     $failed = 0
     $index = 0

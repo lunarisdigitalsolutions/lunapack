@@ -37,6 +37,10 @@ Chosen option: "One `tier` parameter with three fixed values", because one
 ordered choice is the same in every foundation and needs no CLI or schema
 change.
 
+Amended by [ADR-0133](0133-let-the-web-foundation-choose-a-language.md): a
+foundation may declare a second parameter for a choice of technology, under
+the conditions of that record. The web quality foundation has `language`.
+
 A `foundation-` composite declares exactly one parameter, `tier`. It is an
 optional `enum` with the default `foundational` and these values, in this
 order:
@@ -77,8 +81,10 @@ order:
 
 ### Confirmation
 
-Review confirms that the manifest of every `foundation-` composite has `tier`
-as its only parameter, with the three values and the default above. The
+Review confirms that the manifest of every `foundation-` composite has
+`tier` with the three values and the default above, and no other parameter
+unless an ADR records the exception, as
+[ADR-0133](0133-let-the-web-foundation-choose-a-language.md) does. The
 composite fixture tests install each foundation once per tier through
 `variants` in `scripts/packs/tests/composites.config.json`, and each variant
 names the files that the tier must add or must leave out.

@@ -3,7 +3,7 @@ export default {
   extends: ['stylelint-config-standard'],
   overrides: [
     {
-      files: ['**/*.scss'],
+      files: ['**/*.scss', '**/*.SCSS'],
       extends: ['stylelint-config-standard-scss']
     }
   ],

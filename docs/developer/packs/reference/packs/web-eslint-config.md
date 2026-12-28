@@ -46,7 +46,8 @@ The pack also installs `repository-prettier-config` and
 - A comment that turns a rule off must name the rule and give a reason after
   `--`, and must be needed.
 
-The limits are starting values. Change them in `eslint.config.mjs`:
+`eqeqeq` and the limits are starting values, not requirements. A project may
+change or turn off each of them in `eslint.config.mjs`:
 
 ```js
 export default defineConfig(base, {
@@ -70,3 +71,12 @@ the same packages in `package.json` are replaced.
 The keys in `package.json`, and an `eslint.config.mjs` that existed before.
 Remove the import of `eslint.base.mjs` from it. Uninstall stops when you
 edited an `eslint.config.mjs` that the pack created.
+
+Luna does not remove merged JSON values. If `lint-staged` in `package.json`
+runs `eslint`, for example because
+[`foundation-web-quality`](foundation-web-quality.md) added the entries
+`*.{js,mjs,cjs,jsx}` and `*.{ts,tsx,mts,cts}`, **remove those entries, or
+commits of these files fail** without a configuration file. Then remove
+`eslint`, `@eslint/js`, `@eslint-community/eslint-plugin-eslint-comments`,
+`globals`, and `typescript-eslint` from `devDependencies`, unless you use
+them yourself.

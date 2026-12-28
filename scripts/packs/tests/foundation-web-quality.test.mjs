@@ -239,6 +239,19 @@ describe(composite, () => {
     assert.ok(hasPwsh || !process.env.CI, 'Install PowerShell 7 (pwsh).')
   })
 
+  // An older npm ignores min-release-age and strict-allow-scripts, so the
+  // installs below would pass without testing the npm policy.
+  it('runs with an npm that honours the npm policy', () => {
+    const { output } = runOrFail(tmpdir(), 'npm --version', [], {
+      shell: true
+    })
+    const [major, minor] = output.split('.').map(Number)
+    assert.ok(
+      major > 11 || (major === 11 && minor >= 16),
+      `npm ${output} ignores settings of the policy. Use 11.16.0 or later.`
+    )
+  })
+
   it(
     'checks a TypeScript project next to starter-repository',
     { skip, timeout: 15 * minutes },
@@ -326,6 +339,29 @@ describe(composite, () => {
       remove(repository, 'tsconfig.app.json')
       write(repository, 'tsconfig.json', tsconfig)
       assertLintPasses(repository)
+
+      // A staged deletion alone among the TypeScript files is checked too:
+      // the file that stays imports the deleted one.
+      write(repository, 'src/name.ts', "export const name = 'Ada'\n")
+      write(
+        repository,
+        'src/use.ts',
+        "import { name } from './name'\n\nexport const user = name\n"
+      )
+      git(repository, 'add', '--all')
+      git(
+        repository,
+        'commit',
+        '--quiet',
+        '--no-gpg-sign',
+        '-m',
+        'build: Add the base'
+      )
+      git(repository, 'rm', '--quiet', 'src/name.ts')
+      write(repository, 'src/style.css', '.card {\n  color: #444;\n}\n')
+      git(repository, 'add', 'src/style.css')
+      assertLintFails(repository, '20-typescript', /TS2307/, '-Scope', 'staged')
+      remove(repository, 'src/use.ts')
 
       // Git sees no file that the compiler wrote.
       const files = git(
@@ -544,6 +580,83 @@ describe(composite, () => {
       'registry=https://registry.example.com/\nsave-exact=false'
     )
     assert.ok(!existsSync(join(repository, 'eslint.base.mjs')))
+  })
+
+  it(
+    'finds files of any case and needs no tool without files',
+    { skip },
+    () => {
+      const { repository, runLuna } = createRepository()
+      install(runLuna, composite, 'language=javascript')
+      remove(repository, catalogCopy)
+      // No package is installed, and there is no CSS or HTML file.
+      const step = (path) =>
+        run(repository, 'pwsh', [
+          '-NoLogo',
+          '-NoProfile',
+          '-Command',
+          `& ./${path} ([pscustomobject]@{ Files = $null; RepositoryRoot = $PWD.Path; Scope = 'all' }); exit $LASTEXITCODE`
+        ])
+      for (const path of [
+        'eng/tasks/lint.d/30-stylelint.ps1',
+        'eng/tasks/format.d/30-stylelint.ps1',
+        'eng/tasks/lint.d/35-html.ps1',
+        'eng/tasks/format.d/35-html.ps1'
+      ]) {
+        const result = step(path)
+        assert.equal(result.exitCode, 0, `${path}:\n${result.output}`)
+      }
+      // An upper case name is found, so the step asks for the missing package.
+      write(repository, 'INDEX.HTML', '<p>text</p>\n')
+      const found = step('eng/tasks/lint.d/35-html.ps1')
+      assert.notEqual(found.exitCode, 0, found.output)
+      assert.match(found.output, /'html-validate' is not installed/)
+    }
+  )
+
+  // Luna leaves merged JSON values. The page says what to remove by hand, and
+  // this pins what it says.
+  it('leaves the entries that the page says to remove', { skip }, () => {
+    const { repository, runLuna } = createRepository()
+    install(runLuna, 'starter-repository', 'projectName=Fixture')
+    const before = readJson(repository, 'package.json')
+    install(runLuna, composite)
+    const result = runLuna(
+      'uninstall',
+      composite,
+      '--scripts',
+      'skip',
+      '--skip-instructions'
+    )
+    assert.equal(result.exitCode, 0, result.output)
+
+    for (const path of ['eslint.config.mjs', 'stylelint.config.mjs']) {
+      assert.ok(!existsSync(join(repository, path)), `${path} exists.`)
+    }
+    // The hook of starter-repository stays, so lint-staged still runs.
+    assert.ok(existsSync(join(repository, '.husky/pre-commit.d')))
+    const after = readJson(repository, 'package.json')
+    const added = (key) =>
+      Object.keys(after[key]).filter((name) => !(name in before[key]))
+    const entries = added('lint-staged')
+    assert.deepEqual(entries.sort(), [
+      '*.css',
+      '*.html',
+      '*.md',
+      '*.scss',
+      '*.{js,mjs,cjs,jsx}',
+      '*.{ts,tsx,mts,cts}'
+    ])
+    const page = readFileSync(
+      new URL(
+        '../../../docs/developer/packs/reference/packs/foundation-web-quality.md',
+        import.meta.url
+      ),
+      'utf8'
+    )
+    for (const name of [...entries, ...added('devDependencies')]) {
+      assert.ok(page.includes(`\`${name}\``), `The page lacks ${name}.`)
+    }
   })
 
   // lint-staged runs the tasks of different patterns at the same time, so

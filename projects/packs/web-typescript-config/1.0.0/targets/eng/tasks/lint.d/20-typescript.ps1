@@ -2,13 +2,32 @@ param($Context)
 
 # Checks the types with the TypeScript compiler and writes no JavaScript. A
 # type error can be in a file that did not change, so the step always checks
-# the whole project. It does not run when no TypeScript file is in scope.
+# the whole project. It does not run when no TypeScript file is in scope and
+# none was deleted, or when the project has no TypeScript file.
 
 . (Join-Path $PSScriptRoot '../lib/web-tools.ps1')
 
-$files = @(Get-WebFiles -Context $Context -Extensions 'ts', 'tsx', 'mts', 'cts')
+$extensions = 'ts', 'tsx', 'mts', 'cts'
+$files = @(Get-WebFiles -Context $Context -Extensions $extensions)
 if ($files.Count -eq 0) {
-    return
+    if ($Context.Scope -eq 'all') {
+        return
+    }
+    # The files of a scope leave out deleted files. Git names the staged ones.
+    # The base of the "changed" scope is not known here, so that scope checks.
+    if ($Context.Scope -eq 'staged') {
+        $deleted = @(& git diff --cached --name-only --relative --no-renames --diff-filter=D)
+        if ($LASTEXITCODE -ne 0) {
+            throw "'git diff' failed with exit code $LASTEXITCODE."
+        }
+        if (-not ($deleted -match "\.($($extensions -join '|'))$")) {
+            return
+        }
+    }
+    $project = [pscustomobject]@{ RepositoryRoot = $Context.RepositoryRoot; Files = $null }
+    if (@(Get-WebFiles -Context $project -Extensions $extensions).Count -eq 0) {
+        return
+    }
 }
 if (-not (Test-Path -LiteralPath 'tsconfig.json' -PathType Leaf)) {
     throw 'there are TypeScript files and no tsconfig.json.'

@@ -196,6 +196,18 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/starter-repository.test.mjs
 
+    # The npm policy needs the npm that it pins: an older npm, such as npm 10
+    # of Node.js 22, ignores the wait for new releases and the review of
+    # install scripts. Keep this after the tests that use Node.js 22.
+    - name: Set up Node.js for the web quality foundation
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26
+
+    - name: Install the npm of the web npm policy
+      shell: bash
+      run: npm install --global npm@11.21.3
+
     - name: Test checks with the web quality foundation
       shell: bash
       env:

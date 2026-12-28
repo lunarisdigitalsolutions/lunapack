@@ -500,6 +500,10 @@ $env:LUNA_CLI = 'C:\path\to\luna.exe'
 node --test scripts/packs/tests/foundation-web-quality.test.mjs
 ```
 
+The test needs npm 11.16.0 or later, because an older npm ignores two settings
+of the web npm policy. `Validate packs` runs it with Node.js 26 and npm
+11.21.3, and the other tests with Node.js 22.
+
 - **TypeScript.** The foundation is installed after `starter-repository`.
   `lint.ps1` must pass on the installed files and on a small sample. One
   mistake for each tool must fail the step of that tool: a type error, a rule

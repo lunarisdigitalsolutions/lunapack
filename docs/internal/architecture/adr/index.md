@@ -128,7 +128,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0122](0122-report-cli-benchmarks-before-gating-them.md)                           | Keep sanity timing gates and add report-only CLI benchmarks with counter baselines.                          |
 | [ADR-0123](0123-skip-redirects-for-packs-a-registry-never-contained.md)                | Publish a renamed pack without a redirect when the registry has no earlier repository.                       |
 | [ADR-0124](0124-emit-strict-audit-findings-as-json.md)                                 | Emit strict audit findings as JSON and keep the strict exit codes 0, 1 and 2.                                |
-| [ADR-0125](0125-give-foundation-composites-one-tier-parameter.md)                      | Give `foundation-` composites one `tier` parameter: `foundational`, `core`, `advanced`.                      |
+| [ADR-0125](0125-give-foundation-composites-one-tier-parameter.md)                      | Give `foundation-` composites one `tier` parameter. Amended by ADR-0133.                                     |
 | [ADR-0126](0126-run-security-scans-as-scripts-with-one-exit-contract.md)               | Run security scans as scripts in `eng/security/` with the exit codes 0, 1 and 2.                             |
 | [ADR-0127](0127-keep-github-settings-in-files-and-apply-them-with-explicit-scripts.md) | Keep GitHub settings in files, and change GitHub only with a script and `-Apply`.                            |
 | [ADR-0128](0128-keep-agent-rules-in-agents-md-and-ship-no-tool-server.md)              | Keep agent rules in `AGENTS.md` with pointers in tool files, and ship no tool server.                        |

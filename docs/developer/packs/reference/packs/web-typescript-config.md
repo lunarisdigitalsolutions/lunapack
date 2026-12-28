@@ -32,14 +32,23 @@ outside `node_modules`, `dist`, and `coverage`. Change it for your project.
 TypeScript 6 loads no `@types` package on its own, so name the ones you need
 in `types`.
 
+**With the default `tsconfig.json`, an import of a Node.js module such as
+`node:fs` fails the type check.** To use Node.js APIs, run
+`npm install --save-dev @types/node`, with the major version of your
+Node.js, and add `"types": ["node"]` to `compilerOptions`.
+
 The version is 6.0.3 because typescript-eslint 8.77.0 does not support
 TypeScript 6.1 or later yet.
 
 ## What the step checks
 
 The step runs `tsc --noEmit` for the whole project, in every scope, because a
-change in one file can break another one. It does nothing when the scope has
-no TypeScript file. When `tsconfig.json` has `references`, the step runs
+change in one file can break another one. It does nothing when no TypeScript
+file is in scope or the project has none. A deleted file also counts: with
+`-Scope staged` the step looks for staged deletions, and with `-Scope changed`
+it always checks, because it cannot see what was deleted. The root task runs
+no step at all when a scope holds only deletions, so run `./lint.ps1` without
+a scope in your pipeline. When `tsconfig.json` has `references`, the step runs
 `tsc --build --noEmit`, which follows them.
 
 It does not read `.vue` or `.svelte` files. Use the type check of the

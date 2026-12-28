@@ -41,8 +41,8 @@ two variants share every other part, and the default command stays short.
   optional `enum` with the default `typescript` and the values `typescript` and
   `javascript`.
 - This is an exception to the rule of one parameter in ADR-0125. A foundation
-  may declare a second parameter only when its parts exclude each other by
-  technology, when the default gives a complete install, and when an ADR
+  may declare a second parameter only when some of its parts apply to one
+  technology only, when the default gives a complete install, and when an ADR
   records it. How much is installed stays the subject of `tier`.
 - `web-eslint-config` declares the same parameter with the same values. Luna
   has one value for a parameter name in a graph, so the foundation does not
