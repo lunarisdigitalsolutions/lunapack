@@ -359,6 +359,8 @@ internal sealed class PackUpdateSelectionService(
                 )
                 {
                     AllowHiddenCharacters = allowHiddenCharacters,
+                    // Applying an update reports retained roots. This only looks for updates.
+                    ReportRetainedRoot = _ => { },
                 }
             );
             if (preview.Value is not { } plan)

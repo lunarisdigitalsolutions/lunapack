@@ -12,5 +12,6 @@ internal sealed record PlannedManagedFile(
     string TargetPath,
     string TargetPathRelativeToProject,
     PackManifest.PackManagedFileStrategy Strategy,
-    PlannedExternalSource? ExternalSource = null
+    PlannedExternalSource? ExternalSource = null,
+    bool IsTemplate = false
 );

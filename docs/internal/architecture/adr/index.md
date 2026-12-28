@@ -139,6 +139,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0133](0133-let-the-web-foundation-choose-a-language.md)                           | Give the web foundation a second parameter, `language`, and keep web tool configuration in the `web` family. |
 | [ADR-0134](0134-select-web-tests-by-file-name-and-environment.md)                      | Select web tests by file name, and run tests with outside dependencies only on request.                      |
 | [ADR-0135](0135-validate-opted-in-managed-json-templates.md)                           | Encode strings and validate opted-in managed JSON templates before mutation.                                 |
+| [ADR-0136](0136-export-local-edits-against-verified-pack-releases.md)                  | Export local edits as patches against verified pack releases.                                                |
 | [ADR-0137](0137-keep-packs-directly-installable-by-default.md)                         | Keep maintained packs directly installable unless they have no use of their own.                             |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md

@@ -519,6 +519,61 @@ public sealed class ExternalPackLifecycleTests
     }
 
     [Test]
+    public async Task UpdatePrompt_WhenOtherRootIsDependencyOnly_ChecksAndAppliesExternalContent()
+    {
+        var runner = new ExternalCheckoutGitProcessRunner();
+        var console = new Spectre.Console.Testing.TestConsole();
+        console.Profile.Width = 500;
+        using var workspace = await CreateWorkspaceAsync(
+            runner,
+            console,
+            new ConfirmingUpdatePrompter()
+        );
+        var packDirectory = Path.Combine(workspace.Path, "packs", "action");
+        Directory.CreateDirectory(packDirectory);
+        var manifestPath = Path.Combine(packDirectory, PackManifestStore.FileName);
+        File.WriteAllText(Path.Combine(packDirectory, "content.txt"), "action");
+        File.WriteAllText(
+            manifestPath,
+            """
+            id: action
+            version: 1.0.0
+            author: Example
+            license: MIT
+            managedFiles:
+              - source: content.txt
+                target: action.txt
+
+            """
+        );
+        await workspace.Application.RunAsync(["install", "action"], workspace.Path);
+        await workspace.Application.RunAsync(
+            ["install", "example", "--accept-sources"],
+            workspace.Path
+        );
+        File.AppendAllText(manifestPath, "directInstallable: false\n");
+        runner.ResolvedCommit = "2222222222222222222222222222222222222222";
+        runner.Content = "updated external content";
+
+        var outdatedExitCode = await workspace.Application.RunAsync(["outdated"], workspace.Path);
+
+        await Assert.That(outdatedExitCode).IsEqualTo(0).Because(console.Output);
+        await Assert.That(console.Output).Contains("external source changed");
+        await Assert.That(console.Output).DoesNotContain("Keeping 'action@1.0.0'");
+
+        var updateExitCode = await workspace.Application.RunAsync(
+            ["update", "--prompt"],
+            workspace.Path
+        );
+
+        await Assert.That(updateExitCode).IsEqualTo(0).Because(console.Output);
+        await Assert.That(console.Output.Split("Keeping 'action@1.0.0'").Length).IsEqualTo(2);
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "README.md")))
+            .IsEqualTo("updated external content");
+    }
+
+    [Test]
     public async Task Audit_WhenExternalTargetModified_ReportsProvenanceAndStatus()
     {
         var runner = new ExternalCheckoutGitProcessRunner();

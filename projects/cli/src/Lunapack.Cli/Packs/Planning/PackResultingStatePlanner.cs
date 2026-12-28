@@ -138,6 +138,7 @@ internal sealed class PackResultingStatePlanner(IFileSystem fileSystem)
                         )
                         ?.Destination,
                     GitSource = gitSource,
+                    LocalManifestSha256 = pack.LocalManifestSha256,
                     OciSource = ociSource,
                     Id = pack.Manifest.Id,
                     Version = pack.Manifest.Version,
@@ -211,7 +212,7 @@ internal sealed class PackResultingStatePlanner(IFileSystem fileSystem)
         ProjectLockFile lockFile
     ) => new(lockFile.Links, StringComparer.Ordinal);
 
-    private static List<ProjectLockFile.ManagedFile> CreateLockManagedFiles(
+    private List<ProjectLockFile.ManagedFile> CreateLockManagedFiles(
         DiscoveredPack pack,
         PackInstallationPlan installationPlan,
         ProjectLockFile previousLockFile,
@@ -231,7 +232,7 @@ internal sealed class PackResultingStatePlanner(IFileSystem fileSystem)
                 ),
         ];
 
-    private static ProjectLockFile.ManagedFile CreateLockManagedFile(
+    private ProjectLockFile.ManagedFile CreateLockManagedFile(
         DiscoveredPack pack,
         PlannedManagedFile managedFile,
         PackInstallationPlan installationPlan,
@@ -272,6 +273,7 @@ internal sealed class PackResultingStatePlanner(IFileSystem fileSystem)
                 ? Convert.ToBase64String(managedFile.Contents)
                 : null,
             DeclaredTargetPath = managedFile.DeclaredTargetPath,
+            LocalCopySourcePath = GetLocalCopySourcePath(pack, managedFile),
             TargetPath = effectiveTargetPath,
             Sha256 = ComputeSha256(
                 resultingContents?.GetValueOrDefault(effectiveTargetPath) ?? managedFile.Contents
@@ -286,6 +288,24 @@ internal sealed class PackResultingStatePlanner(IFileSystem fileSystem)
                 Type = managedFile.Strategy.Type,
             },
         };
+    }
+
+    private string? GetLocalCopySourcePath(DiscoveredPack pack, PlannedManagedFile file)
+    {
+        if (
+            pack.LocalManifestSha256 is null
+            || file.IsTemplate
+            || file.ExternalSource is not null
+            || file.Strategy.Type is not "copy"
+        )
+        {
+            return null;
+        }
+
+        var path = fileSystem.Path.GetRelativePath(pack.PackDirectory, file.SourcePath);
+        return fileSystem.Path.DirectorySeparatorChar == '/' && path.Contains('\\')
+            ? null
+            : ProjectPath.NormalizeProjectRelativePath(fileSystem, pack.PackDirectory, path).Value;
     }
 
     private static bool IsSectionMerge(PackManifest.PackManagedFileStrategy strategy) =>

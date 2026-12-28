@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace Lunapack.Cli.IntegrationTests;
 
@@ -65,6 +66,9 @@ internal static class CliProcess
         var startInfo = new ProcessStartInfo(_prebuiltPath ?? "dotnet")
         {
             WorkingDirectory = workingDirectory,
+            StandardOutputEncoding = arguments.Contains("export-patch", StringComparer.Ordinal)
+                ? Encoding.UTF8
+                : null,
         };
         startInfo.Environment["NO_COLOR"] = "1";
         startInfo.Environment["LUNAPACK_USER_PROFILE"] = Path.Combine(

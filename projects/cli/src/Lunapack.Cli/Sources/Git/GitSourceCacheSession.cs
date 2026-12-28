@@ -24,6 +24,7 @@ internal sealed class GitSourceCacheSession : IDisposable
         string projectDirectory,
         ProjectConfiguration.GitSource source,
         ResourceLimits? resourceLimits = null,
+        bool migrateLegacy = true,
         CancellationToken cancellationToken = default
     )
     {
@@ -50,6 +51,13 @@ internal sealed class GitSourceCacheSession : IDisposable
                 cache.GetCachePath(projectDirectory, source),
                 cancellationToken
             );
+            if (!migrateLegacy)
+            {
+                return ManifestOperationResult<GitSourceCacheSession>.Success(
+                    new(currentLease, legacyLease: null)
+                );
+            }
+
             var legacyPath = cache.GetLegacyCachePath(projectDirectory, source);
             if (fileSystem.File.Exists(legacyPath))
             {

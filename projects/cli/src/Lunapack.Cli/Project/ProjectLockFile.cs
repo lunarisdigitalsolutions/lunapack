@@ -41,6 +41,8 @@ internal sealed record ProjectLockFile
 
         public string? DeclaredTargetPath { get; set; }
 
+        public string? LocalCopySourcePath { get; set; }
+
         public required string Sha256 { get; set; }
 
         public string? SourceAlias { get; set; }
@@ -93,6 +95,8 @@ internal sealed record ProjectLockFile
             new(StringComparer.Ordinal);
 
         public GitSourceProvenance? GitSource { get; set; }
+
+        public string? LocalManifestSha256 { get; set; }
 
         public OciSourceProvenance? OciSource { get; set; }
 
