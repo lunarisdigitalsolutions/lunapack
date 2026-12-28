@@ -2861,6 +2861,95 @@ public sealed class PackLifecycleTests
     }
 
     [Test]
+    public async Task Uninstall_WhenTargetChangesImmediatelyBeforeDelete_DeletesChangedTarget()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await ConfigureSourceAsync(workspace, CreatePackSource(workspace.Path));
+        await workspace.Application.RunAsync(["install", "dotnet-gitignore"], workspace.Path);
+        var target = Path.Combine(workspace.Path, ".gitignore");
+        var injected = false;
+        var fileSystem = new FaultInjectingFileSystem(workspace.FileSystem);
+        fileSystem.BeforeDelete = path =>
+        {
+            if (string.Equals(path, target, StringComparison.Ordinal))
+            {
+                injected = true;
+                File.WriteAllText(target, "in-flight change");
+            }
+        };
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var service = CreatePackLifecycleService(
+            workspace,
+            console: console,
+            configuredFileSystem: fileSystem
+        );
+        var request = new PackInstallationRequest(
+            new PackReference("dotnet-gitignore", null),
+            null,
+            false
+        );
+
+        var exitCode = await service.UninstallAsync(workspace.Path, request);
+
+        await Assert.That(injected).IsTrue();
+        await Assert.That(exitCode).IsEqualTo(0).Because(ansiConsole.Output);
+        await Assert.That(File.Exists(target)).IsFalse();
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+        await Assert.That(state.LockFile.Packs.Count).IsEqualTo(0);
+        await Assert.That(ansiConsole.Output).DoesNotContain("has changed");
+    }
+
+    [Test]
+    public async Task Uninstall_WhenFileCompensationFails_PropagatesFailureAndLeavesPartialState()
+    {
+        var ansiConsole = new SpectreTestConsole();
+        using var workspace = new TestWorkspace(ansiConsole: ansiConsole);
+        await ConfigureSourceAsync(workspace, CreatePackSource(workspace.Path));
+        await workspace.Application.RunAsync(["install", "dotnet-gitignore"], workspace.Path);
+        var target = Path.Combine(workspace.Path, ".gitignore");
+        var manifest = GetManifestPath(workspace.Path);
+        var lockPath = Path.Combine(workspace.Path, ProjectStateStore.LockFileName);
+        var initialManifest = File.ReadAllBytes(manifest);
+        var initialLock = File.ReadAllBytes(lockPath);
+        var fileSystem = new FaultInjectingFileSystem(workspace.FileSystem);
+        fileSystem.BeforeMove = (_, destination, _) =>
+        {
+            if (string.Equals(destination, target, StringComparison.Ordinal))
+            {
+                throw new IOException("Simulated uninstall compensation failure.");
+            }
+        };
+        var console = new CliConsole(ansiConsole, CliLogLevel.Info);
+        var service = CreatePackLifecycleService(
+            workspace,
+            new FailingProjectStateStore(workspace.StateStore),
+            console,
+            fileSystem
+        );
+        var request = new PackInstallationRequest(
+            new PackReference("dotnet-gitignore", null),
+            null,
+            false
+        );
+        IOException? failure = null;
+        try
+        {
+            await service.UninstallAsync(workspace.Path, request);
+        }
+        catch (IOException exception)
+        {
+            failure = exception;
+        }
+
+        await Assert.That(failure?.Message).IsEqualTo("Simulated uninstall compensation failure.");
+        await Assert.That(ansiConsole.Output).Contains("Simulated state write failure.");
+        await Assert.That(File.Exists(target)).IsFalse();
+        await Assert.That(File.ReadAllBytes(manifest).SequenceEqual(initialManifest)).IsTrue();
+        await Assert.That(File.ReadAllBytes(lockPath).SequenceEqual(initialLock)).IsTrue();
+    }
+
+    [Test]
     public async Task Uninstall_WhenTargetModified_PreservesProjectState()
     {
         using var workspace = new TestWorkspace();
