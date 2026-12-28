@@ -279,6 +279,30 @@ Strict output has these limits:
 - Earlier Luna versions reject `--strict --format json` with exit code `1` and
   `result: null`.
 
+## Share a local edit with its pack author
+
+From the consuming workspace, run:
+
+```shell
+luna export-patch dotnet-gitignore > dotnet-gitignore.patch
+```
+
+Use a shell that preserves redirected native output as bytes (for example
+Bash or PowerShell 7.4 and later). Review the patch before sending it: it
+contains the changed lines and nearby context, which may include secrets or
+other private project content. Treat the patch like the files it came from.
+
+Tell the author the owning pack and locked release shown in the patch. From
+the release's repository root, the author can check the patch before applying
+it. For a pack in a subdirectory, use
+`git apply --check --directory=path/to/pack dotnet-gitignore.patch`. Omit
+`--directory` when the pack is at the repository root. If you have edits for
+several packs, export each pack separately so each patch has one application
+directory. Check standard error for skipped files.
+
+See the [export patch reference](../cli/commands.md#export-patch) for eligible
+files and how Luna verifies the baseline.
+
 ## Recover deliberately
 
 - For configuration drift, compare the source URL, ref, and base path with the

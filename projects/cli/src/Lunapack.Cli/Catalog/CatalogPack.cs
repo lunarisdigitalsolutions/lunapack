@@ -19,6 +19,8 @@ internal sealed record CatalogPack(
     long ManifestByteCount = 0
 )
 {
+    public string? LocalManifestSha256 { get; init; }
+
     /// <summary>
     /// Earlier IDs confirmed by redirects in their own repositories. OCI packs need this confirmation
     /// because each ID is a separate repository that another pack must not take over.

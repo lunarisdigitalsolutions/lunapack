@@ -291,6 +291,23 @@ public sealed class PackAuthoringCommandTests
     }
 
     [Test]
+    public async Task AddFile_WhenJsonTemplateFormatIsRequested_PersistsTheOptIn()
+    {
+        using var workspace = await CreateInitializedWorkspaceAsync();
+
+        var exitCode = await workspace.Application.RunAsync(
+            ["pack", "add", "file", "settings.json", "--template", "--template-format", "json"],
+            workspace.Path
+        );
+        var manifest = await LoadAsync(workspace);
+
+        await Assert.That(exitCode).IsEqualTo(0);
+        var managedFile = manifest.ManagedFiles.Single();
+        await Assert.That(managedFile.Template).IsTrue();
+        await Assert.That(managedFile.TemplateFormat).IsEqualTo("json");
+    }
+
+    [Test]
     public async Task AddFile_WhenPathEscapes_PreservesManifest()
     {
         using var workspace = await CreateInitializedWorkspaceAsync();

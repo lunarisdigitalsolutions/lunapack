@@ -303,6 +303,18 @@ configurations without this preference SHALL remain valid.
   `git.allowInsecureTransport` value
 - **THEN** schema validation fails
 
+### Requirement: Record optional local patch export evidence in the version-1 lock
+
+A resolved local pack MAY record `localManifestSha256` as the digest of the
+original `pack.yml` bytes, using 64 hexadecimal characters. A managed file MAY
+record `localCopySourcePath` as the pack-relative source selected for a
+pack-local verbatim copy. The fields SHALL be optional for lock compatibility.
+
+#### Scenario: Load a lock without local export evidence
+
+- **WHEN** an existing version-1 lock omits these fields
+- **THEN** the lock remains valid without backfilling the evidence
+
 ### Requirement: Represent optional pack destinations in version-1 state
 
 The project-configuration and lock-file schemas SHALL allow an optional,
@@ -1001,3 +1013,27 @@ validation.
 
 - **WHEN** a waiver omits subject, reason, or expiration
 - **THEN** schema validation fails
+
+### Requirement: Validate the managed-file template format opt-in
+
+Pack manifest validation and the published `pack.yml` schema SHALL allow a
+managed-file selector to declare `templateFormat: json` only when `template`
+is `true`. A pack with such a selector SHALL NOT declare a parameter named
+`json`. Omitting the format SHALL preserve the existing defaults.
+
+#### Scenario: Accept a JSON template selector
+
+- **WHEN** a managed-file selector sets `template: true` and
+  `templateFormat: json`
+- **THEN** the CLI and schema accept the format opt-in
+
+#### Scenario: Reject invalid format options
+
+- **WHEN** a managed-file selector names an unsupported format or declares a
+  format without enabling template rendering
+- **THEN** the CLI and schema reject the manifest
+
+#### Scenario: Reserve the JSON namespace only in opted-in packs
+
+- **WHEN** a pack declares a managed JSON template and a parameter named `json`
+- **THEN** the CLI and schema reject the conflicting declaration

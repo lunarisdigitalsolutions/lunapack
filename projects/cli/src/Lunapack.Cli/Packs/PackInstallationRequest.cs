@@ -1,6 +1,7 @@
 ﻿using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
 using Lunapack.Cli.Application.Paths;
+using Lunapack.Cli.Catalog;
 using Lunapack.Cli.Packs.ManagedFiles;
 using Lunapack.Cli.Packs.Planning;
 using Lunapack.Cli.Trust;
@@ -40,6 +41,8 @@ internal sealed record PackInstallationRequest(
     public bool SaveRemapping { get; init; }
 
     public bool RemoveModified { get; init; }
+
+    public Action<DiscoveredPack>? ReportRetainedRoot { get; init; }
 
     public bool AllowHiddenCharacters { get; init; }
 

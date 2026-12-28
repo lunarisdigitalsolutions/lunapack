@@ -60,6 +60,8 @@ internal sealed record PackManifest
 
         public bool Template { get; set; }
 
+        public string? TemplateFormat { get; set; }
+
         public required string Target { get; set; }
     }
 

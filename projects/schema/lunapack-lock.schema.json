@@ -43,6 +43,9 @@
         "declaredTargetPath": {
           "$ref": "#/definitions/repositoryRelativePath"
         },
+        "localCopySourcePath": {
+          "$ref": "#/definitions/repositoryRelativePath"
+        },
         "targetPath": {
           "$ref": "#/definitions/repositoryRelativePath"
         },
@@ -345,6 +348,10 @@
         },
         "sourceIdentity": {
           "$ref": "#/definitions/localSourceIdentity"
+        },
+        "localManifestSha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
         },
         "id": {
           "type": "string",

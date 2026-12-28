@@ -3,11 +3,13 @@ using System.Security.Cryptography;
 using System.Text;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Packs;
 using Lunapack.Cli.Packs.Authoring;
 using Lunapack.Cli.Packs.Manifest;
+using Lunapack.Cli.Project;
 using Lunapack.Cli.Sources;
 using NuGet.Versioning;
 using YamlDotNet.Serialization;
@@ -139,16 +141,73 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
         return ManifestOperationResult<IReadOnlyList<LocalPackValidationResult>>.Success(results);
     }
 
+    public async Task<ManifestOperationResult<IReadOnlyList<CatalogPack>>> BrowsePinnedAsync(
+        string projectDirectory,
+        ProjectConfiguration.LocalSource source,
+        int sourceOrder,
+        ProjectLockFile.ResolvedPack lockedPack,
+        ResourceLimits resourceLimits
+    )
+    {
+        if (lockedPack.LocalManifestSha256 is not { } digest)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                "The local release lock has no manifest evidence."
+            );
+        }
+
+        var sourcePath = _fileSystem.Path.GetFullPath(source.Path, projectDirectory);
+        var normalized = ProjectPath.NormalizeProjectRelativePath(
+            _fileSystem,
+            sourcePath,
+            lockedPack.PackPath
+        );
+        if (normalized.Value is not { } packPath)
+        {
+            return ManifestOperationResult<IReadOnlyList<CatalogPack>>.Failure(
+                "The locked local pack path is unsafe."
+            );
+        }
+
+        var manifestPath = _fileSystem.Path.GetFullPath(
+            _fileSystem.Path.Combine(packPath, PackManifestStore.FileName),
+            sourcePath
+        );
+        var discovered = await TryDiscoverPackAsync(
+            sourcePath,
+            sourceOrder,
+            source.Name,
+            ConfiguredSourceIdentity.Create(source),
+            manifestPath,
+            resourceLimits,
+            digest
+        );
+        return discovered.IsSuccess
+            ? ManifestOperationResult<IReadOnlyList<CatalogPack>>.Success(
+                discovered.Value is { } pack ? [pack] : []
+            )
+            : ManifestOperationResult<IReadOnlyList<CatalogPack>>.FailureFrom(
+                discovered,
+                "Unable to verify the locked local manifest.",
+                discovered.ErrorKind
+            );
+    }
+
     private async Task<ManifestOperationResult<CatalogPack?>> TryDiscoverPackAsync(
         string sourcePath,
         int sourceOrder,
         string sourceName,
         ConfiguredSourceIdentity sourceIdentity,
         string manifestPath,
-        ResourceLimits resourceLimits
+        ResourceLimits resourceLimits,
+        string? expectedSha256 = null
     )
     {
-        var validationResult = await ValidateManifestAsync(manifestPath, resourceLimits);
+        var validationResult = await ValidateManifestAsync(
+            manifestPath,
+            resourceLimits,
+            expectedSha256
+        );
         if (validationResult.Value is not { } validation)
         {
             return ManifestOperationResult<CatalogPack?>.Failure(
@@ -182,6 +241,9 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
                     sourceIdentity,
                     ManifestByteCount: validation.ManifestByteCount
                 )
+                {
+                    LocalManifestSha256 = validation.ManifestSha256,
+                }
         );
     }
 
@@ -332,22 +394,37 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
 
     private async Task<ManifestOperationResult<LocalPackValidationResult>> ValidateManifestAsync(
         string manifestPath,
-        ResourceLimits resourceLimits
+        ResourceLimits resourceLimits,
+        string? expectedSha256 = null
     )
     {
         try
         {
-            var read = await BoundedFileReader.ReadTextAsync(
-                _fileSystem,
+            var read = await ReadManifestAsync(
                 manifestPath,
-                resourceLimits.PackManifestBytes,
-                "pack.yml"
+                resourceLimits,
+                pinned: expectedSha256 is not null
             );
             if (read.Value is not { } contents)
             {
                 return ManifestOperationResult<LocalPackValidationResult>.Failure(
                     read.Error ?? "Unable to read pack.yml.",
                     read.ErrorKind
+                );
+            }
+
+            if (
+                expectedSha256 is not null
+                && !string.Equals(
+                    expectedSha256,
+                    contents.Sha256,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+            {
+                return ManifestOperationResult<LocalPackValidationResult>.Failure(
+                    "The local pack manifest differs from the locked manifest digest.",
+                    ManifestOperationErrorKind.SourceIntegrityMismatch
                 );
             }
 
@@ -363,41 +440,18 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
             }
 
             manifest = PackManifestPathNormalizer.Normalize(manifest);
-
-            var packDirectory = _fileSystem.Path.GetDirectoryName(manifestPath);
-            if (packDirectory is null)
+            if (expectedSha256 is not null)
             {
+                // This was validated at install time. Do not enumerate unrelated pack files.
                 return ManifestOperationResult<LocalPackValidationResult>.Success(
-                    new LocalPackValidationResult(
-                        manifestPath,
-                        manifest,
-                        ["Pack manifest directory is unavailable."]
-                    )
+                    new LocalPackValidationResult(manifestPath, manifest, [], contents.ByteCount)
+                    {
+                        ManifestSha256 = contents.Sha256,
+                    }
                 );
             }
 
-            var enumeratedFiles = PackSnapshotFileEnumerator.Enumerate(
-                _fileSystem,
-                packDirectory,
-                manifest.Id,
-                resourceLimits
-            );
-            if (enumeratedFiles.Value is not { } sourceFiles)
-            {
-                return ManifestOperationResult<LocalPackValidationResult>.Failure(
-                    enumeratedFiles.Error ?? "Unable to enumerate pack snapshot.",
-                    enumeratedFiles.ErrorKind
-                );
-            }
-
-            return ManifestOperationResult<LocalPackValidationResult>.Success(
-                new LocalPackValidationResult(
-                    manifestPath,
-                    manifest,
-                    await PackManifestValidator.ValidateAsync(manifest, sourceFiles),
-                    contents.ByteCount
-                )
-            );
+            return await ValidatePackFilesAsync(manifestPath, manifest, contents, resourceLimits);
         }
         catch (Exception exception)
             when (exception
@@ -408,6 +462,87 @@ internal sealed class LocalPackDiscovery(IFileSystem fileSystem, CliConsole cons
         {
             return InvalidManifest(manifestPath, exception);
         }
+    }
+
+    private async Task<ManifestOperationResult<LocalPackValidationResult>> ValidatePackFilesAsync(
+        string manifestPath,
+        PackManifest manifest,
+        BoundedFileReader.Contents contents,
+        ResourceLimits resourceLimits
+    )
+    {
+        var packDirectory = _fileSystem.Path.GetDirectoryName(manifestPath);
+        if (packDirectory is null)
+        {
+            return ManifestOperationResult<LocalPackValidationResult>.Success(
+                new LocalPackValidationResult(
+                    manifestPath,
+                    manifest,
+                    ["Pack manifest directory is unavailable."]
+                )
+            );
+        }
+
+        var enumeratedFiles = PackSnapshotFileEnumerator.Enumerate(
+            _fileSystem,
+            packDirectory,
+            manifest.Id,
+            resourceLimits
+        );
+        if (enumeratedFiles.Value is not { } sourceFiles)
+        {
+            return ManifestOperationResult<LocalPackValidationResult>.Failure(
+                enumeratedFiles.Error ?? "Unable to enumerate pack snapshot.",
+                enumeratedFiles.ErrorKind
+            );
+        }
+
+        return ManifestOperationResult<LocalPackValidationResult>.Success(
+            new LocalPackValidationResult(
+                manifestPath,
+                manifest,
+                PackManifestYamlValidator.Validate(contents.Text) is { } shapeError
+                    ? [shapeError]
+                    : await PackManifestValidator.ValidateAsync(manifest, sourceFiles),
+                contents.ByteCount
+            )
+            {
+                ManifestSha256 = contents.Sha256,
+            }
+        );
+    }
+
+    private async Task<ManifestOperationResult<BoundedFileReader.Contents>> ReadManifestAsync(
+        string manifestPath,
+        ResourceLimits limits,
+        bool pinned
+    )
+    {
+        if (!pinned)
+        {
+            return await BoundedFileReader.ReadTextAsync(
+                _fileSystem,
+                manifestPath,
+                limits.PackManifestBytes,
+                "pack.yml",
+                includeSha256: true
+            );
+        }
+
+        var root = _fileSystem.Path.GetPathRoot(manifestPath)
+            ?? throw new IOException("Unable to identify the local manifest path root.");
+        await using var stream = ProjectFileReader.OpenRead(
+            _fileSystem,
+            root,
+            _fileSystem.Path.GetRelativePath(root, manifestPath),
+            requireRegularFile: true
+        );
+        return await BoundedFileReader.ReadTextAsync(
+            stream,
+            limits.PackManifestBytes,
+            "pack.yml",
+            includeSha256: true
+        );
     }
 
     private static ManifestOperationResult<LocalPackValidationResult> InvalidManifest(

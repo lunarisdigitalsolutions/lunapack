@@ -81,6 +81,42 @@ Template parsing is strict. An unknown variable, invalid expression, or invalid
 UTF-8 input fails planning before project files or state change. Templates do
 not receive filesystem, host-service, or include access.
 
+### Encode strings in JSON templates
+
+Set `templateFormat: json` with `template: true` to make Luna check the rendered
+file as JSON. For directory and glob selectors, the format applies to every
+selected file.
+
+```yml
+managedFiles:
+  - path: targets/settings.sbn
+    target: settings.json
+    template: true
+    templateFormat: json
+```
+
+In `targets/settings.sbn`, call `json.string` where a complete JSON string
+belongs. The helper supplies the surrounding quotes:
+
+```scriban
+{
+  "companyName": {{ json.string companyName }},
+  "enabled": true
+}
+```
+
+The helper takes a string. Quotes, backslashes, controls, and multiline Unicode
+round-trip through a JSON parser. Empty strings render as `""`. Text that
+already contains a sequence such as `\n` stays a backslash followed by `n`
+when parsed. A missing variable, `null`, or a non-string value fails rendering.
+Write fixed JSON literals such as `true`, `42`, and `null` directly.
+
+Use the helper for each dynamic string, including a dynamic property name.
+Other Scriban expressions still render as raw text. Luna checks JSON syntax,
+without enforcing an application schema or changing formatting. A file with
+invalid JSON fails install, update, and their dry runs during planning. The
+error identifies the template and position without quoting input values.
+
 ## Resolve managed-file paths
 
 Reference another managed file by its declared `target`. LunaPack resolves the
@@ -105,7 +141,8 @@ same resolution behavior.
 If the declared target is missing, excluded by a condition, or ambiguous,
 LunaPack warns and returns the supplied target unchanged. This fallback does not
 fail the operation. The `files` object exposes no filesystem discovery, content,
-or existence checks.
+or existence checks. For JSON templates, the warning omits the unresolved path
+argument. Wrap the returned path with `json.string` when placing it in JSON.
 
 These functions are available only to template-enabled managed files.
 Instruction and lifecycle script argument templates continue to expose resolved

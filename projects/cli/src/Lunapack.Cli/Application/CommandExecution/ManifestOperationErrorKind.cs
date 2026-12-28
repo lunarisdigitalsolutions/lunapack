@@ -11,4 +11,5 @@ internal enum ManifestOperationErrorKind
     PackNotDirectlyInstallable,
     ResourceLimitExceeded,
     SourceIntegrityMismatch,
+    UnsafeProjectStatePath,
 }

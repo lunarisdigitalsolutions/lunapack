@@ -5,6 +5,17 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["author", "id", "license", "version"],
+  "if": {
+    "required": ["managedFiles"],
+    "properties": {
+      "managedFiles": { "contains": { "required": ["templateFormat"] } }
+    }
+  },
+  "then": {
+    "properties": {
+      "parameters": { "not": { "required": ["json"] } }
+    }
+  },
   "properties": {
     "author": {
       "type": "string",
@@ -165,6 +176,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["target"],
+      "if": { "required": ["templateFormat"] },
+      "then": {
+        "required": ["template"],
+        "properties": { "template": { "const": true } }
+      },
       "oneOf": [
         {
           "required": ["path"],
@@ -232,6 +248,9 @@
         "template": {
           "type": "boolean",
           "default": false
+        },
+        "templateFormat": {
+          "const": "json"
         },
         "target": {
           "$ref": "#/definitions/sourceRelativePath"
