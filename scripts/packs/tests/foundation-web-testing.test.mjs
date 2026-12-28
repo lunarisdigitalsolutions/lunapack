@@ -218,6 +218,33 @@ describe(composite, () => {
       const samples = assertPasses(script(repository, 'test.ps1'))
       assert.match(samples, /Test Files +2 passed/)
 
+      // A configuration in TypeScript can import the base with its types.
+      write(
+        repository,
+        'vitest.config.ts',
+        "import { defineConfig, mergeConfig } from 'vitest/config'\n\nimport base from './vitest.base.mjs'\n\nexport default mergeConfig(base, defineConfig({ test: {} }))\n"
+      )
+      write(
+        repository,
+        'playwright.config.ts',
+        "import { createConfig } from './playwright.base.mjs'\n\nexport default createConfig({\n  build: { directory: 'dist' },\n  dev: { command: 'npm run dev', url: 'http://localhost:5173/' }\n})\n"
+      )
+      assertPasses(script(repository, 'lint.ps1'))
+      const doubled = assertPasses(script(repository, 'test.ps1'))
+      assert.match(
+        doubled,
+        /reads vitest\.config\.ts and ignores vitest\.config\.mjs/
+      )
+      remove(repository, 'vitest.config.ts')
+
+      // A Vite configuration that Vitest does not read is named.
+      write(repository, 'vite.config.js', 'export default {}\n')
+      assert.match(
+        assertPasses(script(repository, 'test.ps1')),
+        /reads vitest\.config\.mjs and ignores vite\.config\.js/
+      )
+      remove(repository, 'vite.config.js')
+
       // Tests in TypeScript run, and pass the type check and ESLint.
       write(
         repository,
@@ -293,10 +320,21 @@ test('the page has a heading', async ({ page }) => {
       write(repository, 'dist/index.html', page('<p>Text</p>'))
       const core = assertPasses(npm(repository, 'run test:e2e:core'))
       assert.match(core, /2 passed/)
+      assert.match(
+        core,
+        /reads playwright\.config\.ts and ignores[^.]*\.config\.mjs/
+      )
+      remove(repository, 'playwright.config.ts')
       assert.doesNotMatch(core, /heading\.spec/)
       assert.ok(exists(repository, 'playwright-report/index.html'))
       const all = assertPasses(npm(repository, 'run test:e2e'))
       assert.match(all, /3 passed/)
+
+      // A subset without a test fails.
+      assertFails(
+        npm(repository, 'run test:e2e -- --grep @none'),
+        /No tests found/
+      )
 
       // A picture without a text alternative fails the axe check only. The
       // trace of the failed test is kept.
@@ -346,14 +384,14 @@ test('the page has a heading', async ({ page }) => {
       const packages = Object.keys(
         readJson(repository, 'package-lock.json').packages
       )
-      for (const name of ['typescript', '@playwright/test', 'jsdom']) {
+      for (const name of ['typescript', '@playwright/test']) {
         assert.ok(!packages.includes(`node_modules/${name}`), name)
       }
 
       const byDefault = assertPasses(script(repository, 'test.ps1'))
       assert.match(byDefault, /TEST_DATABASE_URL is not set/)
       assert.match(byDefault, /TEST_LIVE is not "true"/)
-      assert.match(byDefault, /Test Files +1 passed/)
+      assert.match(byDefault, /Test Files +2 passed/)
 
       // Asking for a tier without its setting fails and does not pass empty.
       assertFails(
@@ -375,7 +413,7 @@ test('the page has a heading', async ({ page }) => {
       const everything = assertPasses(
         script(repository, 'test.ps1', { ...database, ...live })
       )
-      assert.match(everything, /Test Files +3 passed/)
+      assert.match(everything, /Test Files +4 passed/)
       assert.doesNotMatch(everything, /are skipped/)
       const alone = assertPasses(npm(repository, 'run test:database', database))
       assert.match(alone, /Test Files +1 passed/)
@@ -387,11 +425,26 @@ test('the page has a heading', async ({ page }) => {
         }),
         /ECONNREFUSED/
       )
-      // The live sample without an address is a skipped test.
-      assert.match(
-        assertPasses(npm(repository, 'run test:live', { TEST_LIVE: 'true' })),
-        /1 skipped/
-      )
+      // An address without a port gets the port of its scheme, and no message
+      // has the password.
+      const noPort = npm(repository, 'run test:database', {
+        TEST_DATABASE_URL: 'postgres://user:hidden-pw@127.0.0.1/x'
+      })
+      assert.match(noPort.output, /5432|1 passed/)
+      assert.doesNotMatch(noPort.output, /hidden-pw/)
+      const unknown = npm(repository, 'run test:database', {
+        TEST_DATABASE_URL: 'other://user:hidden-pw@127.0.0.1/x'
+      })
+      assertFails(unknown, /a host and a port/)
+      assert.doesNotMatch(unknown.output, /hidden-pw/)
+
+      // The live sample without an address fails.
+      for (const result of [
+        npm(repository, 'run test:live', { TEST_LIVE: 'true' }),
+        script(repository, 'test.ps1', { TEST_LIVE: 'true' })
+      ]) {
+        assertFails(result, /Set SAMPLE_SERVICE_URL/)
+      }
       for (const event of [
         { GITHUB_EVENT_NAME: 'pull_request' },
         { BUILD_REASON: 'PullRequest' }
@@ -420,12 +473,25 @@ test('the page has a heading', async ({ page }) => {
       )
       assert.match(
         assertPasses(script(repository, 'test.ps1')),
-        /Test Files +2 passed/
+        /Test Files +3 passed/
       )
+
+      // A selected tier without a test file fails.
+      for (const [tier, env] of [
+        ['database', database],
+        ['live', live]
+      ]) {
+        remove(repository, `tests/${tier}`)
+        assertFails(
+          script(repository, 'test.ps1', env),
+          new RegExp(`there is no file '\\*\\.${tier}\\.test`)
+        )
+      }
 
       // A project without any test fails.
       remove(repository, 'src/a.component.spec.js')
       remove(repository, 'tests/unit')
+      remove(repository, 'tests/component')
       assertFails(script(repository, 'test.ps1'), /No test files found/)
     }
   )
@@ -438,6 +504,20 @@ test('the page has a heading', async ({ page }) => {
     write(folder, 'build/index.html', 'start')
     write(folder, 'build/about.html', 'about')
     write(folder, 'build/docs/index.html', 'docs')
+    write(folder, 'build/locked.txt', 'locked')
+    const types = {
+      avif: 'image/avif',
+      jpeg: 'image/jpeg',
+      woff: 'font/woff',
+      ttf: 'font/ttf',
+      xml: 'application/xml',
+      map: 'application/json',
+      pdf: 'application/pdf',
+      mp4: 'video/mp4'
+    }
+    for (const extension of Object.keys(types)) {
+      write(folder, `build/file.${extension}`, 'x')
+    }
     const server = join(
       catalogFolder,
       'web-playwright/1.0.0/targets/eng/testing/serve-build.mjs'
@@ -446,7 +526,13 @@ test('the page has a heading', async ({ page }) => {
     assertFails(missing, /There is no .*index\.html\. Run the build first/)
 
     // The server prints nothing, so this wrapper reports its port.
+    // It also makes one file fail at the read, as a file without rights does.
     const wrapper = `
+      const fs = require('node:fs')
+      const open = fs.createReadStream
+      fs.createReadStream = (file) =>
+        open(file.endsWith('locked.txt') ? file + '.gone' : file)
+      require('node:module').syncBuiltinESMExports()
       const { Server } = require('node:net')
       const listen = Server.prototype.listen
       Server.prototype.listen = function (...args) {
@@ -455,6 +541,7 @@ test('the page has a heading', async ({ page }) => {
       }
       process.argv.splice(1, 0, 'serve-build')
       import(require('node:url').pathToFileURL(${JSON.stringify(server)}))`
+    const headers = new Map()
     const get = (port, path) =>
       new Promise((done, failed) => {
         // Sends the path as it is, which fetch would not do.
@@ -464,6 +551,7 @@ test('the page has a heading', async ({ page }) => {
             body += chunk
           }
           const { location } = response.headers
+          headers.set(path, response.headers['content-type'])
           done(`${response.statusCode} ${location ?? body}`)
         })
           .on('error', failed)
@@ -490,9 +578,23 @@ test('the page has a heading', async ({ page }) => {
       ['/..%5csecret.txt', '404 Not found'],
       ['/%2e%2e%2fbuild-other/secret.txt', '404 Not found'],
       ['/%zz', '404 Not found'],
-      ['/%00', '404 Not found']
+      ['/%00', '404 Not found'],
+      ['/%2e%2e/secret.txt', '404 Not found'],
+      ['/..\\secret.txt', '404 Not found'],
+      ['/C:/Windows/win.ini', '404 Not found'],
+      ['/C%3a%5cWindows%5cwin.ini', '404 Not found'],
+      ['/%2f%2fserver/share', '404 Not found'],
+      ['/%2fetc/passwd', '404 Not found'],
+      [`/${'a'.repeat(5000)}`, '404 Not found'],
+      ['/%2fdocs', '302 /docs/'],
+      ['/locked.txt', '500 Error'],
+      ['/', '200 start']
     ]) {
       assert.equal(await get(port, path), expected, path)
+    }
+    for (const [extension, type] of Object.entries(types)) {
+      await get(port, `/file.${extension}`)
+      assert.equal(headers.get(`/file.${extension}`), type, extension)
     }
     assert.equal(await get(single, '/route'), '200 start')
     assert.equal(await get(single, '/assets/missing.js'), '404 Not found')
@@ -550,7 +652,7 @@ console.log([use.baseURL, webServer?.command, webServer?.reuseExistingServer, gr
 
   it('uses the build directory of the parameter', { skip }, () => {
     const { repository, runLuna } = createRepository()
-    install(runLuna, composite, 'tier=core', 'buildDirectory=out/web')
+    install(runLuna, composite, 'tier=core', 'buildDirectory=out\\web')
     assert.match(
       read(repository, 'playwright.config.mjs'),
       /directory: 'out\/web'/

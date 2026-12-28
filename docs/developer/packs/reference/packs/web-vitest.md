@@ -36,7 +36,8 @@ $env:TEST_DATABASE_URL = 'postgres://localhost:5432/test'
   it asks for.
 - `TEST_LIVE` stops with an error on a pull request in GitHub Actions and Azure
   Pipelines. Use it in a scheduled run.
-- A run that finds no test fails. A failed test is not repeated.
+- A run that finds no test fails. A selected tier without a test file fails
+  too, also when other tiers have tests. A failed test is not repeated.
 - Without [`web-component-tests`](web-component-tests.md), a file
   `*.component.test.*` runs as a unit test.
 
@@ -50,7 +51,7 @@ give each file its own database or schema, or roll back each test.
 
 | File                             | Owner       | Content                                             |
 | -------------------------------- | ----------- | --------------------------------------------------- |
-| `vitest.base.mjs`                | The pack    | The tiers and the coverage reports                  |
+| `vitest.base.mjs`, `.d.mts`      | The pack    | The tiers, the coverage reports, and their types    |
 | `vitest.config.mjs`              | The project | Merges the base. Add plugins, aliases, and settings |
 | `tests/**/sample.*`              | The project | One sample for each tier. Replace them              |
 | `eng/tasks/test.d/50-vitest.ps1` | The pack    | The step of the `test` task                         |
@@ -58,8 +59,8 @@ give each file its own database or schema, or roll back each test.
 | A section in `.gitignore`        | Shared      | `coverage/`                                         |
 
 The pack also installs [`repository-tasks`](repository-tasks.md). The database
-sample only opens a connection, and the live sample is skipped until
-`SAMPLE_SERVICE_URL` is set.
+sample only opens a connection. An address without a port gets the default port
+of its scheme. The live sample fails until `SAMPLE_SERVICE_URL` is set.
 
 **Replace the unit sample before you delete it**: `./test.ps1` fails in a
 project without any test.
@@ -84,22 +85,30 @@ Vitest runs TypeScript and does not check its types. A test that reads
 
 ## In a repository that already has files
 
-An existing `vitest.config.mjs` stays. Merge the base to use the tiers:
+An existing `vitest.config.mjs` stays. Vitest reads one configuration file: the
+first of `vitest.config` with the extension `.ts`, `.mts`, `.cts`, `.js`,
+`.mjs`, or `.cjs`, and only without one of these a `vite.config` file with one
+of the same extensions. `./test.ps1` prints a warning when a second file is
+there.
 
-```js
-import { mergeConfig } from 'vitest/config'
+**With an existing `vitest.config.ts`, `.mts`, `.cts`, or `.js`, `./test.ps1`
+fails until you merge `./vitest.base.mjs` into that file.** Then delete
+`vitest.config.mjs`. Do the same in an existing `vitest.config.mjs` or `.cjs`:
+
+```ts
+import { defineConfig, mergeConfig } from 'vitest/config'
 
 import base from './vitest.base.mjs'
 
-export default mergeConfig(base, {
-  // your settings
-})
+export default mergeConfig(base, defineConfig({ test: {} /* yours */ }))
 ```
 
-An existing `vitest.config.ts` or `vitest.config.js` takes precedence over the
-`vitest.config.mjs` that the pack adds, so delete one of the two. Vitest does
-not read `vite.config.*` when there is a `vitest.config.*`. Import your Vite
-configuration and merge it when the tests need its plugins.
+With a `vite.config` file, the new `vitest.config.mjs` hides its plugins,
+aliases, and `test` settings. Import that file in `vitest.config.mjs` and merge
+it.
+
+`package.json` receives the scripts and packages of the pack. **An npm script
+with the same name and the version of the same package are replaced.**
 
 ## What uninstall leaves
 

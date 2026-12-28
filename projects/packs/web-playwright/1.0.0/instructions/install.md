@@ -16,5 +16,9 @@ npm run test:e2e
 requests. `test.ps1` does not run end-to-end tests.
 
 Check the build folder and the development server in `playwright.config.mjs`.
-An existing `playwright.config.*` file stays and is the one that Playwright
-reads. The start page must have a title for the smoke test to pass.
+Playwright reads one configuration file: the first of `playwright.config` with
+the extension `.ts`, `.js`, `.mts`, `.mjs`, `.cts`, or `.cjs`. An existing
+`.ts`, `.js`, or `.mts` file wins over `playwright.config.mjs`, and
+`playwright.config.mjs` wins over an existing `.cts` or `.cjs` file. Keep one.
+
+The start page must have a title for the smoke test to pass.

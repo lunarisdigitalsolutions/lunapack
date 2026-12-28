@@ -10,6 +10,9 @@ packs:
 managedFiles:
   - source: targets/vitest.base.mjs
     target: vitest.base.mjs
+  # The types of the base for a configuration in TypeScript.
+  - source: targets/vitest.base.d.mts
+    target: vitest.base.d.mts
   # The project owns vitest.config.mjs. An existing file stays as it is.
   - source: targets/vitest.config.mjs
     target: vitest.config.mjs

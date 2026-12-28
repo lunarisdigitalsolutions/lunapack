@@ -2,7 +2,7 @@ id: foundation-web-testing
 version: 1.0.0
 license: MIT
 author: Lunaris Digital Solutions <info@lunaris.digital>
-description: Set up the tests of a web project with unit, database, and live tests, and from the core tier on component and end-to-end tests.
+description: Set up the tests of a web project with unit, component, database, and live tests, and from the core tier on end-to-end tests.
 tags: [web, foundation, testing, composite]
 parameters:
   tier:
@@ -10,7 +10,7 @@ parameters:
     required: false
     default: foundational
     displayName: Tier
-    description: How much to install. Core adds component and end-to-end tests. Advanced installs the same as core in this version.
+    description: How much to install. Core adds end-to-end tests. Advanced installs the same as core in this version.
     values:
       - foundational
       - core
@@ -24,7 +24,6 @@ packs:
   - id: web-component-tests
     version: 1.0.0
     disabledHooks: [postInstall]
-    condition: tier == "core" || tier == "advanced"
   - id: web-playwright
     version: 1.0.0
     disabledHooks: [postInstall]

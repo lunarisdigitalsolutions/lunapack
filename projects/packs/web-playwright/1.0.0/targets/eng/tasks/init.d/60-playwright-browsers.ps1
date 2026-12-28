@@ -15,5 +15,6 @@ if ($env:CI) {
 if ($env:E2E_INSTALL_DEPS -ceq 'true') {
     $options += '--with-deps'
 }
+& node eng/testing/check-config.mjs
 & node eng/testing/install-browsers.mjs @options
 exit $LASTEXITCODE

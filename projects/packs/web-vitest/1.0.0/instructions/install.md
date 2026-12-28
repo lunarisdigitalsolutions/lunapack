@@ -14,5 +14,21 @@ extension. Files that end in `.database.test` run only when
 `tests/` has one sample for each kind. Replace them with your own tests.
 `npm run test:coverage` writes a coverage report to `coverage/`.
 
-An existing `vitest.config.*` file stays and is the one that Vitest reads.
-Merge `./vitest.base.mjs` into it to use the tiers.
+Vitest reads one configuration file: the first of `vitest.config` with the
+extension `.ts`, `.mts`, `.cts`, `.js`, `.mjs`, or `.cjs`, and only without
+one of these a `vite.config` file with one of the same extensions.
+
+**With an existing `vitest.config.ts`, `.mts`, `.cts`, or `.js`, the test task
+fails until you merge `./vitest.base.mjs` into that file.** Then delete
+`vitest.config.mjs`:
+
+```ts
+import { defineConfig, mergeConfig } from 'vitest/config'
+
+import base from './vitest.base.mjs'
+
+export default mergeConfig(base, defineConfig({ test: {} /* yours */ }))
+```
+
+With a `vite.config` file, `vitest.config.mjs` hides its plugins, aliases, and
+`test` settings. Import that file in `vitest.config.mjs` and merge it.

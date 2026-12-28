@@ -5,7 +5,7 @@ export default createConfig({
   // routes. To use a server of your own, replace both lines with "command"
   // and "url", for example 'npm run preview' and 'http://localhost:4173/'.
   build: {
-    directory: '{{ buildDirectory }}',
+    directory: '{{ buildDirectory | string.replace "\\" "/" }}',
     singlePage: false
   },
   // The development server, used with E2E_SERVER=dev.

@@ -40,7 +40,9 @@ lets each tier have its own Vitest project.
   tier. Every other `*.test.*` file is a unit test. `.spec` is equal.
 - `TEST_DATABASE_URL` turns on the database tier, and `TEST_LIVE=true` the live
   tier. The root `test` task skips a tier without its setting and says so. The
-  npm script of the tier fails instead. Live tests stop on a pull request.
+  npm script of the tier fails instead. A tier that is turned on and has no test
+  file fails, and the live sample fails without its address. Live tests stop on
+  a pull request.
 - End-to-end tests are in `tests/e2e/` and have npm scripts. The root `test`
   task does not run them. The tag `@core` marks the set for pull requests, and
   `@smoke` the tests of the built output.

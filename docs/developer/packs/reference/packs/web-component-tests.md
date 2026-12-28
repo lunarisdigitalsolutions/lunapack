@@ -11,7 +11,8 @@ luna install web-component-tests@1.0.0
 
 Run `npm install`, then `./test.ps1`. Files with the name `*.component.test.*`
 or `*.component.spec.*` run with the unit tests. `npm run test:component` runs
-them alone. jsdom needs Node.js 22.22.2, 24.15.0, or 26 and later.
+them alone. jsdom needs Node.js 22.22.2, 24.15.0, or 26 and later, so Node.js
+26 of [`web-npm-policy`](web-npm-policy.md) is above the minimum.
 
 ## What it installs
 
@@ -20,6 +21,9 @@ them alone. jsdom needs Node.js 22.22.2, 24.15.0, or 26 and later.
 | `vitest.component.config.mjs`               | The project | The jsdom environment, and a place for plugins  |
 | `tests/component/sample.component.test.mjs` | The project | A sample without a framework. Replace it        |
 | Keys in `package.json`                      | Shared      | jsdom and Testing Library, and `test:component` |
+
+`package.json` receives these keys. **An npm script with the same name and the
+version of the same package are replaced.**
 
 ## Add your framework
 

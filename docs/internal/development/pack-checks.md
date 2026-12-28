@@ -544,13 +544,17 @@ node --test scripts/packs/tests/foundation-web-testing.test.mjs
 - **TypeScript, `core` tier.** The foundation is installed after
   `starter-repository` and `foundation-web-quality`. `lint.ps1` must pass on
   the installed files and on tests in TypeScript. A failing unit or component
-  test must fail `test.ps1`. The end-to-end tests run against a small page: the
+  test must fail `test.ps1`. A configuration in TypeScript that imports a base
+  must pass the lint task, a second configuration file must give a warning, and
+  an end-to-end run without a matching test must fail. The tests run against a
+  small page: the
   axe check must fail on an image without a text alternative, and the smoke
   test on a script that is missing in the build.
 - **JavaScript, default tier.** The foundation is installed into an empty
   repository. The database and live tiers must be skipped by default, run with
   their setting, and fail when asked for without it. A local server stands in
-  for the database and the service. A live run on a pull request and a project
+  for the database and the service. A selected tier without a test file, the
+  live sample without its address, a live run on a pull request, and a project
   without a test must fail.
 - **Without packages.** The static server must not serve a file outside of its
   folder, the environment must select the server, and the page must name every

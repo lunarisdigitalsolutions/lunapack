@@ -27,17 +27,21 @@ npm run test:e2e
 | ---------------- | ------ | -------- | ------- | -------------------------------------------------------------- |
 | `buildDirectory` | string | No       | `dist`  | The folder with the built output. Written to the configuration |
 
+Write the folder with forward slashes. A backslash becomes a forward slash at
+the install. Use forward slashes also when you edit the configuration.
+
 ## What it installs
 
 | File                                          | Owner       | Content                                                |
 | --------------------------------------------- | ----------- | ------------------------------------------------------ |
-| `playwright.base.mjs`                         | The pack    | The shared settings                                    |
+| `playwright.base.mjs`, `.d.mts`               | The pack    | The shared settings and their types                    |
 | `playwright.config.mjs`                       | The project | The build folder, the development server, the browsers |
 | `tests/e2e/smoke.spec.mjs`                    | The project | The start page loads without an error                  |
 | `tests/e2e/accessibility.spec.mjs`            | The project | axe finds nothing on the start page                    |
 | `eng/testing/axe.cjs`, `axe.d.cts`            | The pack    | The accessibility check and its types                  |
 | `eng/testing/serve-build.mjs`                 | The pack    | A server for static files, without dependencies        |
 | `eng/testing/install-browsers.mjs`            | The pack    | The download of the browsers                           |
+| `eng/testing/check-config.mjs`                | The pack    | The warning about a second configuration file          |
 | `eng/tasks/init.d/60-playwright-browsers.ps1` | The pack    | The step of the `init` task                            |
 | Keys in `package.json`                        | Shared      | Playwright and axe at exact versions, three scripts    |
 | A section in `.gitignore`                     | Shared      | `playwright-report/` and `test-results/`               |
@@ -135,9 +139,21 @@ npm run test:e2e:core
 
 ## In a repository that already has files
 
-An existing `playwright.config.mjs` stays. A `playwright.config.ts`, `.js`, or
-`.mts` takes precedence over the `.mjs` file that the pack adds, so delete one
-of the two. `./init.ps1` reads the browsers from the `.mjs` file only.
+An existing `playwright.config.mjs` stays. Playwright reads one configuration
+file: the first of `playwright.config` with the extension `.ts`, `.js`, `.mts`,
+`.mjs`, `.cts`, or `.cjs`. So an existing `.ts`, `.js`, or `.mts` file wins over
+the file that the pack adds, and that file wins over an existing `.cts` or
+`.cjs` file. Keep one of the two. `./init.ps1` and the `test:e2e` scripts print
+a warning when both are there. `./init.ps1` reads the browsers from the `.mjs`
+file only.
+
+`package.json` receives the scripts and packages of the pack. **An npm script
+with the same name, such as `test:e2e`, and the version of the same package are
+replaced.**
+
+The ESLint configuration of [`web-eslint-config`](web-eslint-config.md) does
+not ignore `playwright-report/` and `test-results/`. See
+[ESLint and the reports](foundation-web-testing.md#eslint-and-the-reports).
 
 ## What uninstall leaves
 

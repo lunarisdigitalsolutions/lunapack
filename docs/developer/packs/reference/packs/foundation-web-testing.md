@@ -1,8 +1,8 @@
 # foundation-web-testing
 
-Sets up the tests of a web project: unit tests with Vitest, database and live
-tests that run only when asked for, and from the `core` tier on component
-tests, end-to-end tests, and automated accessibility checks.
+Sets up the tests of a web project: unit and component tests with Vitest,
+database and live tests that run only when asked for, and from the `core` tier
+on end-to-end tests and automated accessibility checks.
 
 ```powershell
 luna install foundation-web-testing@1.0.0
@@ -27,12 +27,15 @@ the same for TypeScript and JavaScript, so it has no `language` parameter.
 | Node.js     | 22.22.2, 24.15.0, or 26.0.0 and later | jsdom and Vitest      |
 | PowerShell  | 7 or later                            | The root task scripts |
 
+Node.js 26, which [`web-npm-policy`](web-npm-policy.md) writes to `.nvmrc`, is
+above the minimum of jsdom.
+
 ## What it installs
 
 | Pack                                            | Tier               | Adds                                                           |
 | ----------------------------------------------- | ------------------ | -------------------------------------------------------------- |
 | [`web-vitest`](web-vitest.md)                   | Every tier         | Unit, database, and live tests, coverage, and the `test` step  |
-| [`web-component-tests`](web-component-tests.md) | `core`, `advanced` | Component tests in jsdom with Testing Library                  |
+| [`web-component-tests`](web-component-tests.md) | Every tier         | Component tests in jsdom with Testing Library                  |
 | [`web-playwright`](web-playwright.md)           | `core`, `advanced` | End-to-end tests, a smoke test, axe checks, and an `init` step |
 
 These packs bring [`repository-tasks`](repository-tasks.md). The pack itself
@@ -50,6 +53,9 @@ adds a marked section to `.gitignore` that ignores `node_modules/`.
 | `npm run test:e2e`       | All end-to-end tests, for the main branch or a schedule               |
 | `npm run test:e2e:smoke` | Only the smoke test of the built output                               |
 
+A tier that is selected and has no test file fails, also in `./test.ps1`. The
+live sample fails until `SAMPLE_SERVICE_URL` is set, so replace it.
+
 `./test.ps1` does not run end-to-end tests, because they need a build and a
 browser. The pack adds no pipeline.
 
@@ -62,13 +68,14 @@ browser. The pack adds no pipeline.
 
 **`advanced` installs the same as `core` in version 1.0.0.** End-to-end tests
 pay off when the main flows are stable, so they are not in the default tier.
+Write `buildDirectory` with forward slashes. A backslash becomes a forward
+slash at the install.
 Install `core` before the first release to production at the latest.
 
 Luna does not apply a new value to an installed pack. To move from
-`foundational` to `core`, install the two other packs on their own:
+`foundational` to `core`, install the other pack on its own:
 
 ```powershell
-luna install web-component-tests@1.0.0
 luna install web-playwright@1.0.0
 ```
 
@@ -91,16 +98,63 @@ The rules of ESLint that read types need every TypeScript test in
 
 - `vitest.config.mjs`, `vitest.component.config.mjs`, `playwright.config.mjs`,
   and test files with the name of a sample stay as they are.
-- **An existing configuration with another extension wins.** Vitest and
-  Playwright read `*.config.ts` and `*.config.js` before `*.config.mjs`. Move
-  your settings into the `.mjs` file and delete the other one, or delete the
-  `.mjs` file.
+- Vitest and Playwright each read
+  [one configuration file](#existing-configuration-files).
 - `package.json` receives scripts, `devDependencies`, and an `allowScripts`
-  entry. **A value that both have gets the value of the pack**, such as a
-  script `test:e2e`. The script `test` is not touched.
+  entry. **A value that both have gets the value of the pack**: an npm script
+  with the same name, such as `test:e2e`, and the version of a package that you
+  have already, such as `vitest`. The script `test` is not touched.
 - `.gitignore` receives marked sections at the end.
 - The install stops and changes nothing when another file that it copies
   exists with other content.
+
+### Existing configuration files
+
+| Tool       | Reads the first of                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Vitest     | `vitest.config` with `.ts`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`, and without one, `vite.config` with the same endings |
+| Playwright | `playwright.config` with `.ts`, `.js`, `.mts`, `.mjs`, `.cts`, `.cjs`                                                   |
+
+The `test` task, the `init` task, and the `test:e2e` scripts print a warning
+when a second file is there.
+
+**With an existing `vitest.config.ts`, `.mts`, `.cts`, or `.js`, `./test.ps1`
+fails until you merge `./vitest.base.mjs` into that file.** Then delete
+`vitest.config.mjs`:
+
+```ts
+import { defineConfig, mergeConfig } from 'vitest/config'
+
+import base from './vitest.base.mjs'
+
+export default mergeConfig(base, defineConfig({ test: {} /* yours */ }))
+```
+
+Its types are in `vitest.base.d.mts`. With a `vite.config` file, the new
+`vitest.config.mjs` hides its plugins, aliases, and `test` settings. Import
+that file in `vitest.config.mjs` and merge it.
+
+An existing Playwright file with `.ts`, `.js`, or `.mts` wins over
+`playwright.config.mjs`, and that file wins over one with `.cts` or `.cjs`.
+Keep one of the two.
+
+### ESLint and the reports
+
+The ESLint configuration of [`web-eslint-config`](web-eslint-config.md) ignores
+`coverage/`, but not the reports of Playwright. `./lint.ps1` skips them,
+because Git ignores them. For `npx eslint .` and your editor, add them to
+`eslint.config.mjs`:
+
+```js
+import { defineConfig, globalIgnores } from 'eslint/config'
+
+import base from './eslint.base.mjs'
+
+export default defineConfig(
+  base,
+  globalIgnores(['playwright-report/', 'test-results/'])
+)
+```
 
 ## Limits
 
@@ -122,10 +176,9 @@ Luna does not remove merged JSON values. Remove these from `package.json`,
 unless you use them yourself, and run `npm install`:
 
 - From `scripts`: `test:unit`, `test:database`, `test:live`, `test:coverage`,
-  and with `core` or `advanced` also `test:component`, `test:e2e`,
+  `test:component`, and with `core` or `advanced` also `test:e2e`,
   `test:e2e:core`, and `test:e2e:smoke`
-- From `devDependencies`: `vitest` and `@vitest/coverage-v8`, and with `core`
-  or `advanced` also `jsdom`, `@testing-library/dom`,
-  `@testing-library/user-event`, `@playwright/test`, and
-  `@axe-core/playwright`
+- From `devDependencies`: `vitest`, `@vitest/coverage-v8`, `jsdom`,
+  `@testing-library/dom`, and `@testing-library/user-event`, and with `core`
+  or `advanced` also `@playwright/test` and `@axe-core/playwright`
 - From `allowScripts`: `fsevents`

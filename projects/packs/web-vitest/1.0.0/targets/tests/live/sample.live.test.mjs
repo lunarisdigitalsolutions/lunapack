@@ -2,14 +2,12 @@
 // This tier runs only when TEST_LIVE is "true", and never on a pull request.
 import { expect, test } from 'vitest'
 
-// The address of the sandbox of the service.
-const service = process.env.SAMPLE_SERVICE_URL
+test('the service answers', async () => {
+  // The address of the sandbox of the service.
+  const service = process.env.SAMPLE_SERVICE_URL
+  expect(service, 'Set SAMPLE_SERVICE_URL, or replace this test.').toBeTruthy()
 
-test.skipIf(!service)(
-  'the service answers (needs SAMPLE_SERVICE_URL)',
-  async () => {
-    const response = await fetch(service)
+  const response = await fetch(service)
 
-    expect(response.ok).toBe(true)
-  }
-)
+  expect(response.ok).toBe(true)
+})

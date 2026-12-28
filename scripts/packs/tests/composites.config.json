@@ -432,22 +432,25 @@
         "name": "default tier",
         "installs": [
           "vitest.base.mjs",
+          "vitest.base.d.mts",
           "vitest.config.mjs",
           "tests/unit/sample.test.mjs",
           "tests/database/sample.database.test.mjs",
           "tests/live/sample.live.test.mjs",
-          "eng/tasks/test.d/50-vitest.ps1"
+          "eng/tasks/test.d/50-vitest.ps1",
+          "vitest.component.config.mjs",
+          "tests/component/sample.component.test.mjs"
         ],
         "omits": [
-          "vitest.component.config.mjs",
-          "tests/component/sample.component.test.mjs",
           "playwright.base.mjs",
+          "playwright.base.d.mts",
           "playwright.config.mjs",
           "tests/e2e/smoke.spec.mjs",
           "tests/e2e/accessibility.spec.mjs",
           "eng/testing/axe.cjs",
           "eng/testing/axe.d.cts",
           "eng/testing/serve-build.mjs",
+          "eng/testing/check-config.mjs",
           "eng/testing/install-browsers.mjs",
           "eng/tasks/init.d/60-playwright-browsers.ps1"
         ]
@@ -459,6 +462,7 @@
         },
         "installs": [
           "vitest.base.mjs",
+          "vitest.base.d.mts",
           "vitest.config.mjs",
           "tests/unit/sample.test.mjs",
           "tests/database/sample.database.test.mjs",
@@ -467,12 +471,14 @@
           "vitest.component.config.mjs",
           "tests/component/sample.component.test.mjs",
           "playwright.base.mjs",
+          "playwright.base.d.mts",
           "playwright.config.mjs",
           "tests/e2e/smoke.spec.mjs",
           "tests/e2e/accessibility.spec.mjs",
           "eng/testing/axe.cjs",
           "eng/testing/axe.d.cts",
           "eng/testing/serve-build.mjs",
+          "eng/testing/check-config.mjs",
           "eng/testing/install-browsers.mjs",
           "eng/tasks/init.d/60-playwright-browsers.ps1"
         ]
@@ -484,6 +490,7 @@
         },
         "installs": [
           "vitest.base.mjs",
+          "vitest.base.d.mts",
           "vitest.config.mjs",
           "tests/unit/sample.test.mjs",
           "tests/database/sample.database.test.mjs",
@@ -492,12 +499,14 @@
           "vitest.component.config.mjs",
           "tests/component/sample.component.test.mjs",
           "playwright.base.mjs",
+          "playwright.base.d.mts",
           "playwright.config.mjs",
           "tests/e2e/smoke.spec.mjs",
           "tests/e2e/accessibility.spec.mjs",
           "eng/testing/axe.cjs",
           "eng/testing/axe.d.cts",
           "eng/testing/serve-build.mjs",
+          "eng/testing/check-config.mjs",
           "eng/testing/install-browsers.mjs",
           "eng/tasks/init.d/60-playwright-browsers.ps1"
         ]

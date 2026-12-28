@@ -17,6 +17,9 @@ packs:
 managedFiles:
   - source: targets/playwright.base.mjs
     target: playwright.base.mjs
+  # The types of the base for a configuration in TypeScript.
+  - source: targets/playwright.base.d.mts
+    target: playwright.base.d.mts
   # The project owns playwright.config.mjs. An existing file stays as it is.
   - source: targets/playwright.config.mjs
     target: playwright.config.mjs
@@ -42,6 +45,8 @@ managedFiles:
     target: eng/testing/axe.d.cts
   - source: targets/eng/testing/serve-build.mjs
     target: eng/testing/serve-build.mjs
+  - source: targets/eng/testing/check-config.mjs
+    target: eng/testing/check-config.mjs
   - source: targets/eng/testing/install-browsers.mjs
     target: eng/testing/install-browsers.mjs
   - source: targets/eng/tasks/init.d/60-playwright-browsers.ps1
