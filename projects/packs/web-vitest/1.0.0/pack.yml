@@ -1,0 +1,50 @@
+id: web-vitest
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Run unit tests with Vitest from the root test task, and database and live tests when the environment asks for them.
+tags: [web, testing, vitest, javascript, typescript]
+packs:
+  - id: web-task-helpers
+    version: 1.0.0
+managedFiles:
+  - source: targets/vitest.base.mjs
+    target: vitest.base.mjs
+  # The project owns vitest.config.mjs. An existing file stays as it is.
+  - source: targets/vitest.config.mjs
+    target: vitest.config.mjs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  # One sample for each tier. The project changes or deletes them.
+  - source: targets/tests/unit/sample.test.mjs
+    target: tests/unit/sample.test.mjs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/tests/database/sample.database.test.mjs
+    target: tests/database/sample.database.test.mjs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/tests/live/sample.live.test.mjs
+    target: tests/live/sample.live.test.mjs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: fragments/package.json/web-vitest.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/.gitignore/web-vitest.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+  - source: targets/eng/tasks/test.d/50-vitest.ps1
+    target: eng/tasks/test.d/50-vitest.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

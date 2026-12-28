@@ -1,0 +1,4 @@
+# BEGIN Lunapack web test ignores
+# Packages that npm installs for the tests
+node_modules/
+# END Lunapack web test ignores

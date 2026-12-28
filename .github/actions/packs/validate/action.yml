@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, the repository starter, and the checks of the web quality foundation.
+description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, the repository starter, the checks of the web quality foundation, and the tests of the web testing foundation.
 
 runs:
   using: composite
@@ -199,7 +199,7 @@ runs:
     # The npm policy needs the npm that it pins: an older npm, such as npm 10
     # of Node.js 22, ignores the wait for new releases and the review of
     # install scripts. Keep this after the tests that use Node.js 22.
-    - name: Set up Node.js for the web quality foundation
+    - name: Set up Node.js for the web foundations
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 26
@@ -213,3 +213,11 @@ runs:
       env:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/foundation-web-quality.test.mjs
+
+    # The init task of the packs downloads the headless Chromium. The runner
+    # image already has the system libraries that it needs.
+    - name: Test the web testing foundation
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/foundation-web-testing.test.mjs

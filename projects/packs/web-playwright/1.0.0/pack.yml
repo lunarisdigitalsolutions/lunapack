@@ -1,0 +1,62 @@
+id: web-playwright
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Run end-to-end, smoke, and automated accessibility tests with Playwright against the built output or a development server.
+tags: [web, testing, playwright, end-to-end, accessibility]
+parameters:
+  buildDirectory:
+    type: string
+    required: false
+    default: dist
+    displayName: Build directory
+    description: The folder with the built output of the project, relative to the repository root.
+packs:
+  - id: web-task-helpers
+    version: 1.0.0
+managedFiles:
+  - source: targets/playwright.base.mjs
+    target: playwright.base.mjs
+  # The project owns playwright.config.mjs. An existing file stays as it is.
+  - source: targets/playwright.config.mjs
+    target: playwright.config.mjs
+    template: true
+    strategy:
+      type: copy
+      method: skip-if-exists
+  # Two tests to start with. The project changes or deletes them.
+  - source: targets/tests/e2e/smoke.spec.mjs
+    target: tests/e2e/smoke.spec.mjs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/tests/e2e/accessibility.spec.mjs
+    target: tests/e2e/accessibility.spec.mjs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/eng/testing/axe.cjs
+    target: eng/testing/axe.cjs
+  # The types of axe.cjs for tests in TypeScript.
+  - source: targets/eng/testing/axe.d.cts
+    target: eng/testing/axe.d.cts
+  - source: targets/eng/testing/serve-build.mjs
+    target: eng/testing/serve-build.mjs
+  - source: targets/eng/testing/install-browsers.mjs
+    target: eng/testing/install-browsers.mjs
+  - source: targets/eng/tasks/init.d/60-playwright-browsers.ps1
+    target: eng/tasks/init.d/60-playwright-browsers.ps1
+  - source: fragments/package.json/web-playwright.json
+    target: package.json
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/.gitignore/web-playwright.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
