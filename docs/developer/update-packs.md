@@ -52,11 +52,14 @@ are still resolved from the full catalog, even when they are not directly
 installable. See the
 [manifest reference](packs/reference/manifest.md#direct-installability).
 
-If another requested pack has become dependency-only, updating a named pack
-still works. Luna warns and keeps the other pack at its locked version and
-source. Run `luna uninstall <pack-id>` if you no longer want to request that
-pack directly. The update still fails if the locked release is unavailable or
-conflicts with the updated pack.
+If the installed release of a requested pack has become dependency-only, it does
+not block updates to other packs. This applies to `luna update <pack-id>`,
+`luna update`, and `luna update --prompt`. When Luna applies or previews an
+update, it warns and keeps the dependency-only pack at its locked version and
+source. A newer directly installable release is still offered as an update. Run
+`luna uninstall <pack-id>` if you no longer want to request that pack directly.
+The update still fails if the locked release is unavailable or conflicts with an
+updated pack.
 
 ## Update renamed packs
 

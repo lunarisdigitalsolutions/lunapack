@@ -137,6 +137,7 @@ internal sealed class PackUpdateService(
         }
 
         var cachedPromptParameters = CachePromptedParameters(promptParameters);
+        options = options with { ReportRetainedRoot = CreateRetainedRootReporter() };
 
         return packReference is { } reference
             ? await UpdateNamedAsync(
@@ -149,10 +150,7 @@ internal sealed class PackUpdateService(
                 skipInstructions,
                 acceptSources,
                 cachedPromptParameters,
-                options with
-                {
-                    ReportRetainedRoot = CreateRetainedRootReporter(),
-                },
+                options,
                 cancellationToken
             )
             : await UpdateAllAsync(

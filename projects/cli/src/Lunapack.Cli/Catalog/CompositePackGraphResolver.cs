@@ -36,7 +36,6 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
         ProjectLockFile? lockFile = null,
         bool resolveLockedRootPacks = false,
         ResourceLimits? resourceLimits = null,
-        string? namedUpdatePackId = null,
         Action<DiscoveredPack>? reportRetainedRoot = null
     )
     {
@@ -60,7 +59,6 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
                 effectiveResourceLimits,
                 resolutionCache,
                 catalogBudget,
-                namedUpdatePackId,
                 reportRetainedRoot
             );
             if (root.Value is not { } rootPack)
@@ -429,7 +427,6 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
         ResourceLimits resourceLimits,
         IDictionary<PackRequest, ManifestOperationResult<DiscoveredPack>> resolutionCache,
         CatalogManifestBudget catalogBudget,
-        string? namedUpdatePackId,
         Action<DiscoveredPack>? reportRetainedRoot
     )
     {
@@ -478,8 +475,8 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
         }
 
         if (
-            FindRetainableRoot(configuration, rootRequest, lockFile, namedUpdatePackId)
-                is { } retained
+            reportRetainedRoot is not null
+            && FindRetainableRoot(configuration, rootRequest, lockFile) is { } retained
             && (
                 resolution.ErrorKind == ManifestOperationErrorKind.PackNotDirectlyInstallable
                 || IsDowngrade(resolution.Value, retained)
@@ -508,7 +505,7 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
         ManifestOperationResult<DiscoveredPack> resolution,
         ResourceLimits resourceLimits,
         CatalogManifestBudget catalogBudget,
-        Action<DiscoveredPack>? reportRetainedRoot
+        Action<DiscoveredPack> reportRetainedRoot
     )
     {
         var retained = await PackCatalog.ResolveLockedAsync(
@@ -529,7 +526,7 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
             return resolution;
         }
 
-        reportRetainedRoot?.Invoke(pack);
+        reportRetainedRoot(pack);
         return retained;
     }
 
@@ -549,12 +546,9 @@ internal sealed class CompositePackGraphResolver(PackCatalog packCatalog)
     private static ProjectLockFile.ResolvedPack? FindRetainableRoot(
         ProjectConfiguration configuration,
         ProjectConfiguration.RequestedPack rootRequest,
-        ProjectLockFile? lockFile,
-        string? namedUpdatePackId
+        ProjectLockFile? lockFile
     ) =>
-        namedUpdatePackId is not null
-        && !string.Equals(rootRequest.Id, namedUpdatePackId, StringComparison.Ordinal)
-        && configuration.Packs.Exists(request =>
+        configuration.Packs.Exists(request =>
             string.Equals(request.Id, rootRequest.Id, StringComparison.Ordinal)
             && string.Equals(request.Version, rootRequest.Version, StringComparison.Ordinal)
         )

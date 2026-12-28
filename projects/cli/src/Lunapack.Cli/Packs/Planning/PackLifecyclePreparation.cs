@@ -409,9 +409,6 @@ internal sealed class PackLifecyclePreparation(
             selectedRequestedRoots,
             state.LockFile,
             resourceLimits: state.EffectiveResourceLimits,
-            namedUpdatePackId: updateRequest.ReportRetainedRoot is null
-                ? null
-                : updateRequest.PackReference.Id,
             reportRetainedRoot: updateRequest.ReportRetainedRoot
         );
         graph = ClassifyGraph(graph, null);
@@ -1162,9 +1159,6 @@ internal sealed class PackLifecyclePreparation(
             selectedRequestedRoots,
             state.LockFile,
             resourceLimits: state.EffectiveResourceLimits,
-            namedUpdatePackId: updateRequest.ReportRetainedRoot is null
-                ? null
-                : updateRequest.PackReference.Id,
             reportRetainedRoot: updateRequest.ReportRetainedRoot
         );
         graph = ClassifyGraph(graph, null);

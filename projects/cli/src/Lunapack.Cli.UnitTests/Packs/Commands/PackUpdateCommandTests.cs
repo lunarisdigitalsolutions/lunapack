@@ -302,6 +302,54 @@ public sealed class PackUpdateCommandTests
     }
 
     [Test]
+    [Arguments(false, "action")]
+    [Arguments(false, "action@1.0.0")]
+    [Arguments(true, "action")]
+    [Arguments(true, "action@1.0.0")]
+    public async Task Update_AllOrPrompted_KeepsDependencyOnlyRoot(
+        bool prompt,
+        string dependencyOnlyRequest
+    )
+    {
+        var prompter = new TestPackUpdatePrompter([true]);
+        var ansiConsole = new SpectreTestConsole();
+        ansiConsole.Profile.Width = 500;
+        using var workspace = new TestWorkspace(prompter, ansiConsole);
+        var sourcePath = CreateVersionedPackSource(workspace.Path, "factory", "1.0.0", "2.0.0");
+        CreateVersionedPackSource(workspace.Path, "action", "1.0.0");
+        await ConfigureSourceAsync(workspace, sourcePath);
+        await workspace.Application.RunAsync(["install", dependencyOnlyRequest], workspace.Path);
+        await workspace.Application.RunAsync(["install", "factory@1.0.0"], workspace.Path);
+        File.AppendAllText(
+            Path.Combine(workspace.Path, sourcePath, "action-1.0.0", "pack.yml"),
+            "directInstallable: false\n"
+        );
+        var outputStart = ansiConsole.Output.Length;
+
+        var exitCode = await workspace.Application.RunAsync(
+            prompt ? ["update", "--prompt"] : ["update"],
+            workspace.Path
+        );
+        var output = ansiConsole.Output[outputStart..];
+        var state = (await workspace.StateStore.LoadAsync(workspace.Path)).RequireValue();
+
+        await Assert.That(exitCode).IsEqualTo(0).Because(output);
+        await Assert.That(output.Split("Keeping 'action@1.0.0'").Length).IsEqualTo(2);
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "factory.txt")))
+            .IsEqualTo("2.0.0");
+        await Assert
+            .That(File.ReadAllText(Path.Combine(workspace.Path, "action.txt")))
+            .IsEqualTo("1.0.0");
+        await Assert
+            .That(state.Configuration.Packs.Select(pack => pack.Id))
+            .IsEquivalentTo(["action", "factory"]);
+        await Assert
+            .That(state.LockFile.Packs.Select(pack => $"{pack.Id}@{pack.Version}"))
+            .IsEquivalentTo(["action@1.0.0", "factory@2.0.0"]);
+    }
+
+    [Test]
     public async Task Update_NamedDependencyOnlyRoot_FailsWithoutChanges()
     {
         var ansiConsole = new SpectreTestConsole();
