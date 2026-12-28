@@ -44,7 +44,8 @@ internal sealed class PackCatalog : IDisposable
         OciPackSource? ociPackSource = null,
         ConfiguredSourceIgnoreService? configuredSourceIgnoreService = null,
         IOperationSnapshotSecurity? operationSnapshotSecurity = null,
-        GitTransportPolicy? transportPolicy = null
+        GitTransportPolicy? transportPolicy = null,
+        bool readOnlyProjectCache = false
     )
     {
         _fileSystem = fileSystem;
@@ -70,7 +71,8 @@ internal sealed class PackCatalog : IDisposable
             new GitRefResolver(effectiveProcessRunner, memoizeResolutions: true),
             new GitSourceCache(fileSystem, effectiveUserSettingsStore),
             console,
-            effectiveTransportPolicy
+            effectiveTransportPolicy,
+            readOnlyProjectCache
         );
         _localPackDiscovery = new LocalPackDiscovery(fileSystem, console);
         _ownsOciPackSource = ociPackSource is null;

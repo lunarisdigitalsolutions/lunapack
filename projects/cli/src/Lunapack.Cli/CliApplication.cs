@@ -70,11 +70,6 @@ internal sealed class CliApplication(
         }
         using var sourceProgress = console.SourceProgress;
 
-        DebugUnlessSbom(
-            console,
-            streams,
-            $"Running CLI command in {DoctorText.Sanitize(projectDirectory)}"
-        );
         var invocationConfiguration = CreateInvocationConfiguration(
             streams.CommandOutput,
             streams.DiagnosticOutput
@@ -105,7 +100,13 @@ internal sealed class CliApplication(
             streams.DiagnosticOutput
         );
         var parseResult = rootCommand.Parse(args);
-        var earlyExitCode = await InvokeParseErrorOrHelpAsync(args, parseResult, streams);
+        var earlyExitCode = await PrepareParsedInvocationAsync(
+            args,
+            parseResult,
+            projectDirectory,
+            console,
+            streams
+        );
         if (earlyExitCode is { } parseOrHelpExitCode)
         {
             return parseOrHelpExitCode;
@@ -134,6 +135,28 @@ internal sealed class CliApplication(
             showDefaultHelp: args.Length == 0,
             cancellationToken
         );
+    }
+
+    private static bool RejectUnsupportedPatchInvocation(
+        IReadOnlyList<string> args,
+        ParseResult parseResult,
+        CliInvocationStreams streams
+    )
+    {
+        var parsedPatchExport = parseResult.CommandResult.Command.Name is "export-patch";
+        if (
+            parsedPatchExport == streams.IsPatchExportCommand
+            && !(parsedPatchExport && args.Any(argument => argument.StartsWith('@')))
+        )
+        {
+            return false;
+        }
+
+        // The raw command controls stdout encoding, diagnostic routing and Git hook policy.
+        streams.RawError.WriteLine(
+            "Pass 'export-patch' and its arguments directly on the command line."
+        );
+        return true;
     }
 
     /// <summary>
@@ -239,12 +262,24 @@ internal sealed class CliApplication(
         }
     }
 
-    private static async Task<int?> InvokeParseErrorOrHelpAsync(
+    private static async Task<int?> PrepareParsedInvocationAsync(
         IReadOnlyList<string> args,
         ParseResult parseResult,
+        string projectDirectory,
+        CliConsole console,
         CliInvocationStreams streams
     )
     {
+        if (RejectUnsupportedPatchInvocation(args, parseResult, streams))
+        {
+            return 1;
+        }
+
+        DebugUnlessSbom(
+            console,
+            streams,
+            $"Running CLI command in {DoctorText.Sanitize(projectDirectory)}"
+        );
         var isHelpRequest = args.Any(argument =>
             string.Equals(argument, "--help", StringComparison.Ordinal)
             || string.Equals(argument, "-h", StringComparison.Ordinal)
@@ -307,7 +342,8 @@ internal sealed class CliApplication(
         CliInvocationStreams streams
     )
     {
-        if (streams.IsSbomCommand)
+        // Export loads effective resource limits itself, after validating workspace paths.
+        if (streams.IsSbomCommand || streams.IsPatchExportCommand)
         {
             return null;
         }
@@ -685,7 +721,6 @@ internal sealed class CliApplication(
         var projectStateStore = preferences.ProjectStateStore;
         var effectiveUserSettingsStore = preferences.UserSettingsStore;
         var lifecycleHookHistoryStore = CreateLifecycleHookHistoryStore(effectiveUserSettingsStore);
-        var cliPreferenceService = preferences.CliPreferenceService;
         var gitTransportPolicy = preferences.GitTransportPolicy;
         var sourceIgnoreService = preferences.SourceIgnoreService;
         var effectiveGitProcessRunner = gitProcessRunner
@@ -698,7 +733,8 @@ internal sealed class CliApplication(
             effectiveUserSettingsStore,
             ociPackSource,
             sourceIgnoreService,
-            gitTransportPolicy
+            gitTransportPolicy,
+            readOnlyProjectCache: disableGitHooks
         );
         var packValidationService = CreatePackValidationService(
             projectStateStore,
@@ -743,7 +779,7 @@ internal sealed class CliApplication(
             projectStateStore,
             effectiveUserSettingsStore,
             lifecycleHookHistoryStore,
-            cliPreferenceService,
+            preferences.CliPreferenceService,
             new WorkspaceDirectoryResolver(fileSystem),
             new CatalogService(packCatalog, projectStateStore),
             packValidationService,
@@ -801,7 +837,8 @@ internal sealed class CliApplication(
         UserSettingsStore settingsStore,
         OciPackSource ociPackSource,
         ConfiguredSourceIgnoreService sourceIgnoreService,
-        GitTransportPolicy transportPolicy
+        GitTransportPolicy transportPolicy,
+        bool readOnlyProjectCache
     ) =>
         new(
             fileSystem,
@@ -810,7 +847,8 @@ internal sealed class CliApplication(
             settingsStore,
             ociPackSource,
             sourceIgnoreService,
-            transportPolicy: transportPolicy
+            transportPolicy: transportPolicy,
+            readOnlyProjectCache: readOnlyProjectCache
         );
 
     private PackValidationService CreatePackValidationService(

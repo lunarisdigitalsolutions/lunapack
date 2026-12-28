@@ -20,7 +20,8 @@ internal sealed class GitPackDiscovery(
     GitRefResolver refResolver,
     GitSourceCache cache,
     CliConsole console,
-    GitTransportPolicy transportPolicy
+    GitTransportPolicy transportPolicy,
+    bool readOnlyProjectCache = false
 )
 {
     private const int DefaultTimeoutSeconds = 300;
@@ -105,7 +106,7 @@ internal sealed class GitPackDiscovery(
             projectDirectory,
             source,
             effectiveResourceLimits,
-            cancellationToken
+            cancellationToken: cancellationToken
         );
         if (cacheSession.Value is not { } session)
         {
@@ -240,7 +241,8 @@ internal sealed class GitPackDiscovery(
             projectDirectory,
             source,
             resourceLimits,
-            cancellationToken
+            migrateLegacy: !readOnlyProjectCache,
+            cancellationToken: cancellationToken
         );
         if (cacheSession.Value is not { } session)
         {

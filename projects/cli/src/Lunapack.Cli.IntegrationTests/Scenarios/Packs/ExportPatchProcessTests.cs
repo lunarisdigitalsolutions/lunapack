@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.IO.Abstractions;
 using System.Text;
+using Lunapack.Cli.Project;
+using Lunapack.Cli.Sources.Git;
 
 namespace Lunapack.Cli.IntegrationTests.Scenarios.Packs;
 
@@ -90,6 +93,38 @@ public sealed class ExportPatchProcessTests
         await Assert.That(patch.StandardError).Contains("at the recorded path");
     }
 
+    [Test]
+    [Arguments(ProjectStateStore.ConfigurationFileName)]
+    [Arguments(ProjectStateStore.LockFileName)]
+    public async Task Export_WhenStateFileIsLinked_RejectsItBeforeReadingPreferences(string name)
+    {
+        using var workspace = new TestWorkspace();
+        using var outside = new TestWorkspace();
+        await RunAsync(workspace.Path, "init");
+        var statePath = Path.Combine(workspace.Path, name);
+        var linkedFile = Path.Combine(outside.Path, name);
+        File.Delete(statePath);
+        await File.WriteAllTextAsync(linkedFile, "invalid state must not be loaded: [");
+        try
+        {
+            File.CreateSymbolicLink(statePath, linkedFile);
+        }
+        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
+        {
+            Skip.Test("Creating symbolic links requires Developer Mode on this system.");
+        }
+        catch (IOException) when (OperatingSystem.IsWindows())
+        {
+            Skip.Test("Creating symbolic links requires Developer Mode on this system.");
+        }
+
+        var patch = await CliProcess.InvokeAsync(workspace.Path, "export-patch");
+
+        await Assert.That(patch.ExitCode).IsEqualTo(1);
+        await Assert.That(patch.StandardOutput).IsEmpty();
+        await Assert.That(patch.StandardError).Contains("Unable to read the workspace safely");
+    }
+
     private static async Task<string> InstallAsync(string workspace, string baseline)
     {
         var source = await CreatePackAsync(Path.Combine(workspace, "catalog"), baseline);
@@ -103,6 +138,30 @@ public sealed class ExportPatchProcessTests
             "declared.txt=local name.txt"
         );
         return source;
+    }
+
+    [Test]
+    public async Task Export_WhenSelectedByResponseFile_RejectsItWithEmptyStdout()
+    {
+        using var workspace = new TestWorkspace();
+        await InstallAsync(workspace.Path, "original baseline");
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.Path, "local name.txt"),
+            "local change"
+        );
+        var responseFile = Path.Combine(workspace.Path, "export.rsp");
+        await File.WriteAllTextAsync(responseFile, "export-patch");
+
+        var rejected = await CliProcess.InvokeAsync(
+            workspace.Path,
+            "--log-level",
+            "debug",
+            $"@{responseFile}"
+        );
+
+        await Assert.That(rejected.ExitCode).IsEqualTo(1);
+        await Assert.That(rejected.StandardOutput).IsEmpty();
+        await Assert.That(rejected.StandardError).Contains("directly on the command line");
     }
 
     [Test]
@@ -143,20 +202,32 @@ public sealed class ExportPatchProcessTests
             File.SetUnixFileMode(hookPath, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         }
 
-        var patch = await CliProcess.InvokeAsync(
-            workspace.Path,
-            new Dictionary<string, string?>(StringComparer.Ordinal)
-            {
-                ["LUNAPACK_USER_PROFILE"] = Path.Combine(workspace.Path, "fresh-export-profile"),
-                ["GIT_CONFIG_COUNT"] = "1",
-                ["GIT_CONFIG_KEY_0"] = "core.hooksPath",
-                ["GIT_CONFIG_VALUE_0"] = hooks.FullName,
-            },
-            "export-patch"
-        );
+        var gitSource = new ProjectConfiguration.GitSource
+        {
+            Name = "catalog",
+            Url = repository.Path,
+            Ref = "main",
+        };
+        var cache = new GitSourceCache(new FileSystem());
+        var legacyPath = cache.GetLegacyCachePath(workspace.Path, gitSource);
+        Directory.CreateDirectory(cache.GetLegacyCacheDirectory(workspace.Path));
+        const string legacyCache = "{}";
+        await File.WriteAllTextAsync(legacyPath, legacyCache);
 
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["LUNAPACK_USER_PROFILE"] = Path.Combine(workspace.Path, "fresh-export-profile"),
+            ["GIT_CONFIG_COUNT"] = "1",
+            ["GIT_CONFIG_KEY_0"] = "core.hooksPath",
+            ["GIT_CONFIG_VALUE_0"] = hooks.FullName,
+        };
+        var patch = await CliProcess.InvokeAsync(workspace.Path, environment, "export-patch");
         await Assert.That(patch.ExitCode).IsEqualTo(0).Because(patch.StandardError);
         await Assert.That(File.Exists(hookRan)).IsFalse();
+        await Assert.That(await File.ReadAllTextAsync(legacyPath)).IsEqualTo(legacyCache);
+        await Assert
+            .That(Directory.GetFiles(Path.GetDirectoryName(legacyPath)!).Length)
+            .IsEqualTo(1);
         await Assert.That(patch.StandardOutput).Contains($"LunaPack-Commit: {lockedCommit}");
         await Assert.That(patch.StandardOutput).Contains("-original baseline\n");
         await Assert.That(patch.StandardOutput).Contains("+local change\n");

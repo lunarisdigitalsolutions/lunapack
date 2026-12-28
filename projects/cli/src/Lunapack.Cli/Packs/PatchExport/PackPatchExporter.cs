@@ -32,7 +32,9 @@ internal sealed class PackPatchExporter(
     {
         try
         {
-            EnsureNoRootAlias(projectDirectory);
+            var workspaceRoot = fileSystem.Path.GetPathRoot(projectDirectory)
+                ?? throw new IOException("Unable to identify the workspace root.");
+            EnsureNoAliasesBelow(workspaceRoot, projectDirectory);
             foreach (
                 var name in new[]
                 {
