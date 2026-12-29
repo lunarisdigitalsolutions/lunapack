@@ -1,0 +1,205 @@
+// Runs the commands of the .NET workflow in the order of the workflow file,
+// next to the packs that a repository is likely to have as well.
+//
+// composites.test.mjs covers the pack alone in empty and existing
+// repositories. This test downloads NuGet and npm packages, actionlint and
+// zizmor. Set LUNA_CLI to the Luna executable.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { evaluate } from '../../../projects/packs/github-required-check/1.0.0/targets/.github/scripts/required-check.mjs'
+import {
+  createWorkspace,
+  packFile,
+  skipWithoutLuna
+} from './support/workspace.mjs'
+
+const workflow = packFile(
+  'github-ci-dotnet',
+  'targets/.github/workflows/ci-dotnet.yml'
+)
+const commands = [...workflow.matchAll(/^ +run: (.+)$/gm)].map(
+  ([, command]) => command
+)
+
+test('the workflow runs for the events that the gate waits for', () => {
+  assert.match(workflow, /^on:\n {2}pull_request:\n {2}merge_group:\n\n/m)
+  assert.deepEqual(commands, [
+    'npm ci --ignore-scripts',
+    './eng/github/ci-dotnet.ps1 restore',
+    './init.ps1',
+    './eng/github/ci-dotnet.ps1 build',
+    './lint.ps1',
+    './test.ps1',
+    './eng/github/ci-dotnet.ps1 check-tests'
+  ])
+  const gate = { id: 1, workflow_id: 1, event: 'merge_group' }
+  const run = {
+    id: 2,
+    workflow_id: 2,
+    event: 'merge_group',
+    name: /^name: (.+)$/m.exec(workflow)[1],
+    status: 'in_progress'
+  }
+  const result = () =>
+    evaluate({ workflowRuns: [gate, run], self: { runId: 1 } })
+  assert.deepEqual(result().pending, ['workflow .NET CI (in_progress)'])
+  Object.assign(run, { status: 'completed', conclusion: 'failure' })
+  assert.equal(result().state, 'failure')
+  run.conclusion = 'success'
+  assert.equal(result().state, 'success')
+})
+
+test(
+  'the workflow commands check a .NET solution',
+  { skip: skipWithoutLuna },
+  (t) => {
+    const repository = createWorkspace(t)
+    const { run, write, read, exists, remove, install, uninstall } = repository
+    install('starter-repository', ['--parameter', 'projectName=Shop'])
+    install('dotnet-repository')
+    install('foundation-dotnet-testing')
+    install('github-ci-web')
+    const shared = () =>
+      [
+        '.github/workflows/ci-web.yml',
+        '.github/workflows/format-check.yml',
+        '.github/workflows/required-check.yml',
+        '.github/scripts/required-check.mjs',
+        'README.md',
+        '.gitignore',
+        'package.json',
+        'global.json'
+      ].map(read)
+    const before = shared()
+    for (const id of [
+      'github-ci-dotnet',
+      'azure-bicep-lint',
+      'release-notes'
+    ]) {
+      install(id)
+    }
+    assert.deepEqual(shared(), before)
+    const lock = read('lunapack-lock.yml')
+    assert.match(
+      install('github-ci-dotnet', [], { fails: true }),
+      /already installed/
+    )
+    assert.equal(read('lunapack-lock.yml'), lock)
+
+    // The catalog has action files and projects of its own.
+    repository.removeCatalog()
+    const hygiene = run('pwsh', [
+      '-NoProfile',
+      '-File',
+      'eng/github/workflow-hygiene.ps1'
+    ])
+    assert.match(hygiene, /actionlint: no finding/)
+    assert.match(hygiene, /zizmor: no finding/)
+
+    const step = (command, options = {}) =>
+      run(
+        'pwsh',
+        ['-NoProfile', '-Command', `${command}; exit $LASTEXITCODE`],
+        {
+          ...options,
+          env: { CI: 'true', HUSKY: '0' }
+        }
+      )
+    const [npmCi, restore, init, build, lint, runTests, checkTests] = commands
+
+    assert.match(step(restore, { fails: true }), /no committed \.NET project/)
+    assert.match(step(checkTests, { fails: true }), /no test ran/)
+
+    const project = '<Project Sdk="Microsoft.NET.Sdk" />\n'
+    write('src/Shop/Shop.csproj', project)
+    const price = `namespace Shop;
+
+public static class Price
+{
+    public static int Twice(int value) => value * 2;
+}
+`
+    write('src/Shop/Price.cs', price)
+    write(
+      'tests/Shop.UnitTests/Shop.UnitTests.csproj',
+      `<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Shop/Shop.csproj" />
+  </ItemGroup>
+</Project>
+`
+    )
+    write(
+      'tests/Shop.UnitTests/PriceTests.cs',
+      `namespace Shop.UnitTests;
+
+public class PriceTests
+{
+    [Test]
+    public async Task Twice_doubles_the_value() => await Assert.That(Price.Twice(2)).IsEqualTo(4);
+}
+`
+    )
+    run('dotnet', ['new', 'sln', '--name', 'Shop'])
+    run('dotnet', ['sln', 'add', 'src/Shop', 'tests/Shop.UnitTests'])
+    run('git', ['add', '--all'])
+
+    // NuGet alone would write the missing lock files and go on.
+    assert.match(
+      step(restore, { fails: true }),
+      /no packages\.lock\.json for: src\/Shop\/Shop\.csproj, tests\/Shop\.UnitTests/
+    )
+    run('dotnet', ['restore'], { env: { CI: 'false' } })
+    step(
+      'npm install --package-lock-only --ignore-scripts --no-audit --no-fund'
+    )
+    run('git', ['add', '--all'])
+
+    for (const command of [npmCi, restore, init, build, lint, runTests]) {
+      step(command)
+    }
+    step(checkTests)
+    // The folder that the workflow uploads has the results and the coverage.
+    assert.match(workflow, /path: artifacts\/test-results\/$/m)
+    const results = run('git', [
+      'ls-files',
+      '--others',
+      '--ignored',
+      '--exclude-standard',
+      'artifacts/test-results'
+    ])
+    assert.match(results, /Shop\.UnitTests\/.*report\.html/)
+    assert.match(results, /Shop\.UnitTests\/.*\.cobertura\.xml/)
+
+    // An analyzer finding fails the build.
+    write('src/Shop/Price.cs', price.replace('value * 2', 'DateTime.Now.Year'))
+    assert.match(step(build, { fails: true }), /RS0030/)
+    write('src/Shop/Price.cs', price)
+
+    // A stale lock file fails the restore, and the pipeline does not change it.
+    const locked = read('src/Shop/packages.lock.json')
+    write(
+      'src/Shop/Shop.csproj',
+      project.replace(
+        ' />',
+        '><ItemGroup><PackageReference Include="System.IO.Abstractions.TestingHelpers" /></ItemGroup></Project>'
+      )
+    )
+    assert.match(step(restore, { fails: true }), /NU1004/)
+    assert.equal(read('src/Shop/packages.lock.json'), locked)
+
+    // The test task succeeds without a test project. The pipeline does not.
+    remove('tests')
+    remove('artifacts')
+    step(runTests)
+    assert.match(step(checkTests, { fails: true }), /no test ran/)
+
+    repository.addCatalog()
+    uninstall('github-ci-dotnet')
+    assert.ok(!exists('.github/workflows/ci-dotnet.yml'))
+    assert.ok(!exists('eng/github/ci-dotnet.ps1'))
+    assert.deepEqual(shared(), before)
+  }
+)
