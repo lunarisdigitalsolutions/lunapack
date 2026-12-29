@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, the repository starter, the checks of the web quality foundation, the tests of the web testing foundation, and the test projects of the .NET testing foundation.
+description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, the repository starter, the checks of the web quality foundation, the tests of the web testing foundation, the test projects of the .NET testing foundation, and the .NET workflow, the release notes, and the Bicep linter.
 
 runs:
   using: composite
@@ -142,6 +142,18 @@ runs:
       env:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/foundation-dotnet-testing.test.mjs
+
+    # The runner image has the Bicep CLI. The release notes test talks to a
+    # stand-in for the GitHub CLI.
+    - name: Test the .NET workflow, release notes, and Bicep lint packs
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: >-
+        node --test
+        scripts/packs/tests/github-ci-dotnet.test.mjs
+        scripts/packs/tests/release-notes.test.mjs
+        scripts/packs/tests/azure-bicep-lint.test.mjs
 
     - name: Verify website install examples
       shell: bash

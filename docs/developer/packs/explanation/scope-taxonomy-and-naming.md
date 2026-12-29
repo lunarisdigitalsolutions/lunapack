@@ -71,9 +71,9 @@ made while naming one pack.
 | `web`          | TypeScript, JavaScript, and browser front-end tooling                                                                    | `web-eslint-config`       |
 | `github`       | GitHub Actions, community files, and GitHub Copilot                                                                      | `github-issue-forms`      |
 | `azure-devops` | Azure Pipelines templates and Azure DevOps setup                                                                         | No public pack yet        |
-| `azure`        | Azure infrastructure modules and Azure operational scripts                                                               | No public pack yet        |
+| `azure`        | Azure infrastructure modules and Azure operational scripts                                                               | `azure-bicep-lint`        |
 | `security`     | Scanning, software bills of materials, and vulnerability management                                                      | `security-disclosure`     |
-| `release`      | Versioning, release notes, and publishing                                                                                | No public pack yet        |
+| `release`      | Versioning, release notes, and publishing                                                                                | `release-notes`           |
 | `ops`          | Running a system: monitoring, runbooks, and incident handling                                                            | No public pack yet        |
 | `agent`        | Coding-agent setup that does not depend on one platform                                                                  | `agent-instructions`      |
 | `lint-staged`  | lint-staged and its per-language tasks                                                                                   | `lint-staged-css`         |

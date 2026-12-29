@@ -172,6 +172,8 @@ Checks for every pull request:
 
 - [`github-ci-documentation`](github-ci-documentation.md): runs the root lint
   task with the project's documentation tools.
+- [`github-ci-dotnet`](github-ci-dotnet.md): restores locked packages, builds
+  with analyzers, lints and tests a .NET repository, and saves the results.
 - [`github-ci-web`](github-ci-web.md): lints, tests and builds the web project
   and saves reports from core browser tests.
 - [`github-format-check`](github-format-check.md): fails when the format task
@@ -182,10 +184,20 @@ Checks for every pull request:
 - [`github-required-check`](github-required-check.md): one job that waits for
   all other checks, for a ruleset to require.
 
+Releases:
+
+- [`release-notes`](release-notes.md): drafts release notes from the titles of
+  merged pull requests, on request.
+
 Install `github-required-check` or the earlier pack
 `github-pull-request-gate-workflow`, not both. Each of the two jobs would
 wait for, or fail on, the other. The page of `github-required-check`
 [compares them](github-required-check.md#with-github-pull-request-gate-workflow).
+
+## Azure infrastructure
+
+- [`azure-bicep-lint`](azure-bicep-lint.md): the Bicep linter in the root lint
+  task, with rules about secrets and locations as errors.
 
 ## Coding agents
 
