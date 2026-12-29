@@ -42,16 +42,30 @@ Do this before you merge the workflow. The install shows the same steps.
 | Initialize           | `./init.ps1`                             | A local tool cannot be restored. Git hooks are not set up                      |
 | Build and analyze    | `./eng/github/ci-dotnet.ps1 build`       | There is an error or a warning of the compiler, an analyzer or the build       |
 | Lint                 | `./lint.ps1`                             | A lint step of another pack fails                                              |
+| Remove old results   | `./eng/github/ci-dotnet.ps1 clear-tests` | `artifacts/test-results/` cannot be removed                                    |
 | Test                 | `./test.ps1`                             | A test fails                                                                   |
-| Check that tests ran | `./eng/github/ci-dotnet.ps1 check-tests` | `artifacts/test-results/` has no file                                          |
+| Check that tests ran | `./eng/github/ci-dotnet.ps1 check-tests` | The TRX reports of this run count no executed test                             |
 
 The build and the tests use the default configuration, `Debug`, so that the
 project is built once. `actions/setup-dotnet` installs the SDK of
-`global.json`. When the repository has a `package-lock.json`, the job also sets
-up Node.js 26 and runs `npm ci --ignore-scripts` for the lint steps.
+`global.json`.
+
+## Node.js packages
+
+When the repository has a `package-lock.json`, the job also sets up Node.js 26
+and npm 11.21.3, as [`github-ci-web`](github-ci-web.md) does, and runs
+`npm ci --strict-allow-scripts`. The install script of a package runs only when
+`allowScripts` in `package.json` allows it, and a denied one is skipped. A
+package with a script that nobody reviewed fails the job, with or without
+[`web-npm-policy`](web-npm-policy.md). Run `npm install-scripts approve` or
+`npm install-scripts deny` for it, and commit `package.json`.
 
 The Ubuntu runner has Docker, so tests with a database in a container run
 without more setup.
+
+The test step sets `TestingPlatformCommandLineArguments` to `--report-trx`, so
+that each test project of the test step writes a TRX report. A project that sets
+this property itself must keep that option.
 
 Download `dotnet-test-results` from the workflow run. It has the test reports
 and the Cobertura files, also after a failed test, for seven days.
@@ -63,9 +77,10 @@ The job fails in both cases, and the message says what to add.
 - **No lock file.** `dotnet restore --locked-mode` accepts a missing lock file
   and writes a new one. The script therefore looks for the file of every
   committed project first, also of a project that is in no solution.
-- **No test project.** `./test.ps1` succeeds when there is nothing to run. The
-  job does not, because a build without tests says little about a change. A test
-  step of your own must write its results to `artifacts/test-results/`.
+- **No executed test.** `./test.ps1` succeeds when there is nothing to run. The
+  job does not, because a build without tests says little about a change.
+  Skipped tests do not count, and results from before the run are removed. A
+  test step of your own must write TRX reports to `artifacts/test-results/`.
 - **No project at all.** The job fails until the first project is committed.
 
 ## Share the checks

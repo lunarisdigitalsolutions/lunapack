@@ -11,7 +11,9 @@
     locked mode. NuGet itself accepts a missing lock file and writes a new
     one, so only this check notices it.
   - "build" builds without another restore. A warning is an error.
-  - "check-tests" fails when the test task left no test result.
+  - "clear-tests" removes the test results, so that only new ones count.
+  - "check-tests" fails when the TRX reports in artifacts/test-results do not
+    add up to at least one executed test. Skipped tests do not count.
 
   "restore" and "build" work on every solution in the repository, or on every
   project when there is no solution.
@@ -22,7 +24,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('restore', 'build', 'check-tests')]
+    [ValidateSet('restore', 'build', 'clear-tests', 'check-tests')]
     [string] $Step
 )
 
@@ -49,10 +51,23 @@ function Get-TrackedFiles([string[]] $Patterns) {
     return $files
 }
 
+$results = 'artifacts/test-results'
+
+if ($Step -eq 'clear-tests') {
+    if (Test-Path -LiteralPath $results) { Remove-Item -LiteralPath $results -Recurse -Force }
+    exit 0
+}
+
 if ($Step -eq 'check-tests') {
-    if (-not (Get-ChildItem 'artifacts/test-results' -File -Recurse -ErrorAction Ignore)) {
-        Stop-Step 'no test ran. ./test.ps1 left no file in artifacts/test-results. Add a test project and a test step, for example with the pack foundation-dotnet-testing.'
+    $executed = 0
+    foreach ($report in Get-ChildItem $results -Filter '*.trx' -File -Recurse -Force -ErrorAction Ignore) {
+        $trx = [xml](Get-Content -LiteralPath $report.FullName -Raw)
+        $executed += [int] $trx.TestRun.ResultSummary.Counters.executed
     }
+    if ($executed -eq 0) {
+        Stop-Step "no test ran. The TRX reports in $results count no executed test. Add a test project, for example with the pack foundation-dotnet-testing. A test step of your own must write TRX reports there."
+    }
+    Write-Host "ci-dotnet: $executed test(s) ran."
     exit 0
 }
 

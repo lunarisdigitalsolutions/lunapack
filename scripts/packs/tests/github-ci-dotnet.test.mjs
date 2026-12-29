@@ -19,18 +19,20 @@ const workflow = packFile(
   'github-ci-dotnet',
   'targets/.github/workflows/ci-dotnet.yml'
 )
-const commands = [...workflow.matchAll(/^ +run: (.+)$/gm)].map(
-  ([, command]) => command
-)
+const commands = [...workflow.matchAll(/^ +run: (.+)$/gm)]
+  .map(([, command]) => command)
+  // The one script of several lines sets up npm, as the web workflow does.
+  .filter((command) => command !== '|')
 
 test('the workflow runs for the events that the gate waits for', () => {
   assert.match(workflow, /^on:\n {2}pull_request:\n {2}merge_group:\n\n/m)
   assert.deepEqual(commands, [
-    'npm ci --ignore-scripts',
+    'npm ci --strict-allow-scripts',
     './eng/github/ci-dotnet.ps1 restore',
     './init.ps1',
     './eng/github/ci-dotnet.ps1 build',
     './lint.ps1',
+    './eng/github/ci-dotnet.ps1 clear-tests',
     './test.ps1',
     './eng/github/ci-dotnet.ps1 check-tests'
   ])
@@ -49,6 +51,15 @@ test('the workflow runs for the events that the gate waits for', () => {
   assert.equal(result().state, 'failure')
   run.conclusion = 'success'
   assert.equal(result().state, 'success')
+})
+
+test('npm is set up as in the web workflow', () => {
+  const script = (text) =>
+    /- name: Set up npm [\s\S]*? {8}run: \|\n((?: {10}.*\n)+)/.exec(
+      text.replaceAll('\r\n', '\n')
+    )[1]
+  const web = packFile('github-ci-web', 'targets/.github/workflows/ci-web.yml')
+  assert.equal(script(workflow), script(web))
 })
 
 test(
@@ -104,10 +115,13 @@ test(
         ['-NoProfile', '-Command', `${command}; exit $LASTEXITCODE`],
         {
           ...options,
-          env: { CI: 'true', HUSKY: '0' }
+          env: { CI: 'true', HUSKY: '0', ...options.env }
         }
       )
-    const [npmCi, restore, init, build, lint, runTests, checkTests] = commands
+    const [npmCi, restore, init, build, lint, clear, runTests, checkTests] =
+      commands
+    const [, trx] = /TestingPlatformCommandLineArguments: (.+)/.exec(workflow)
+    const testEnv = { env: { TestingPlatformCommandLineArguments: trx } }
 
     assert.match(
       step(restore, { fails: true }),
@@ -160,10 +174,11 @@ public class PriceTests
     )
     run('git', ['add', '--all'])
 
-    for (const command of [npmCi, restore, init, build, lint, runTests]) {
+    for (const command of [npmCi, restore, init, build, lint, clear]) {
       step(command)
     }
-    step(checkTests)
+    step(runTests, testEnv)
+    assert.match(step(checkTests), /1 test\(s\) ran/)
     // The folder that the workflow uploads has the results and the coverage.
     assert.match(workflow, /path: artifacts\/test-results\/$/m)
     const results = run('git', [
@@ -193,10 +208,21 @@ public class PriceTests
     assert.match(step(restore, { fails: true }), /NU1004/)
     assert.equal(read('src/Shop/packages.lock.json'), locked)
 
-    // The test task succeeds without a test project. The pipeline does not.
+    // A report of skipped tests only, or of no test, does not count.
+    const report = (executed) =>
+      `<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><ResultSummary><Counters total="1" executed="${executed}" /></ResultSummary></TestRun>\n`
+    step(clear)
+    write('artifacts/test-results/Shop/empty.trx', report(0))
+    write('artifacts/test-results/Shop/report.html', '<html></html>\n')
+    assert.match(step(checkTests, { fails: true }), /no test ran/)
+
+    // The test task succeeds without a test project and leaves old results.
+    // The pipeline removes them first, also a committed one.
     remove('tests')
-    remove('artifacts')
-    step(runTests)
+    write('artifacts/test-results/old.trx', report(1))
+    run('git', ['add', '--force', 'artifacts/test-results/old.trx'])
+    step(clear)
+    step(runTests, testEnv)
     assert.match(step(checkTests, { fails: true }), /no test ran/)
 
     repository.addCatalog()
