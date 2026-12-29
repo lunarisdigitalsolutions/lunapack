@@ -34,6 +34,12 @@ jobs:
           cache: ${{ hashFiles('**/packages.lock.json') != '' }}
           cache-dependency-path: '**/packages.lock.json'
 
+      # Before the Node.js packages: a script of package.json must not write or
+      # change a lock file before this check.
+      - name: Restore the locked packages
+        shell: pwsh
+        run: ./eng/github/ci-dotnet.ps1 restore
+
       # Lint steps of other packs can need Node.js tools.
       - name: Set up Node.js
         if: ${{ hashFiles('package-lock.json') != '' }}
@@ -58,14 +64,11 @@ jobs:
           echo "$RUNNER_TEMP/npm-bin" >> "$GITHUB_PATH"
 
       # Runs only the install scripts that package.json allows in allowScripts.
-      # A package with an unreviewed script fails the job.
+      # A package with an unreviewed script fails the job, and no .npmrc setting
+      # can allow all of them.
       - name: Install the Node.js packages
         if: ${{ hashFiles('package-lock.json') != '' }}
-        run: npm ci --strict-allow-scripts
-
-      - name: Restore the locked packages
-        shell: pwsh
-        run: ./eng/github/ci-dotnet.ps1 restore
+        run: npm ci --strict-allow-scripts --dangerously-allow-all-scripts=false
 
       - name: Initialize the repository
         shell: pwsh

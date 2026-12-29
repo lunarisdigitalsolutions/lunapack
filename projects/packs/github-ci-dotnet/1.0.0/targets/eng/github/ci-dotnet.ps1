@@ -7,7 +7,7 @@
 .DESCRIPTION
   The workflow ".NET CI" calls this script between the root tasks.
 
-  - "restore" checks that every project has a lock file, and restores in
+  - "restore" checks that every project has a committed lock file, and restores in
     locked mode. NuGet itself accepts a missing lock file and writes a new
     one, so only this check notices it.
   - "build" builds without another restore. A warning is an error.
@@ -79,15 +79,18 @@ $targets = @(Get-TrackedFiles '*.sln', '*.slnx')
 if ($targets.Count -eq 0) { $targets = $projects }
 
 if ($Step -eq 'restore') {
+    # A lock file that only exists on the runner does not lock anything.
+    $committed = @(Get-TrackedFiles '*.lock.json')
     # NuGet also reads packages.<project>.lock.json, for two projects in one folder.
     $unlocked = @($projects | Where-Object {
-            $folder = Join-Path '.' (Split-Path $_)
+            $folder = $_ -replace '[^/]+$'
             $name = [System.IO.Path]::GetFileNameWithoutExtension($_).Replace(' ', '_')
-            -not (Test-Path -LiteralPath (Join-Path $folder 'packages.lock.json')) -and
-            -not (Test-Path -LiteralPath (Join-Path $folder "packages.$name.lock.json"))
+            -not @("${folder}packages.lock.json", "${folder}packages.$name.lock.json").Where({
+                    $_ -cin $committed -and (Test-Path -LiteralPath $_)
+                })
         })
     if ($unlocked.Count -gt 0) {
-        Stop-Step "no packages.lock.json for: $($unlocked -join ', '). Set RestorePackagesWithLockFile to true, run 'dotnet restore', and commit the lock files."
+        Stop-Step "no committed packages.lock.json for: $($unlocked -join ', '). Set RestorePackagesWithLockFile to true, run 'dotnet restore', and commit the lock files."
     }
 }
 

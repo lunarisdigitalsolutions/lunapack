@@ -36,15 +36,15 @@ Do this before you merge the workflow. The install shows the same steps.
 
 ## What runs
 
-| Step                 | Command                                  | Fails when                                                                     |
-| -------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
-| Restore              | `./eng/github/ci-dotnet.ps1 restore`     | A lock file is missing or stale, or your NuGet audit settings report a finding |
-| Initialize           | `./init.ps1`                             | A local tool cannot be restored. Git hooks are not set up                      |
-| Build and analyze    | `./eng/github/ci-dotnet.ps1 build`       | There is an error or a warning of the compiler, an analyzer or the build       |
-| Lint                 | `./lint.ps1`                             | A lint step of another pack fails                                              |
-| Remove old results   | `./eng/github/ci-dotnet.ps1 clear-tests` | `artifacts/test-results/` cannot be removed                                    |
-| Test                 | `./test.ps1`                             | A test fails                                                                   |
-| Check that tests ran | `./eng/github/ci-dotnet.ps1 check-tests` | The TRX reports of this run count no executed test                             |
+| Step                 | Command                                  | Fails when                                                                           |
+| -------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| Restore              | `./eng/github/ci-dotnet.ps1 restore`     | A lock file is not committed or stale, or your NuGet audit settings report a finding |
+| Initialize           | `./init.ps1`                             | A local tool cannot be restored. Git hooks are not set up                            |
+| Build and analyze    | `./eng/github/ci-dotnet.ps1 build`       | There is an error or a warning of the compiler, an analyzer or the build             |
+| Lint                 | `./lint.ps1`                             | A lint step of another pack fails                                                    |
+| Remove old results   | `./eng/github/ci-dotnet.ps1 clear-tests` | `artifacts/test-results/` cannot be removed                                          |
+| Test                 | `./test.ps1`                             | A test fails                                                                         |
+| Check that tests ran | `./eng/github/ci-dotnet.ps1 check-tests` | The TRX reports of this run count no executed test                                   |
 
 The build and the tests use the default configuration, `Debug`, so that the
 project is built once. `actions/setup-dotnet` installs the SDK of
@@ -54,11 +54,13 @@ project is built once. `actions/setup-dotnet` installs the SDK of
 
 When the repository has a `package-lock.json`, the job also sets up Node.js 26
 and npm 11.21.3, as [`github-ci-web`](github-ci-web.md) does, and runs
-`npm ci --strict-allow-scripts`. The install script of a package runs only when
+`npm ci --strict-allow-scripts --dangerously-allow-all-scripts=false` after the
+locked restore. The install script of a package runs only when
 `allowScripts` in `package.json` allows it, and a denied one is skipped. A
 package with a script that nobody reviewed fails the job, with or without
 [`web-npm-policy`](web-npm-policy.md). Run `npm install-scripts approve` or
-`npm install-scripts deny` for it, and commit `package.json`.
+`npm install-scripts deny` for it, and commit `package.json`. The setting
+`dangerously-allow-all-scripts` in `.npmrc` has no effect in this job.
 
 The Ubuntu runner has Docker, so tests with a database in a container run
 without more setup.
@@ -74,7 +76,7 @@ and the Cobertura files, also after a failed test, for seven days.
 
 The job fails in both cases, and the message says what to add.
 
-- **No lock file.** `dotnet restore --locked-mode` accepts a missing lock file
+- **No committed lock file.** `dotnet restore --locked-mode` accepts a missing lock file
   and writes a new one. The script therefore looks for the file of every
   committed project first, also of a project that is in no solution.
 - **No executed test.** `./test.ps1` succeeds when there is nothing to run. The

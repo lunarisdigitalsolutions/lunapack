@@ -6,6 +6,16 @@
 // zizmor. Set LUNA_CLI to the Luna executable.
 
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { evaluate } from '../../../projects/packs/github-required-check/1.0.0/targets/.github/scripts/required-check.mjs'
@@ -27,8 +37,8 @@ const commands = [...workflow.matchAll(/^ +run: (.+)$/gm)]
 test('the workflow runs for the events that the gate waits for', () => {
   assert.match(workflow, /^on:\n {2}pull_request:\n {2}merge_group:\n\n/m)
   assert.deepEqual(commands, [
-    'npm ci --strict-allow-scripts',
     './eng/github/ci-dotnet.ps1 restore',
+    'npm ci --strict-allow-scripts --dangerously-allow-all-scripts=false',
     './init.ps1',
     './eng/github/ci-dotnet.ps1 build',
     './lint.ps1',
@@ -61,6 +71,79 @@ test('npm is set up as in the web workflow', () => {
   const web = packFile('github-ci-web', 'targets/.github/workflows/ci-web.yml')
   assert.equal(script(workflow), script(web))
 })
+
+// An older npm ignores the policy flags, so this test needs the pinned one.
+const pinned = /npm-([\d.]+)\.tgz/.exec(workflow)[1]
+const npm = spawnSync('pwsh', ['-NoProfile', '-Command', 'npm --version'], {
+  encoding: 'utf8'
+}).stdout.trim()
+const oldNpm =
+  npm.localeCompare(pinned, 'en', { numeric: true }) < 0
+    ? `npm ${npm} is older than ${pinned}`
+    : false
+
+test(
+  'the install command runs only approved install scripts',
+  { skip: !process.env.CI && oldNpm },
+  (t) => {
+    assert.equal(oldNpm, false)
+    const root = mkdtempSync(join(tmpdir(), 'luna-npm-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const write = (path, content) => writeFileSync(join(root, path), content)
+    const run = (cwd, command, fails = false) => {
+      const result = spawnSync(
+        'pwsh',
+        ['-NoProfile', '-Command', `${command}; exit $LASTEXITCODE`],
+        { cwd: join(root, cwd), encoding: 'utf8' }
+      )
+      const output = `${result.stdout}${result.stderr}`
+      assert.equal(result.status !== 0, fails, `${command}\n${output}`)
+      return output
+    }
+    mkdirSync(join(root, 'dep'))
+    mkdirSync(join(root, 'app'))
+    write(
+      'dep/package.json',
+      JSON.stringify({
+        name: 'dep',
+        version: '1.0.0',
+        scripts: {
+          postinstall: `node -e "require('fs').writeFileSync(require('path').join(process.env.INIT_CWD,'ran'),'')"`
+        }
+      })
+    )
+    run('dep', 'npm pack --pack-destination ../app')
+    write(
+      'app/package.json',
+      JSON.stringify({
+        name: 'app',
+        version: '1.0.0',
+        dependencies: { dep: 'file:dep-1.0.0.tgz' }
+      })
+    )
+    run('app', 'npm install --ignore-scripts --no-audit --no-fund')
+    const install = commands.find((command) => command.startsWith('npm ci'))
+    const ci = (fails) => {
+      rmSync(join(root, 'app/ran'), { force: true })
+      const output = run('app', install, fails)
+      return { output, ran: existsSync(join(root, 'app/ran')) }
+    }
+    const unreviewed = () => {
+      const { output, ran } = ci(true)
+      assert.match(output, /ESTRICTALLOWSCRIPTS/)
+      assert.equal(ran, false)
+    }
+
+    unreviewed()
+    write('app/.npmrc', 'dangerously-allow-all-scripts=true\n')
+    unreviewed()
+    rmSync(join(root, 'app/.npmrc'))
+    run('app', 'npm install-scripts approve dep')
+    assert.equal(ci(false).ran, true)
+    run('app', 'npm install-scripts deny dep')
+    assert.equal(ci(false).ran, false)
+  }
+)
 
 test(
   'the workflow commands check a .NET solution',
@@ -118,7 +201,7 @@ test(
           env: { CI: 'true', HUSKY: '0', ...options.env }
         }
       )
-    const [npmCi, restore, init, build, lint, clear, runTests, checkTests] =
+    const [restore, npmCi, init, build, lint, clear, runTests, checkTests] =
       commands
     const [, trx] = /TestingPlatformCommandLineArguments: (.+)/.exec(workflow)
     const testEnv = { env: { TestingPlatformCommandLineArguments: trx } }
@@ -166,15 +249,17 @@ public class PriceTests
     // NuGet alone would write the missing lock files and go on.
     assert.match(
       step(restore, { fails: true }),
-      /no packages\.lock\.json for: src\/Shop\/Shop\.csproj, tests\/Shop\.UnitTests/
+      /no committed packages\.lock\.json for: src\/Shop\/Shop\.csproj, tests\/Shop\.UnitTests/
     )
     run('dotnet', ['restore'], { env: { CI: 'false' } })
+    // Lock files that are not committed do not count.
+    assert.match(step(restore, { fails: true }), /no committed packages\.lock/)
     step(
       'npm install --package-lock-only --ignore-scripts --no-audit --no-fund'
     )
     run('git', ['add', '--all'])
 
-    for (const command of [npmCi, restore, init, build, lint, clear]) {
+    for (const command of [restore, npmCi, init, build, lint, clear]) {
       step(command)
     }
     step(runTests, testEnv)
