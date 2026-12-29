@@ -3,7 +3,6 @@ version: 1.0.0
 license: MIT
 author: Lunaris Digital Solutions <info@lunaris.digital>
 description: Lint staged CSS and SCSS files with Stylelint before Prettier formats them.
-directInstallable: false
 tags: [lint-staged, css, scss, linting]
 packs:
   # lint-staged runs the tasks of different patterns at the same time. This

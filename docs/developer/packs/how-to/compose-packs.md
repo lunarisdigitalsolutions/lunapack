@@ -20,6 +20,10 @@ luna pack add reference dotnet-editorconfig 1.0.0
 Use `--replace` to replace an existing reference added through `pack add`, or
 use `luna pack set reference` to create or replace it.
 
+A dependency can stay directly installable. Hide it from discovery only when it
+has no use of its own. See [Decide whether a pack is directly
+installable](../reference/manifest.md#decide-whether-a-pack-is-directly-installable).
+
 ## Bind dependency parameters
 
 Repeat `--parameter` to supply string or Boolean values to a dependency:
