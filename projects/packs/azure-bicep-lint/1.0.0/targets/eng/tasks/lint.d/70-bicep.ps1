@@ -10,9 +10,11 @@ $folder = 'eng/infrastructure'
 if ($null -ne $Context.Files -and -not ($Context.Files -clike "$folder/*")) { return }
 
 $files = @(
-    Get-ChildItem -LiteralPath $folder -File -Recurse -ErrorAction Ignore |
+    Get-ChildItem -LiteralPath $folder -File -Recurse -Force -ErrorAction Ignore |
         Where-Object Extension -EQ '.bicep' |
         ForEach-Object { [System.IO.Path]::GetRelativePath($Context.RepositoryRoot, $_.FullName).Replace('\', '/') } |
+        # Caches of tools and modules hold files that are not yours.
+        Where-Object { $_ -notmatch '/(\.bicep|\.git|\.terraform|node_modules)/' } |
         Sort-Object
 )
 if ($files.Count -eq 0) {

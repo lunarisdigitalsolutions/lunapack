@@ -72,6 +72,32 @@ test('the lint task runs the Bicep linter', { skip }, (t) => {
     )
   }
 
+  // Hidden files are linted. Caches of tools and modules are not.
+  const secret = 'param adminPassword string\n'
+  write(`${folder}/modules/app.bicep`, good)
+  const hidden = [`${folder}/.hidden.bicep`, `${folder}/.shared/app.bicep`]
+  for (const path of hidden) write(path, secret)
+  // A leading dot hides a file on Linux and macOS only.
+  if (process.platform === 'win32') {
+    for (const path of [...hidden, `${folder}/.shared`]) {
+      run('attrib', ['+h', path.replaceAll('/', '\\')])
+    }
+  }
+  for (const cache of ['.bicep', '.terraform', 'node_modules']) {
+    write(`${folder}/${cache}/module.bicep`, secret)
+  }
+  const found = lint({ fails: true })
+  for (const path of hidden) assert.ok(found.includes(path), found)
+  assert.doesNotMatch(found, /module\.bicep/)
+  for (const path of ['.hidden.bicep', '.shared', '.bicep', '.terraform']) {
+    remove(`${folder}/${path}`)
+  }
+  remove(`${folder}/node_modules`)
+  write(
+    `${folder}/modules/app.bicep`,
+    "resource group 'Microsoft.Resources/resourceGroups@2024-03-01' = {\n  name: 'example'\n  location: 'westeurope'\n}\ntargetScope = 'subscription'\n"
+  )
+
   // A scope without an infrastructure file skips the linter.
   write('notes.txt', 'text\n')
   run('git', ['add', 'notes.txt'])
