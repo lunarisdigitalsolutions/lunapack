@@ -1,0 +1,108 @@
+name: .NET CI
+
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-dotnet-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dotnet:
+    name: Check .NET solution
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: 'true'
+      # The runner makes no commits, so init sets up no Git hooks.
+      HUSKY: '0'
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Reads the version from global.json. Without that file the job uses the
+      # SDK of the runner image.
+      - name: Set up the .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          cache: ${{ hashFiles('**/packages.lock.json') != '' }}
+          cache-dependency-path: '**/packages.lock.json'
+
+      # Before the Node.js packages: a script of package.json must not write or
+      # change a lock file before this check.
+      - name: Restore the locked packages
+        shell: pwsh
+        run: ./eng/github/ci-dotnet.ps1 restore
+
+      # Lint steps of other packs can need Node.js tools.
+      - name: Set up Node.js
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+
+      # An older npm ignores the install script policy and runs every script.
+      - name: Set up npm 11.21.3
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --retry 3 https://registry.npmjs.org/npm/-/npm-11.21.3.tgz -o npm.tgz
+          # SHA-512 from the npm release's dist.integrity field.
+          echo 'e427fe8c4f9772d6e11ffce338ea970be8adcbb79e73f4e4938425dfcb5feb0fb586da76c183c7984e1cd51d44b370d8db6ec0735e3e48bae5609c2406271b4e  npm.tgz' | sha512sum --check
+          tar -xzf npm.tgz
+          mkdir npm-bin
+          ln -s "$RUNNER_TEMP/package/bin/npm-cli.js" npm-bin/npm
+          ln -s "$RUNNER_TEMP/package/bin/npx-cli.js" npm-bin/npx
+          test "$(npm-bin/npm --version)" = 11.21.3
+          echo "$RUNNER_TEMP/npm-bin" >> "$GITHUB_PATH"
+
+      # Runs only the install scripts that package.json allows in allowScripts.
+      # A package with an unreviewed script fails the job, and no .npmrc setting
+      # can allow all of them.
+      - name: Install the Node.js packages
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        run: npm ci --strict-allow-scripts --dangerously-allow-all-scripts=false
+
+      - name: Initialize the repository
+        shell: pwsh
+        run: ./init.ps1
+
+      # The analyzers run in the build. A warning fails it.
+      - name: Build and analyze
+        shell: pwsh
+        run: ./eng/github/ci-dotnet.ps1 build
+
+      - name: Lint
+        shell: pwsh
+        run: ./lint.ps1
+
+      # Only reports of this run may count below.
+      - name: Remove earlier test results
+        shell: pwsh
+        run: ./eng/github/ci-dotnet.ps1 clear-tests
+
+      - name: Test
+        shell: pwsh
+        env:
+          # Each test project writes a TRX report, which the next step reads.
+          TestingPlatformCommandLineArguments: --report-trx
+        run: ./test.ps1
+
+      - name: Check that tests ran
+        shell: pwsh
+        run: ./eng/github/ci-dotnet.ps1 check-tests
+
+      - name: Save test results and coverage
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet-test-results
+          retention-days: 7
+          path: artifacts/test-results/

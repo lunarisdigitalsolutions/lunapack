@@ -1,0 +1,20 @@
+id: github-ci-dotnet
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Restore locked packages, build with analyzers, lint and test a .NET repository on pull requests, and keep test results and coverage.
+tags: [github-actions, pull-request, dotnet, composite]
+packs:
+  - id: github-format-check
+    version: 1.0.0
+  - id: github-required-check
+    version: 1.0.0
+managedFiles:
+  - source: targets/.github/workflows/ci-dotnet.yml
+    target: .github/workflows/ci-dotnet.yml
+  - source: targets/eng/github/ci-dotnet.ps1
+    target: eng/github/ci-dotnet.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

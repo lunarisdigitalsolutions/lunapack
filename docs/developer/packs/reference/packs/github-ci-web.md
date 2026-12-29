@@ -29,6 +29,23 @@ Download `web-browser-reports` from the workflow run for seven days. It
 includes available files in `playwright-report/` and `test-results/` even
 after a test fails. A cancelled job skips the upload.
 
+## With a .NET repository
+
+This workflow sets up no .NET SDK. In a repository that also has
+[`dotnet-repository`](dotnet-repository.md), `./init.ps1` and the other root
+tasks run .NET commands. They fail when the runner image has no SDK that
+`global.json` accepts. As a workaround, add this step to
+`.github/workflows/ci-web.yml` before the step that runs `./init.ps1`:
+
+```yaml
+- name: Set up the .NET SDK
+  uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+  with:
+    global-json-file: global.json
+```
+
+The managed file then counts as locally changed.
+
 ## Share the checks
 
 The pack includes [github-format-check](github-format-check.md) and

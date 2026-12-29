@@ -289,11 +289,18 @@ const sidebars = {
                 'packs/reference/packs/github-dependabot',
                 'packs/reference/packs/repository-renovate-config',
                 'packs/reference/packs/github-ci-documentation',
+                'packs/reference/packs/github-ci-dotnet',
                 'packs/reference/packs/github-ci-web',
                 'packs/reference/packs/github-format-check',
                 'packs/reference/packs/github-workflow-hygiene',
-                'packs/reference/packs/github-required-check'
+                'packs/reference/packs/github-required-check',
+                'packs/reference/packs/release-notes'
               ]
+            },
+            {
+              type: 'category',
+              label: 'Azure infrastructure',
+              items: ['packs/reference/packs/azure-bicep-lint']
             },
             {
               type: 'category',

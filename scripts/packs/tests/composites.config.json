@@ -28,7 +28,8 @@
     "vitest.config.mjs",
     "vitest.component.config.mjs",
     "playwright.config.mjs",
-    "stryker-config.json"
+    "stryker-config.json",
+    "eng/infrastructure/bicepconfig.json"
   ],
   "parameters": {},
   "existingFiles": {

@@ -71,9 +71,9 @@ made while naming one pack.
 | `web`          | TypeScript, JavaScript, and browser front-end tooling                                                                    | `web-eslint-config`       |
 | `github`       | GitHub Actions, community files, and GitHub Copilot                                                                      | `github-issue-forms`      |
 | `azure-devops` | Azure Pipelines templates and Azure DevOps setup                                                                         | No public pack yet        |
-| `azure`        | Azure infrastructure modules and Azure operational scripts                                                               | No public pack yet        |
+| `azure`        | Azure infrastructure modules and Azure operational scripts                                                               | `azure-bicep-lint`        |
 | `security`     | Scanning, software bills of materials, and vulnerability management                                                      | `security-disclosure`     |
-| `release`      | Versioning, release notes, and publishing                                                                                | No public pack yet        |
+| `release`      | Versioning, release notes, and publishing                                                                                | `release-notes`           |
 | `ops`          | Running a system: monitoring, runbooks, and incident handling                                                            | No public pack yet        |
 | `agent`        | Coding-agent setup that does not depend on one platform                                                                  | `agent-instructions`      |
 | `lint-staged`  | lint-staged and its per-language tasks                                                                                   | `lint-staged-css`         |
@@ -125,7 +125,9 @@ use tags and dependency inspection for secondary concepts.
 2. Pick the family. Ask what a consumer must already use for the pack to make
    sense:
    - A pack that only works on one platform takes the platform family, even
-     when it wraps another tool: `github-commitlint-workflow`.
+     when it wraps another tool: `github-commitlint-workflow`. The one exception
+     is `release-notes`: it works only on GitHub and takes `release`, the family
+     that lists release notes.
    - A pack that plugs into `lint-staged` or `husky` takes that tool family:
      `lint-staged-csharp`.
    - A pack for one technology takes the technology family:
