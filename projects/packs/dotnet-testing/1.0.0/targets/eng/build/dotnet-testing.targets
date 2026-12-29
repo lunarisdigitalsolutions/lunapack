@@ -1,0 +1,19 @@
+<Project>
+  <!--
+    The packs add their packages before the project file is read. This file
+    comes after it, so that a reference of the project replaces a default.
+  -->
+  <ItemDefinitionGroup>
+    <PackageReference>
+      <TestDefault>false</TestDefault>
+    </PackageReference>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <_DefaultReference Include="@(PackageReference->WithMetadataValue('TestDefault', 'true'))" />
+    <_ProjectReference Include="@(PackageReference->WithMetadataValue('TestDefault', 'false'))" />
+    <_OtherReference Include="@(_ProjectReference)" Exclude="@(_DefaultReference)" />
+    <_ReplacingReference Include="@(_ProjectReference)" Exclude="@(_OtherReference)" />
+    <PackageReference Remove="@(_ReplacingReference)" />
+    <PackageReference Include="@(_ReplacingReference)" />
+  </ItemGroup>
+</Project>

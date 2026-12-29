@@ -25,6 +25,23 @@ foundations and single packs, and adds no file of its own.
 - [dotnet-tools](dotnet-tools.md): local tools and restore on initialization.
 - [dotnet-husky](dotnet-husky.md): Git hooks without npm.
 
+## .NET testing foundation
+
+Install [`foundation-dotnet-testing`](foundation-dotnet-testing.md) to set up
+the tests of a .NET repository. Each of the packs below also installs on its
+own.
+
+- [`dotnet-testing`](dotnet-testing.md): a role for each test project from its
+  name, TUnit, and the `test` step.
+- [`dotnet-coverage`](dotnet-coverage.md): line and branch coverage without a
+  limit.
+- [`dotnet-integration-tests`](dotnet-integration-tests.md): a clean database
+  in a container for each test, and a host for API tests.
+- [`dotnet-architecture-tests`](dotnet-architecture-tests.md): rules about
+  layers and dependencies as tests.
+- [`dotnet-mutation-tests`](dotnet-mutation-tests.md): mutation tests on
+  demand.
+
 ## Repository foundation
 
 Install [`foundation-repository`](foundation-repository.md) to set up a

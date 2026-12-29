@@ -1,0 +1,18 @@
+<Project>
+  <ItemGroup>
+    <PackageVersion
+      Include="Microsoft.Data.SqlClient"
+      Version="7.1.2"
+      Exclude="@(PackageVersion)"
+    />
+    <PackageVersion Include="Npgsql" Version="10.0.4" Exclude="@(PackageVersion)" />
+    <PackageVersion Include="Respawn" Version="7.0.0" Exclude="@(PackageVersion)" />
+    <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" Exclude="@(PackageVersion)" />
+    <PackageVersion
+      Include="Testcontainers.PostgreSql"
+      Version="4.17.0"
+      Exclude="@(PackageVersion)"
+    />
+    <PackageVersion Include="TUnit.AspNetCore" Version="1.95.6" Exclude="@(PackageVersion)" />
+  </ItemGroup>
+</Project>

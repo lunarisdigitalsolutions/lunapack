@@ -1,0 +1,18 @@
+<Project>
+  <ItemGroup Condition="'$(TestRole)' == 'integration' or '$(TestRole)' == 'api'">
+    <PackageReference Include="Npgsql" Exclude="@(PackageReference)" TestDefault="true" />
+    <PackageReference Include="Respawn" Exclude="@(PackageReference)" TestDefault="true" />
+    <PackageReference
+      Include="Testcontainers.PostgreSql"
+      Exclude="@(PackageReference)"
+      TestDefault="true"
+    />
+    <PackageReference Include="TUnit.AspNetCore" Exclude="@(PackageReference)" TestDefault="true" />
+    <!-- The helpers are C#. F# and Visual Basic projects get the packages only. -->
+    <Compile
+      Include="$(MSBuildThisFileDirectory)../testing/integration/*.cs"
+      Condition="'$(MSBuildProjectExtension)' == '.csproj'"
+      LinkBase="IntegrationTesting"
+    />
+  </ItemGroup>
+</Project>

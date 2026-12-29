@@ -1,0 +1,12 @@
+<Project>
+  <!-- Architecture tests read assemblies and run no product code. -->
+  <Target
+    Name="AddCoverageArguments"
+    BeforeTargets="ComputeRunArguments"
+    Condition="'$(TestRole)' == 'unit' or '$(TestRole)' == 'integration' or '$(TestRole)' == 'api'"
+  >
+    <PropertyGroup>
+      <RunArguments>$(RunArguments) --coverage --coverage-output-format cobertura --coverage-settings &quot;$(MSBuildThisFileDirectory)../testing/coverage.config&quot;</RunArguments>
+    </PropertyGroup>
+  </Target>
+</Project>
