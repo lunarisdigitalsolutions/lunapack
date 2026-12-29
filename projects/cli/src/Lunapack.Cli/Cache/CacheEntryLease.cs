@@ -115,7 +115,7 @@ internal sealed class CacheEntryLease : IDisposable
             );
             return new(CacheEntryLeaseStatus.Acquired, new CacheEntryLease(stream), Error: null);
         }
-        catch (IOException exception) when (IsSharingViolation(exception))
+        catch (IOException exception) when (FileMoveRetry.IsSharingViolation(exception))
         {
             return new(CacheEntryLeaseStatus.Active);
         }
@@ -280,12 +280,6 @@ internal sealed class CacheEntryLease : IDisposable
 
         _disposed = true;
         _stream.Dispose();
-    }
-
-    internal static bool IsSharingViolation(IOException exception)
-    {
-        var error = exception.HResult & 0xffff;
-        return error is 11 or 32 or 33 or 35;
     }
 
     private static void EnsureCoordinationDirectory(

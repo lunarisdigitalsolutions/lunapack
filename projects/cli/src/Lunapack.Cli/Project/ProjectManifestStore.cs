@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Packs.Manifest;
 using YamlDotNet.Serialization;
@@ -84,7 +85,13 @@ internal sealed class ProjectManifestStore(IFileSystem fileSystem)
         try
         {
             _fileSystem.File.WriteAllText(temporaryPath, _serializer.Serialize(manifest));
-            _fileSystem.File.Move(temporaryPath, manifestPath, overwrite: true);
+            ProjectMutationPathSecurity.MoveStagedFile(
+                _fileSystem,
+                projectDirectory,
+                temporaryPath,
+                manifestPath,
+                overwrite: true
+            );
 
             return ManifestOperationResult<bool>.Success(true);
         }
@@ -96,10 +103,11 @@ internal sealed class ProjectManifestStore(IFileSystem fileSystem)
         }
         finally
         {
-            if (_fileSystem.File.Exists(temporaryPath))
-            {
-                _fileSystem.File.Delete(temporaryPath);
-            }
+            ProjectMutationPathSecurity.TryDeleteTemporaryFile(
+                _fileSystem,
+                projectDirectory,
+                temporaryPath
+            );
         }
     }
 

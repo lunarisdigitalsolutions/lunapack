@@ -33,14 +33,56 @@ internal static class ProjectMutationPathSecurity
                 stream.Write(contents);
             }
 
-            fileSystem.File.Move(temporaryPath, targetPath, overwrite: true);
+            MoveStagedFile(
+                fileSystem,
+                projectDirectory,
+                temporaryPath,
+                targetPath,
+                overwrite: true
+            );
         }
         finally
         {
+            TryDeleteTemporaryFile(fileSystem, projectDirectory, temporaryPath);
+        }
+    }
+
+    public static void MoveStagedFile(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        string temporaryPath,
+        string targetPath,
+        bool overwrite
+    ) =>
+        FileMoveRetry.MoveOnWindows(
+            () => fileSystem.File.Move(temporaryPath, targetPath, overwrite),
+            () =>
+            {
+                // Recheck after each wait. Moving over a link replaces the target entry
+                // without following it, which also lets rollback restore a replaced file.
+                EnsureNoAliases(fileSystem, projectDirectory, temporaryPath);
+                EnsureNoAliases(fileSystem, projectDirectory, targetPath, includeTarget: false);
+            }
+        );
+
+    public static void TryDeleteTemporaryFile(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        string temporaryPath
+    )
+    {
+        try
+        {
             if (fileSystem.File.Exists(temporaryPath))
             {
+                EnsureNoAliases(fileSystem, projectDirectory, temporaryPath);
                 fileSystem.File.Delete(temporaryPath);
             }
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Cleanup must not hide the result of the write or restore.
         }
     }
 
