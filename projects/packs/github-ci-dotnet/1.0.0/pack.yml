@@ -14,3 +14,7 @@ managedFiles:
     target: .github/workflows/ci-dotnet.yml
   - source: targets/eng/github/ci-dotnet.ps1
     target: eng/github/ci-dotnet.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

@@ -27,6 +27,12 @@ The pack has no parameters. It includes
 3. Commit a solution that contains every project. The job restores and builds
    each `.sln` and `.slnx` file, or each project when there is no solution.
 4. Add at least one test project.
+5. When the repository has a `package.json`, for example from
+   [`starter-repository`](starter-repository.md), run `npm install` and commit
+   `package-lock.json`. Without that file the job skips `npm ci`, and lint
+   steps that need Node.js tools fail.
+
+Do this before you merge the workflow. The install shows the same steps.
 
 ## What runs
 

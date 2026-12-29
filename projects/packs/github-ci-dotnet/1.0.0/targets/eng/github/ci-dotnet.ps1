@@ -57,7 +57,9 @@ if ($Step -eq 'check-tests') {
 }
 
 $projects = @(Get-TrackedFiles '*.csproj', '*.fsproj', '*.vbproj')
-if ($projects.Count -eq 0) { Stop-Step 'there is no committed .NET project.' }
+if ($projects.Count -eq 0) {
+    Stop-Step 'there is no committed .NET project. Commit a project, its packages.lock.json and a test project before you merge this workflow.'
+}
 $targets = @(Get-TrackedFiles '*.sln', '*.slnx')
 if ($targets.Count -eq 0) { $targets = $projects }
 

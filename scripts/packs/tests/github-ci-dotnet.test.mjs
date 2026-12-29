@@ -109,7 +109,10 @@ test(
       )
     const [npmCi, restore, init, build, lint, runTests, checkTests] = commands
 
-    assert.match(step(restore, { fails: true }), /no committed \.NET project/)
+    assert.match(
+      step(restore, { fails: true }),
+      /no committed \.NET project\. Commit a project, its packages\.lock\.json and a test project/
+    )
     assert.match(step(checkTests, { fails: true }), /no test ran/)
 
     const project = '<Project Sdk="Microsoft.NET.Sdk" />\n'
