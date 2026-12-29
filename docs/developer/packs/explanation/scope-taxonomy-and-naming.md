@@ -125,7 +125,9 @@ use tags and dependency inspection for secondary concepts.
 2. Pick the family. Ask what a consumer must already use for the pack to make
    sense:
    - A pack that only works on one platform takes the platform family, even
-     when it wraps another tool: `github-commitlint-workflow`.
+     when it wraps another tool: `github-commitlint-workflow`. The one exception
+     is `release-notes`: it works only on GitHub and takes `release`, the family
+     that lists release notes.
    - A pack that plugs into `lint-staged` or `husky` takes that tool family:
      `lint-staged-csharp`.
    - A pack for one technology takes the technology family:
