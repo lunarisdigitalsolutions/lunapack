@@ -1,6 +1,7 @@
 using System.IO.Abstractions.TestingHelpers;
 using Lunapack.Cli.Application;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Preferences;
 using Lunapack.Cli.Cache;
 using Lunapack.Cli.Cache.PackContent;
@@ -98,7 +99,7 @@ public sealed class PackContentCacheTests
             unchecked((int)0x80070005)
         );
 
-        await Assert.That(PackContentCache.IsTransientCacheIoFailure(exception)).IsTrue();
+        await Assert.That(FileMoveRetry.IsTransient(exception)).IsTrue();
     }
 
     [Test]

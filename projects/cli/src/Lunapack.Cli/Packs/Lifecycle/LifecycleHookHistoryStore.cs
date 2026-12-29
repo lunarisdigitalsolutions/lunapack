@@ -4,8 +4,8 @@ using System.Security;
 using System.Text;
 using System.Text.Json;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Serialization;
-using Lunapack.Cli.Cache;
 using Lunapack.Cli.Trust;
 
 namespace Lunapack.Cli.Packs.Lifecycle;
@@ -20,8 +20,6 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
     private const long MaximumFileBytes = 8L * 1024 * 1024;
     private const int LockTimeoutMilliseconds = 2000;
     private const int LockRetryDelayMilliseconds = 20;
-    private const int WriteRetryAttempts = 5;
-    private const int WriteRetryDelayMilliseconds = 25;
     private const string LockFileName = ".lifecycle-hook-history.lock";
     private static readonly UTF8Encoding _utf8 = new(
         encoderShouldEmitUTF8Identifier: false,
@@ -267,7 +265,9 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
                 writer.Write(content);
             }
 
-            ReplaceHistoryFile(temporaryPath);
+            FileMoveRetry.MoveOnWindows(() =>
+                fileSystem.File.Move(temporaryPath, HistoryPath, overwrite: true)
+            );
             return ManifestOperationResult<bool>.Success(true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -281,36 +281,6 @@ internal sealed class LifecycleHookHistoryStore(IFileSystem fileSystem, string s
             DeleteTemporaryFile(temporaryPath);
         }
     }
-
-    private void ReplaceHistoryFile(string temporaryPath)
-    {
-        for (var attempt = 1; attempt <= WriteRetryAttempts; attempt++)
-        {
-            try
-            {
-                fileSystem.File.Move(temporaryPath, HistoryPath, overwrite: true);
-                return;
-            }
-            catch (Exception exception)
-                when (OperatingSystem.IsWindows() && IsTransientWriteFailure(exception))
-            {
-                if (attempt == WriteRetryAttempts)
-                {
-                    throw;
-                }
-            }
-
-            Thread.Sleep(WriteRetryDelayMilliseconds * (1 << (attempt - 1)));
-        }
-    }
-
-    private static bool IsTransientWriteFailure(Exception exception) =>
-        exception is UnauthorizedAccessException
-        || exception is IOException ioException
-            && (
-                CacheEntryLease.IsSharingViolation(ioException)
-                || (ioException.HResult & 0xffff) == 5
-            );
 
     private async Task<ManifestOperationResult<Stream>> AcquireLockAsync()
     {

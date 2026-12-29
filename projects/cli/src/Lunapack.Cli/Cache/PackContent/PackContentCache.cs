@@ -18,8 +18,6 @@ internal sealed class PackContentCache
     internal const string ContentDirectoryName = "content";
     private const string StagePrefix = ".stage-";
     private const string QuarantinePrefix = ".quarantine-";
-    private const int CacheIoRetryAttempts = 5;
-    private const int CacheIoRetryDelayMilliseconds = 25;
     private readonly IFileSystem _fileSystem;
     private readonly string _settingsDirectory;
 
@@ -540,28 +538,28 @@ internal sealed class PackContentCache
         CancellationToken cancellationToken
     )
     {
-        for (var attempt = 1; attempt <= CacheIoRetryAttempts; attempt++)
+        for (var attempt = 1; attempt <= FileMoveRetry.MaximumAttempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 var error = ensure();
                 cancellationToken.ThrowIfCancellationRequested();
-                if (error is null || attempt == CacheIoRetryAttempts)
+                if (error is null || attempt == FileMoveRetry.MaximumAttempts)
                 {
                     return error;
                 }
             }
-            catch (Exception exception) when (IsTransientCacheIoFailure(exception))
+            catch (Exception exception) when (FileMoveRetry.IsTransient(exception))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (attempt == CacheIoRetryAttempts)
+                if (attempt == FileMoveRetry.MaximumAttempts)
                 {
                     throw;
                 }
             }
 
-            WaitForCacheIoRetry(attempt, cancellationToken);
+            FileMoveRetry.WaitAfterFailure(attempt, cancellationToken);
         }
 
         return "Unable to secure the pack-content cache restore directory.";
@@ -577,53 +575,21 @@ internal sealed class PackContentCache
         string source,
         string destination,
         CancellationToken cancellationToken
-    ) => MoveCachePath(() => _fileSystem.Directory.Move(source, destination), cancellationToken);
+    ) =>
+        FileMoveRetry.Move(
+            () => _fileSystem.Directory.Move(source, destination),
+            cancellationToken: cancellationToken
+        );
 
     private void MoveCacheFile(
         string source,
         string destination,
         CancellationToken cancellationToken
-    ) => MoveCachePath(() => _fileSystem.File.Move(source, destination), cancellationToken);
-
-    private static void MoveCachePath(Action move, CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; attempt <= CacheIoRetryAttempts; attempt++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                move();
-                return;
-            }
-            catch (Exception exception) when (IsTransientCacheIoFailure(exception))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (attempt == CacheIoRetryAttempts)
-                {
-                    throw;
-                }
-            }
-
-            WaitForCacheIoRetry(attempt, cancellationToken);
-        }
-    }
-
-    private static void WaitForCacheIoRetry(int failedAttempt, CancellationToken cancellationToken)
-    {
-        var delayMilliseconds = CacheIoRetryDelayMilliseconds * (1 << (failedAttempt - 1));
-        if (cancellationToken.WaitHandle.WaitOne(delayMilliseconds))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-        }
-    }
-
-    internal static bool IsTransientCacheIoFailure(Exception exception) =>
-        exception is UnauthorizedAccessException
-        || exception is IOException ioException
-            && (
-                CacheEntryLease.IsSharingViolation(ioException)
-                || (ioException.HResult & 0xffff) == 5
-            );
+    ) =>
+        FileMoveRetry.Move(
+            () => _fileSystem.File.Move(source, destination),
+            cancellationToken: cancellationToken
+        );
 
     private ManifestOperationResult<bool> CopyVerifiedEntry(
         PackContentCacheVerification entry,

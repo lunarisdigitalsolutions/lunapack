@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO.Abstractions;
+using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Cache;
 using Lunapack.Cli.Trust;
 
@@ -106,7 +107,7 @@ public sealed class CacheEntryLeaseTests : IDisposable
     {
         var exception = new IOException("contended") { HResult = hResult };
 
-        await Assert.That(CacheEntryLease.IsSharingViolation(exception)).IsTrue();
+        await Assert.That(FileMoveRetry.IsSharingViolation(exception)).IsTrue();
     }
 
     [Test]
