@@ -211,34 +211,87 @@ internal sealed class ProjectStateStore(
 
         var temporaryConfigurationPath = CreateTemporaryPath(configurationPath);
         var temporaryLockFilePath = CreateTemporaryPath(lockFilePath);
+        var configurationBytes = Encoding.UTF8.GetBytes(serialized.Configuration);
+        var configurationMoved = false;
+        string error;
+        string cleanupErrors;
         try
         {
-            _fileSystem.File.WriteAllText(temporaryConfigurationPath, serialized.Configuration);
+            _fileSystem.File.WriteAllBytes(temporaryConfigurationPath, configurationBytes);
             _fileSystem.File.WriteAllText(temporaryLockFilePath, serialized.LockFile);
-            _fileSystem.File.Move(temporaryConfigurationPath, configurationPath);
-            _fileSystem.File.Move(temporaryLockFilePath, lockFilePath);
+            MoveStateFile(
+                projectDirectory,
+                temporaryConfigurationPath,
+                configurationPath,
+                overwrite: false
+            );
+            configurationMoved = true;
+            MoveStateFile(projectDirectory, temporaryLockFilePath, lockFilePath, overwrite: false);
             return ManifestOperationResult<bool>.Success(true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            if (_fileSystem.File.Exists(configurationPath))
+            error = $"Unable to initialize project state: {exception.Message}";
+            if (configurationMoved)
             {
-                _fileSystem.File.Delete(configurationPath);
+                error += await RemoveInitialConfigurationAsync(
+                    projectDirectory,
+                    configurationPath,
+                    configurationBytes
+                );
             }
-
-            if (_fileSystem.File.Exists(lockFilePath))
-            {
-                _fileSystem.File.Delete(lockFilePath);
-            }
-
-            return ManifestOperationResult<bool>.Failure(
-                $"Unable to initialize project state: {exception.Message}"
-            );
         }
         finally
         {
-            DeleteTemporaryFile(temporaryConfigurationPath);
-            DeleteTemporaryFile(temporaryLockFilePath);
+            cleanupErrors =
+                DeleteTemporaryFile(projectDirectory, temporaryConfigurationPath)
+                + DeleteTemporaryFile(projectDirectory, temporaryLockFilePath);
+        }
+
+        return ManifestOperationResult<bool>.Failure(error + cleanupErrors);
+    }
+
+    private async Task<string> RemoveInitialConfigurationAsync(
+        string projectDirectory,
+        string configurationPath,
+        byte[] configurationBytes
+    )
+    {
+        try
+        {
+            ProjectMutationPathSecurity.EnsureNoAliases(
+                _fileSystem,
+                projectDirectory,
+                configurationPath
+            );
+            if (!_fileSystem.File.Exists(configurationPath))
+            {
+                return string.Empty;
+            }
+
+            var current = await BoundedFileReader.ReadBytesAsync(
+                _fileSystem,
+                configurationPath,
+                configurationBytes.Length,
+                ConfigurationFileName
+            );
+            if (current.Value is not { } bytes || !bytes.AsSpan().SequenceEqual(configurationBytes))
+            {
+                return $" Left {ConfigurationFileName} in place because its contents changed.";
+            }
+
+            DeleteStateFile(projectDirectory, configurationPath);
+            return string.Empty;
+        }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+            )
+        {
+            return $" Could not remove {ConfigurationFileName}: {exception.Message}";
         }
     }
 
@@ -396,6 +449,8 @@ internal sealed class ProjectStateStore(
 
         var temporaryConfigurationPath = CreateTemporaryPath(configurationPath);
         var temporaryLockFilePath = CreateTemporaryPath(lockFilePath);
+        string error;
+        string cleanupErrors;
 
         try
         {
@@ -405,23 +460,29 @@ internal sealed class ProjectStateStore(
             );
             _fileSystem.File.WriteAllText(temporaryLockFilePath, preparedState.Contents.LockFile);
 
-            _fileSystem.File.Move(temporaryConfigurationPath, configurationPath, overwrite: true);
-            _fileSystem.File.Move(temporaryLockFilePath, lockFilePath, overwrite: true);
+            MoveStateFile(
+                projectDirectory,
+                temporaryConfigurationPath,
+                configurationPath,
+                overwrite: true
+            );
+            MoveStateFile(projectDirectory, temporaryLockFilePath, lockFilePath, overwrite: true);
 
             return ManifestOperationResult<bool>.Success(true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            RestoreSnapshots(projectDirectory, snapshots);
-            return ManifestOperationResult<bool>.Failure(
-                $"Unable to write project state: {exception.Message}"
-            );
+            var restoreErrors = RestoreSnapshots(projectDirectory, snapshots);
+            error = $"Unable to write project state: {exception.Message}{restoreErrors}";
         }
         finally
         {
-            DeleteTemporaryFile(temporaryConfigurationPath);
-            DeleteTemporaryFile(temporaryLockFilePath);
+            cleanupErrors =
+                DeleteTemporaryFile(projectDirectory, temporaryConfigurationPath)
+                + DeleteTemporaryFile(projectDirectory, temporaryLockFilePath);
         }
+
+        return ManifestOperationResult<bool>.Failure(error + cleanupErrors);
     }
 
     private async Task<ManifestOperationResult<PreparedProjectState>> PrepareForSaveAsync(
@@ -681,7 +742,7 @@ internal sealed class ProjectStateStore(
 
         try
         {
-            var read = await BoundedFileReader.ReadTextAsync(
+            var read = await BoundedFileReader.ReadBytesAsync(
                 _fileSystem,
                 path,
                 byteLimit,
@@ -689,7 +750,7 @@ internal sealed class ProjectStateStore(
             );
             return read.Value is { } contents
                 ? ManifestOperationResult<DocumentSnapshot>.Success(
-                    new DocumentSnapshot(path, contents.Text)
+                    new DocumentSnapshot(path, contents)
                 )
                 : ManifestOperationResult<DocumentSnapshot>.Failure(read.Error!, read.ErrorKind);
         }
@@ -704,8 +765,26 @@ internal sealed class ProjectStateStore(
     private static string CreateTemporaryPath(string documentPath) =>
         $"{documentPath}.{Guid.NewGuid():N}.tmp";
 
-    private void DeleteTemporaryFile(string path)
+    private void MoveStateFile(
+        string projectDirectory,
+        string temporaryPath,
+        string targetPath,
+        bool overwrite
+    ) =>
+        ProjectMutationPathSecurity.MoveStagedFile(
+            _fileSystem,
+            projectDirectory,
+            temporaryPath,
+            targetPath,
+            overwrite
+        );
+
+    private string DeleteTemporaryFile(string projectDirectory, string path) =>
+        ProjectMutationPathSecurity.TryDeleteTemporaryFile(_fileSystem, projectDirectory, path);
+
+    private void DeleteStateFile(string projectDirectory, string path)
     {
+        ProjectMutationPathSecurity.EnsureNoAliases(_fileSystem, projectDirectory, path);
         if (_fileSystem.File.Exists(path))
         {
             _fileSystem.File.Delete(path);
@@ -1476,38 +1555,47 @@ internal sealed class ProjectStateStore(
             );
     }
 
-    private void RestoreSnapshots(
+    private string RestoreSnapshots(
         string projectDirectory,
         IReadOnlyList<DocumentSnapshot> snapshots
     )
     {
+        var errors = new List<string>();
         foreach (var snapshot in snapshots)
         {
-            if (snapshot.Content is null)
+            try
             {
-                ProjectMutationPathSecurity.EnsureNoAliases(
-                    _fileSystem,
-                    projectDirectory,
-                    snapshot.Path
-                );
-                if (_fileSystem.File.Exists(snapshot.Path))
+                if (snapshot.Content is null)
                 {
-                    _fileSystem.File.Delete(snapshot.Path);
+                    DeleteStateFile(projectDirectory, snapshot.Path);
+                    continue;
                 }
 
-                continue;
+                ProjectMutationPathSecurity.ReplaceFile(
+                    _fileSystem,
+                    projectDirectory,
+                    snapshot.Path,
+                    snapshot.Content
+                );
             }
-
-            ProjectMutationPathSecurity.ReplaceFile(
-                _fileSystem,
-                projectDirectory,
-                snapshot.Path,
-                Encoding.UTF8.GetBytes(snapshot.Content)
-            );
+            catch (Exception exception)
+                when (exception
+                        is IOException
+                            or UnauthorizedAccessException
+                            or ArgumentException
+                            or NotSupportedException
+                )
+            {
+                errors.Add(
+                    $" Could not restore {_fileSystem.Path.GetFileName(snapshot.Path)}: {exception.Message}"
+                );
+            }
         }
+
+        return string.Concat(errors);
     }
 
-    private sealed record DocumentSnapshot(string Path, string? Content);
+    private sealed record DocumentSnapshot(string Path, byte[]? Content);
 
     private sealed record SerializedProjectState(string Configuration, string LockFile);
 

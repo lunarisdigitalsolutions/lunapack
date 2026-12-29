@@ -19,6 +19,7 @@ internal static class ProjectMutationPathSecurity
     {
         EnsureNoAliases(fileSystem, projectDirectory, targetPath, includeTarget: false);
         var temporaryPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+        var cleanupPending = true;
         try
         {
             using (
@@ -33,15 +34,89 @@ internal static class ProjectMutationPathSecurity
                 stream.Write(contents);
             }
 
-            fileSystem.File.Move(temporaryPath, targetPath, overwrite: true);
+            MoveStagedFile(
+                fileSystem,
+                projectDirectory,
+                temporaryPath,
+                targetPath,
+                overwrite: true
+            );
+            cleanupPending = false;
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            cleanupPending = false;
+            var cleanupError = TryDeleteTemporaryFile(fileSystem, projectDirectory, temporaryPath);
+            if (cleanupError.Length == 0)
+            {
+                throw;
+            }
+
+            var message = exception.Message + cleanupError;
+            throw exception switch
+            {
+                UnauthorizedAccessException => new UnauthorizedAccessException(message, exception),
+                NotSupportedException => new NotSupportedException(message, exception),
+                _ => new IOException(message, exception) { HResult = exception.HResult },
+            };
         }
         finally
         {
+            if (cleanupPending)
+            {
+                TryDeleteTemporaryFile(fileSystem, projectDirectory, temporaryPath);
+            }
+        }
+    }
+
+    public static void MoveStagedFile(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        string temporaryPath,
+        string targetPath,
+        bool overwrite
+    ) =>
+        FileMoveRetry.MoveOnWindows(
+            () => fileSystem.File.Move(temporaryPath, targetPath, overwrite),
+            () =>
+            {
+                // Recheck after each wait. Moving over a link replaces the target entry
+                // without following it, which also lets rollback restore a replaced file.
+                EnsureNoAliases(fileSystem, projectDirectory, temporaryPath);
+                EnsureNoAliases(fileSystem, projectDirectory, targetPath, includeTarget: false);
+            }
+        );
+
+    public static string TryDeleteTemporaryFile(
+        IFileSystem fileSystem,
+        string projectDirectory,
+        string temporaryPath
+    )
+    {
+        try
+        {
             if (fileSystem.File.Exists(temporaryPath))
             {
+                EnsureNoAliases(fileSystem, projectDirectory, temporaryPath);
                 fileSystem.File.Delete(temporaryPath);
             }
         }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+            )
+        {
+            var relativePath = ProjectPath.Normalize(
+                fileSystem.Path.GetRelativePath(projectDirectory, temporaryPath)
+            );
+            return $" Could not remove temporary file '{relativePath}'.";
+        }
+
+        return string.Empty;
     }
 
     private static void EnsureNoAliases(

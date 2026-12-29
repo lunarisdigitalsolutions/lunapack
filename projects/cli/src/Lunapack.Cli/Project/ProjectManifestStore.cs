@@ -1,5 +1,6 @@
 using System.IO.Abstractions;
 using Lunapack.Cli.Application.CommandExecution;
+using Lunapack.Cli.Application.Paths;
 using Lunapack.Cli.Application.Serialization;
 using Lunapack.Cli.Packs.Manifest;
 using YamlDotNet.Serialization;
@@ -80,27 +81,36 @@ internal sealed class ProjectManifestStore(IFileSystem fileSystem)
 
         var manifestPath = GetManifestPath(projectDirectory);
         var temporaryPath = $"{manifestPath}.{Guid.NewGuid():N}.tmp";
+        string error;
+        string cleanupError;
 
         try
         {
             _fileSystem.File.WriteAllText(temporaryPath, _serializer.Serialize(manifest));
-            _fileSystem.File.Move(temporaryPath, manifestPath, overwrite: true);
+            ProjectMutationPathSecurity.MoveStagedFile(
+                _fileSystem,
+                projectDirectory,
+                temporaryPath,
+                manifestPath,
+                overwrite: true
+            );
 
             return ManifestOperationResult<bool>.Success(true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return ManifestOperationResult<bool>.Failure(
-                $"Unable to write {FileName}: {exception.Message}"
-            );
+            error = $"Unable to write {FileName}: {exception.Message}";
         }
         finally
         {
-            if (_fileSystem.File.Exists(temporaryPath))
-            {
-                _fileSystem.File.Delete(temporaryPath);
-            }
+            cleanupError = ProjectMutationPathSecurity.TryDeleteTemporaryFile(
+                _fileSystem,
+                projectDirectory,
+                temporaryPath
+            );
         }
+
+        return ManifestOperationResult<bool>.Failure(error + cleanupError);
     }
 
     private string GetManifestPath(string projectDirectory) =>
