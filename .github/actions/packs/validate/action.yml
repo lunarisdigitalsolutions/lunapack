@@ -143,18 +143,6 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/foundation-dotnet-testing.test.mjs
 
-    # The runner image has the Bicep CLI. The release notes test talks to a
-    # stand-in for the GitHub CLI.
-    - name: Test the .NET workflow, release notes, and Bicep lint packs
-      shell: bash
-      env:
-        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
-      run: >-
-        node --test
-        scripts/packs/tests/github-ci-dotnet.test.mjs
-        scripts/packs/tests/release-notes.test.mjs
-        scripts/packs/tests/azure-bicep-lint.test.mjs
-
     - name: Verify website install examples
       shell: bash
       env:
@@ -243,6 +231,19 @@ runs:
     - name: Install the npm of the web npm policy
       shell: bash
       run: npm install --global npm@11.21.3
+
+    # The runner image has the Bicep CLI. The release notes test talks to a
+    # stand-in for the GitHub CLI. Keep this after the pinned npm: the .NET
+    # workflow test checks its install script policy.
+    - name: Test the .NET workflow, release notes, and Bicep lint packs
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: >-
+        node --test
+        scripts/packs/tests/github-ci-dotnet.test.mjs
+        scripts/packs/tests/release-notes.test.mjs
+        scripts/packs/tests/azure-bicep-lint.test.mjs
 
     - name: Test checks with the web quality foundation
       shell: bash
