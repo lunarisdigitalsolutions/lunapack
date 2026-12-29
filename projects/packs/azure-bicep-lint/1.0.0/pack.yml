@@ -1,0 +1,22 @@
+id: azure-bicep-lint
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Lint the Bicep files in eng/infrastructure from the root lint task, with rules about secrets and locations as errors.
+tags: [azure, bicep, infrastructure, lint, composite]
+packs:
+  - id: repository-tasks
+    version: 1.0.0
+managedFiles:
+  # The project owns its rules. An existing file stays as it is.
+  - source: targets/eng/infrastructure/bicepconfig.json
+    target: eng/infrastructure/bicepconfig.json
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/eng/tasks/lint.d/70-bicep.ps1
+    target: eng/tasks/lint.d/70-bicep.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
