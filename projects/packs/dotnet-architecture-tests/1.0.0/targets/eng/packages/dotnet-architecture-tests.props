@@ -1,0 +1,9 @@
+<Project>
+  <ItemGroup>
+    <PackageVersion
+      Include="TngTech.ArchUnitNET.TUnit"
+      Version="0.13.5"
+      Exclude="@(PackageVersion)"
+    />
+  </ItemGroup>
+</Project>

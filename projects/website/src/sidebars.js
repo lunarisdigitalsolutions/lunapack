@@ -198,6 +198,18 @@ const sidebars = {
             },
             {
               type: 'category',
+              label: '.NET testing foundation',
+              items: [
+                'packs/reference/packs/foundation-dotnet-testing',
+                'packs/reference/packs/dotnet-testing',
+                'packs/reference/packs/dotnet-coverage',
+                'packs/reference/packs/dotnet-integration-tests',
+                'packs/reference/packs/dotnet-architecture-tests',
+                'packs/reference/packs/dotnet-mutation-tests'
+              ]
+            },
+            {
+              type: 'category',
               label: 'Repository foundation',
               items: [
                 'packs/reference/packs/foundation-repository',

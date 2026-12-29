@@ -1,0 +1,76 @@
+<Project>
+  <!--
+    The suffix of the project name sets the role of a test project. Items in
+    this folder can use TestRole in a condition. A project that sets up its own
+    tests has <TestRole>custom</TestRole>.
+  -->
+  <PropertyGroup>
+    <_TestName>.$(MSBuildProjectName)</_TestName>
+    <_NamedTestRole>none</_NamedTestRole>
+    <_NamedTestRole
+      Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_TestName)', 'Tests?$|(?i:[._-]tests?$|(unit|integration|api|architecture)[._-]?tests?$)'))"
+      >ambiguous</_NamedTestRole>
+    <_NamedTestRole Condition="$(_TestName.EndsWith('.UnitTests'))">unit</_NamedTestRole>
+    <_NamedTestRole Condition="$(_TestName.EndsWith('.IntegrationTests'))"
+      >integration</_NamedTestRole>
+    <_NamedTestRole Condition="$(_TestName.EndsWith('.ApiTests'))">api</_NamedTestRole>
+    <_NamedTestRole Condition="$(_TestName.EndsWith('.ArchitectureTests'))"
+      >architecture</_NamedTestRole>
+    <_NamedTestRole
+      Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_TestName)', '\.(Unit|Integration|Api|Architecture)Tests\..*Tests$'))"
+      >ambiguous</_NamedTestRole>
+    <TestRole>$(_NamedTestRole)</TestRole>
+    <_TestRoles>;unit;integration;api;architecture;</_TestRoles>
+    <AfterMicrosoftNETSdkTargets>$(AfterMicrosoftNETSdkTargets);$(MSBuildThisFileDirectory)dotnet-testing.targets</AfterMicrosoftNETSdkTargets>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(_TestRoles.Contains(';$(TestRole);'))">
+    <IsPackable>false</IsPackable>
+    <!-- ConfigureAwait has no use in a test. -->
+    <NoWarn>$(NoWarn);CA2007;MA0004</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="$(_TestRoles.Contains(';$(TestRole);'))">
+    <!-- Directory.Build.props can add TUnit by name. That one is a default too. -->
+    <PackageReference Update="TUnit" TestDefault="true" />
+    <PackageReference Include="TUnit" Exclude="@(PackageReference)" TestDefault="true" />
+  </ItemGroup>
+
+  <!-- Directory.Build.props can add TUnit to every project that ends in Tests. -->
+  <ItemGroup Condition="'$(TestRole)' == 'custom'">
+    <PackageReference Remove="TUnit" />
+  </ItemGroup>
+
+  <Target Name="CheckTestRole" BeforeTargets="CollectPackageReferences;PrepareForBuild">
+    <ItemGroup>
+      <_TestFramework
+        Include="@(PackageReference)"
+        Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '^(?i:TUnit(\.Engine|\.AspNetCore)?|xunit(\.v3.*)?|NUnit|MSTest(\.TestFramework|\.Sdk)?|Microsoft\.NET\.Test\.Sdk)$'))"
+      />
+      <_OtherTestFramework
+        Include="@(_TestFramework)"
+        Condition="!$([System.String]::Copy('%(Identity)').StartsWith('TUnit'))"
+      />
+    </ItemGroup>
+    <Error
+      Code="TESTROLE001"
+      Condition="'$(TestRole)' == 'ambiguous'"
+      Text="The name '$(MSBuildProjectName)' does not give one test role. End it with .UnitTests, .IntegrationTests, .ApiTests or .ArchitectureTests, or set TestRole to custom."
+    />
+    <Error
+      Code="TESTROLE002"
+      Condition="'$(TestRole)' != '$(_NamedTestRole)' and '$(TestRole)' != 'custom'"
+      Text="TestRole is '$(TestRole)', and the name '$(MSBuildProjectName)' gives '$(_NamedTestRole)'. Rename the project. Only the value custom can replace the role."
+    />
+    <Error
+      Code="TESTROLE003"
+      Condition="'$(TestRole)' == 'none' and '@(_TestFramework)' != ''"
+      Text="'$(MSBuildProjectName)' references @(_TestFramework, ', ') and its name gives no test role. End it with .UnitTests, .IntegrationTests, .ApiTests or .ArchitectureTests, or set TestRole to custom."
+    />
+    <Error
+      Code="TESTROLE004"
+      Condition="$(_TestRoles.Contains(';$(TestRole);')) and '@(_OtherTestFramework)' != ''"
+      Text="'$(MSBuildProjectName)' gets TUnit from its role and also references @(_OtherTestFramework, ', '). Remove the reference, or set TestRole to custom."
+    />
+  </Target>
+</Project>

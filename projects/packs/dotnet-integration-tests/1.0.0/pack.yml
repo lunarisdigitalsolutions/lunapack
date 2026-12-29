@@ -1,0 +1,47 @@
+id: dotnet-integration-tests
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Run .NET integration and API tests against a real database in a container that is reset between tests.
+tags: [dotnet, testing, integration, testcontainers, composite]
+parameters:
+  testDatabase:
+    type: enum
+    required: false
+    default: sqlserver
+    displayName: Test database
+    description: The database engine that the integration and API tests start in a container.
+    values:
+      - sqlserver
+      - postgresql
+packs:
+  - id: dotnet-testing
+    version: 1.0.0
+managedFiles:
+  - source: targets/eng/packages/dotnet-integration-tests.props
+    target: eng/packages/dotnet-integration-tests.props
+  - source: targets/eng/build/dotnet-integration-tests.sqlserver.props
+    target: eng/build/dotnet-integration-tests.props
+    condition: testDatabase == "sqlserver"
+  - source: targets/eng/build/dotnet-integration-tests.postgresql.props
+    target: eng/build/dotnet-integration-tests.props
+    condition: testDatabase == "postgresql"
+  # The role adds these files to the test projects. No product code uses them.
+  - source: targets/eng/testing/integration/DatabaseServer.sqlserver.cs
+    target: eng/testing/integration/DatabaseServer.cs
+    condition: testDatabase == "sqlserver"
+  - source: targets/eng/testing/integration/DatabaseServer.postgresql.cs
+    target: eng/testing/integration/DatabaseServer.cs
+    condition: testDatabase == "postgresql"
+  - source: targets/eng/testing/integration/IDatabaseSchema.cs
+    target: eng/testing/integration/IDatabaseSchema.cs
+  - source: targets/eng/testing/integration/DatabasePool.cs
+    target: eng/testing/integration/DatabasePool.cs
+  - source: targets/eng/testing/integration/DatabaseTest.cs
+    target: eng/testing/integration/DatabaseTest.cs
+  - source: targets/eng/testing/integration/DatabaseApiTest.cs
+    target: eng/testing/integration/DatabaseApiTest.cs
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
