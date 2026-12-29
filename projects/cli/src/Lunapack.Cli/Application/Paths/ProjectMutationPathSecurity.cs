@@ -19,6 +19,7 @@ internal static class ProjectMutationPathSecurity
     {
         EnsureNoAliases(fileSystem, projectDirectory, targetPath, includeTarget: false);
         var temporaryPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+        var cleanupPending = true;
         try
         {
             using (
@@ -40,10 +41,32 @@ internal static class ProjectMutationPathSecurity
                 targetPath,
                 overwrite: true
             );
+            cleanupPending = false;
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            cleanupPending = false;
+            var cleanupError = TryDeleteTemporaryFile(fileSystem, projectDirectory, temporaryPath);
+            if (cleanupError.Length == 0)
+            {
+                throw;
+            }
+
+            var message = exception.Message + cleanupError;
+            throw exception switch
+            {
+                UnauthorizedAccessException => new UnauthorizedAccessException(message, exception),
+                NotSupportedException => new NotSupportedException(message, exception),
+                _ => new IOException(message, exception) { HResult = exception.HResult },
+            };
         }
         finally
         {
-            TryDeleteTemporaryFile(fileSystem, projectDirectory, temporaryPath);
+            if (cleanupPending)
+            {
+                TryDeleteTemporaryFile(fileSystem, projectDirectory, temporaryPath);
+            }
         }
     }
 
@@ -65,7 +88,7 @@ internal static class ProjectMutationPathSecurity
             }
         );
 
-    public static void TryDeleteTemporaryFile(
+    public static string TryDeleteTemporaryFile(
         IFileSystem fileSystem,
         string projectDirectory,
         string temporaryPath
@@ -80,10 +103,20 @@ internal static class ProjectMutationPathSecurity
             }
         }
         catch (Exception exception)
-            when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or NotSupportedException
+            )
         {
-            // Cleanup must not hide the result of the write or restore.
+            var relativePath = ProjectPath.Normalize(
+                fileSystem.Path.GetRelativePath(projectDirectory, temporaryPath)
+            );
+            return $" Could not remove temporary file '{relativePath}'.";
         }
+
+        return string.Empty;
     }
 
     private static void EnsureNoAliases(

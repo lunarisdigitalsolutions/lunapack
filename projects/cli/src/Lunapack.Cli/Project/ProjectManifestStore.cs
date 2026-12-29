@@ -81,6 +81,8 @@ internal sealed class ProjectManifestStore(IFileSystem fileSystem)
 
         var manifestPath = GetManifestPath(projectDirectory);
         var temporaryPath = $"{manifestPath}.{Guid.NewGuid():N}.tmp";
+        string error;
+        string cleanupError;
 
         try
         {
@@ -97,18 +99,18 @@ internal sealed class ProjectManifestStore(IFileSystem fileSystem)
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return ManifestOperationResult<bool>.Failure(
-                $"Unable to write {FileName}: {exception.Message}"
-            );
+            error = $"Unable to write {FileName}: {exception.Message}";
         }
         finally
         {
-            ProjectMutationPathSecurity.TryDeleteTemporaryFile(
+            cleanupError = ProjectMutationPathSecurity.TryDeleteTemporaryFile(
                 _fileSystem,
                 projectDirectory,
                 temporaryPath
             );
         }
+
+        return ManifestOperationResult<bool>.Failure(error + cleanupError);
     }
 
     private string GetManifestPath(string projectDirectory) =>

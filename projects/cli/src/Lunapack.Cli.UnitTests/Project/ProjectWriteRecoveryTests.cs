@@ -103,7 +103,11 @@ public sealed class ProjectWriteRecoveryTests
     }
 
     [Test]
-    public async Task Scenario_FirstStateRestoreFails_StillRestoresOtherFileAndReportsOriginalError()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Scenario_FirstStateRestoreFails_StillRestoresOtherFileAndReportsOriginalError(
+        bool restoreUnsupported
+    )
     {
         var disk = new MockFileSystem();
         var project = disk.Path.GetFullPath("project");
@@ -121,7 +125,9 @@ public sealed class ProjectWriteRecoveryTests
                 && ++configAttempts == 2
             )
             {
-                throw new IOException("config restore denied");
+                throw restoreUnsupported
+                    ? new NotSupportedException("config restore denied")
+                    : new IOException("config restore denied");
             }
 
             if (
@@ -129,6 +135,7 @@ public sealed class ProjectWriteRecoveryTests
                 && ++lockAttempts == 1
             )
             {
+                disk.File.WriteAllText(lockPath, "# changed lock\n");
                 throw new IOException("original lock write error");
             }
         };
@@ -209,7 +216,7 @@ public sealed class ProjectWriteRecoveryTests
     }
 
     [Test]
-    public async Task Scenario_InitializationCleanupFails_PreservesOriginalWriteError()
+    public async Task Scenario_InitializationWhenAnotherWriterReplacesConfiguration_LeavesTheirFile()
     {
         var disk = new MockFileSystem();
         var project = disk.Path.GetFullPath("project");
@@ -217,10 +224,53 @@ public sealed class ProjectWriteRecoveryTests
         var configPath = disk.Path.Combine(project, ProjectStateStore.ConfigurationFileName);
         var lockPath = disk.Path.Combine(project, ProjectStateStore.LockFileName);
         var fileSystem = new FaultInjectingFileSystem(disk);
+        byte[] replacement = [];
         fileSystem.BeforeMove = (_, destination, _) =>
         {
             if (string.Equals(destination, lockPath, StringComparison.Ordinal))
             {
+                // Identical decoded text, different bytes.
+                replacement =
+                [
+                    .. Encoding.UTF8.GetPreamble(),
+                    .. disk.File.ReadAllBytes(configPath),
+                ];
+                disk.File.Delete(configPath);
+                disk.File.WriteAllBytes(configPath, replacement);
+                throw new IOException("original initialization error");
+            }
+        };
+
+        var initialized = await new ProjectStateStore(fileSystem).InitializeAsync(project);
+
+        await Assert.That(initialized.IsSuccess).IsFalse();
+        await Assert.That(disk.File.Exists(configPath)).IsTrue();
+        await Assert.That(disk.File.ReadAllBytes(configPath).SequenceEqual(replacement)).IsTrue();
+        await Assert
+            .That(initialized.Error)
+            .StartsWith("Unable to initialize project state: original initialization error");
+        await Assert.That(initialized.Error).Contains("Left lunapack.yml in place");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Scenario_InitializationCleanupFails_PreservesOriginalWriteError(
+        bool cleanupUnsupported
+    )
+    {
+        var disk = new MockFileSystem();
+        var project = disk.Path.GetFullPath("project");
+        disk.Directory.CreateDirectory(project);
+        var configPath = disk.Path.Combine(project, ProjectStateStore.ConfigurationFileName);
+        var lockPath = disk.Path.Combine(project, ProjectStateStore.LockFileName);
+        var fileSystem = new FaultInjectingFileSystem(disk);
+        var stagedLockName = string.Empty;
+        fileSystem.BeforeMove = (source, destination, _) =>
+        {
+            if (string.Equals(destination, lockPath, StringComparison.Ordinal))
+            {
+                stagedLockName = disk.Path.GetFileName(source);
                 throw new IOException("original initialization error");
             }
         };
@@ -231,7 +281,9 @@ public sealed class ProjectWriteRecoveryTests
                 || path.EndsWith(".tmp", StringComparison.Ordinal)
             )
             {
-                throw new IOException("cleanup denied");
+                throw cleanupUnsupported
+                    ? new NotSupportedException("cleanup denied")
+                    : new UnauthorizedAccessException("cleanup denied");
             }
         };
 
@@ -244,7 +296,75 @@ public sealed class ProjectWriteRecoveryTests
         await Assert
             .That(initialized.Error)
             .Contains("Could not remove lunapack.yml: cleanup denied");
+        await Assert.That(initialized.Error).Contains($"'{stagedLockName}'");
         await Assert.That(disk.File.Exists(lockPath)).IsFalse();
+    }
+
+    [Test]
+    public async Task Scenario_SaveWhenTemporaryFileCannotBeDeleted_ReportsItsName()
+    {
+        var disk = new MockFileSystem();
+        var project = disk.Path.GetFullPath("project");
+        disk.Directory.CreateDirectory(project);
+        var fileSystem = new FaultInjectingFileSystem(disk);
+        var stagedConfig = string.Empty;
+        fileSystem.BeforeMove = (source, _, _) =>
+        {
+            stagedConfig = source;
+            throw new IOException("original state write error");
+        };
+        fileSystem.BeforeDelete = path =>
+        {
+            if (string.Equals(path, stagedConfig, StringComparison.Ordinal))
+            {
+                throw new UnauthorizedAccessException("temp cleanup denied");
+            }
+        };
+
+        var saved = await new ProjectStateStore(fileSystem).SaveAsync(project, CreateState());
+
+        await Assert.That(saved.IsSuccess).IsFalse();
+        await Assert.That(disk.File.Exists(stagedConfig)).IsTrue();
+        await Assert
+            .That(saved.Error)
+            .StartsWith("Unable to write project state: original state write error");
+        await Assert.That(saved.Error).Contains($"'{disk.Path.GetFileName(stagedConfig)}'");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Scenario_ReplaceWhenTemporaryFileCannotBeDeleted_ReportsItsRelativePath(
+        bool cleanupUnsupported
+    )
+    {
+        var disk = new MockFileSystem();
+        var project = disk.Path.GetFullPath("project");
+        var target = disk.Path.Combine(project, "managed", "file.txt");
+        disk.AddFile(target, new MockFileData("original"));
+        var fileSystem = new FaultInjectingFileSystem(disk);
+        var stagedFile = string.Empty;
+        fileSystem.BeforeMove = (source, _, _) =>
+        {
+            stagedFile = source;
+            throw new IOException("original managed write error");
+        };
+        fileSystem.BeforeDelete = _ =>
+        {
+            throw cleanupUnsupported
+                ? new NotSupportedException("temp cleanup unsupported")
+                : new UnauthorizedAccessException("temp cleanup denied");
+        };
+
+        var failure = Assert.Throws<IOException>(() =>
+            ProjectMutationPathSecurity.ReplaceFile(fileSystem, project, target, "updated"u8)
+        );
+
+        await Assert.That(disk.File.Exists(stagedFile)).IsTrue();
+        await Assert.That(failure.Message).StartsWith("original managed write error");
+        await Assert
+            .That(failure.Message)
+            .Contains($"'managed/{disk.Path.GetFileName(stagedFile)}'");
     }
 
     private static FileStream OpenSharedReader(string path) =>
