@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { createGhStub } from './support/github-stub.mjs'
+import { createGhStub, stubRepositoryName } from './support/github-stub.mjs'
 import {
   createWorkspace,
   packFile,
@@ -27,7 +27,24 @@ test('a manual run creates a draft and nothing else', (t) => {
 
   const folder = mkdtempSync(join(tmpdir(), 'luna-release-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
-  const github = createGhStub(folder, { releases: ['v1.0.0'] })
+  const head = 'a'.repeat(40)
+  const other = 'b'.repeat(40)
+  const commit = (sha) => ({ type: 'commit', sha })
+  const tag = (sha) => ({ type: 'tag', sha })
+  const github = createGhStub(folder, {
+    releases: ['v1.0.0'],
+    tags: {
+      'v2.0.0': commit(head),
+      'v2.0.1': tag('annotated'),
+      'v3.0.0': commit(other),
+      'v3.0.1': tag('moved')
+    },
+    tagObjects: {
+      annotated: tag('nested'),
+      nested: commit(head),
+      moved: commit(other)
+    }
+  })
   const file = join(folder, 'draft.ps1')
   const summary = join(folder, 'summary.md')
   writeFileSync(file, script)
@@ -38,10 +55,11 @@ test('a manual run creates a draft and nothing else', (t) => {
       env: {
         ...process.env,
         ...github.env,
+        GH_REPO: stubRepositoryName,
         GITHUB_STEP_SUMMARY: summary,
         TAG: tag,
         PREVIOUS_TAG: previous,
-        TARGET: 'a'.repeat(40)
+        TARGET: head
       }
     })
     if (result.error) throw result.error
@@ -70,6 +88,28 @@ test('a manual run creates a draft and nothing else', (t) => {
     ]
   ])
   assert.match(readFileSync(summary, 'utf8'), /https:\/\/.*v1\.1\.0/)
+
+  // The tag above was missing. An existing one must be at the selected commit.
+  for (const name of ['v2.0.0', 'v2.0.1']) {
+    const matching = run(name)
+    assert.equal(matching.status, 0, matching.output)
+    assert.equal(matching.created.length, 1, name)
+  }
+  for (const name of ['v3.0.0', 'v3.0.1']) {
+    const different = run(name)
+    assert.notEqual(different.status, 0, name)
+    assert.match(different.output, /exists and points at/)
+    assert.deepEqual(different.created, [], name)
+  }
+  const state = join(folder, 'state.json')
+  writeFileSync(
+    state,
+    JSON.stringify({ ...github.state(), tagLookupFails: true })
+  )
+  const unknown = run('v4.0.0')
+  assert.notEqual(unknown.status, 0)
+  assert.match(unknown.output, /Cannot look up the tag/)
+  assert.deepEqual(unknown.created, [])
 
   for (const [tag, previous] of [
     ['v1.1.0'],

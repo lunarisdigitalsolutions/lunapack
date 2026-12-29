@@ -80,6 +80,26 @@ if (args[0] === 'api') {
     }
   }
   const base = `repos/${state.repository}`
+  const tagRef = `${base}/git/ref/tags/`
+  if (method === 'GET' && path?.startsWith(tagRef)) {
+    if (state.tagLookupFails) {
+      fail('gh: Server Error (HTTP 502)')
+    }
+    const object = state.tags?.[path.slice(tagRef.length)]
+    if (!object) {
+      fail('gh: Not Found (HTTP 404)')
+    }
+    print({ ref: `refs/tags/${path.slice(tagRef.length)}`, object })
+    process.exit(0)
+  }
+  if (method === 'GET' && path?.startsWith(`${base}/git/tags/`)) {
+    const object = state.tagObjects?.[path.split('/').at(-1)]
+    if (!object) {
+      fail('gh: Not Found (HTTP 404)')
+    }
+    print({ object })
+    process.exit(0)
+  }
   if (method === 'GET' && path === base) {
     print(String(state.admin))
     process.exit(0)

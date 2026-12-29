@@ -17,18 +17,22 @@ and changes no setting.
 
 ## Draft a release
 
-Start the workflow on the branch that you release, from the **Actions** tab or
-with the GitHub CLI:
+Start the workflow on the branch that you release. Select it in the **Actions**
+tab, or pass it with `--ref` to the GitHub CLI. Without `--ref` the CLI uses
+the default branch.
 
 ```sh
-gh workflow run release-notes.yml -f tag=v1.2.0
+gh workflow run release-notes.yml --ref release/1.2 -f tag=v1.2.0
 ```
 
-It creates a draft release. When the tag does not exist yet, the release is for
-the commit at the tip of that branch. When the tag already exists without a
-release, GitHub uses the commit of the tag and ignores the branch. Each entry
-has the title, the author and the link of a pull request. Set `previousTag` to
-start from another tag than the previous release.
+Replace `release/1.2` with your branch, such as `main`. The workflow creates a
+draft release for the commit at the tip of that branch. Each entry has the
+title, the author and the link of a pull request. Set `previousTag` to start
+from another tag than the previous release.
+
+A tag that already exists, without a release, must point at that commit. When it
+points at another commit, or GitHub cannot tell, the workflow stops and creates
+nothing.
 
 Review the draft and publish it yourself. GitHub creates a missing tag when you
 publish. The workflow stops when the tag already has a release or a draft.
