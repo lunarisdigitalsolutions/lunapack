@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag of the release, such as v1.2.0. Publishing the draft creates it.
+        description: Tag of the release, such as v1.2.0. Publishing the draft creates a missing tag.
         required: true
         type: string
       previousTag:

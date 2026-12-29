@@ -24,11 +24,13 @@ with the GitHub CLI:
 gh workflow run release-notes.yml -f tag=v1.2.0
 ```
 
-It creates a draft release for the commit at the tip of that branch. Each entry
+It creates a draft release. When the tag does not exist yet, the release is for
+the commit at the tip of that branch. When the tag already exists without a
+release, GitHub uses the commit of the tag and ignores the branch. Each entry
 has the title, the author and the link of a pull request. Set `previousTag` to
 start from another tag than the previous release.
 
-Review the draft and publish it yourself. GitHub creates the tag when you
+Review the draft and publish it yourself. GitHub creates a missing tag when you
 publish. The workflow stops when the tag already has a release or a draft.
 
 `.github/release.yml` also applies to **Generate release notes** on the release
