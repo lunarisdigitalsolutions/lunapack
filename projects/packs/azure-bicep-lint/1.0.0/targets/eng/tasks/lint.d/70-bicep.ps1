@@ -7,7 +7,13 @@ $folder = 'eng/infrastructure'
 
 # A change to a module or to the rules can break another file, so one file in
 # the scope is enough to lint all of them.
-if ($null -ne $Context.Files -and -not ($Context.Files -clike "$folder/*")) { return }
+# The files of a scope leave out deleted files. Git names the staged ones. The
+# base of the "changed" scope is not known here, so that scope always lints.
+if ($Context.Scope -eq 'staged' -and -not ($Context.Files -clike "$folder/*")) {
+    $deleted = @(git -c core.quotepath=off diff --cached --name-only --relative --no-renames --diff-filter=D)
+    if ($LASTEXITCODE -ne 0) { throw "'git diff' failed with exit code $LASTEXITCODE." }
+    if (-not ($deleted -clike "$folder/*")) { return }
+}
 
 $files = @(
     Get-ChildItem -LiteralPath $folder -File -Recurse -Force -ErrorAction Ignore |

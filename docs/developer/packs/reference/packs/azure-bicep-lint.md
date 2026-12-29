@@ -34,7 +34,9 @@ task. Microsoft describes every rule in the
 
 `./lint.ps1` runs the step. With `-Scope staged` or `-Scope changed` it lints
 all Bicep files when one file in `eng/infrastructure/` is in the scope, because
-a changed module can break its callers.
+a changed module can break its callers. A deleted file counts too, and
+`-Scope changed` therefore always lints. A commit or change that only deletes
+files runs no lint step, so run `./lint.ps1` then.
 
 | Situation                            | Result                                    |
 | ------------------------------------ | ----------------------------------------- |
@@ -58,7 +60,11 @@ it. Set the rules of the table below `analyzers.core.rules` yourself:
 
 ```json
 {
-  "no-hardcoded-location": { "level": "error" }
+  "no-hardcoded-location": { "level": "error" },
+  "outputs-should-not-contain-secrets": { "level": "error" },
+  "secure-parameter-default": { "level": "error" },
+  "secure-secrets-in-params": { "level": "error" },
+  "use-recent-api-versions": { "level": "warning" }
 }
 ```
 

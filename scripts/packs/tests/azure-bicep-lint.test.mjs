@@ -105,6 +105,38 @@ test('the lint task runs the Bicep linter', { skip }, (t) => {
   run('git', ['add', folder])
   lint({ fails: true }, '-Scope', 'staged')
 
+  // A deleted module breaks its caller, although no file of the folder is in
+  // the scope. "changed" lints also when it cannot tell.
+  run('git', ['reset', '--quiet'])
+  write(`${folder}/modules/app.bicep`, good)
+  write(
+    `${folder}/main.bicep`,
+    `${good}module app 'modules/app.bicep' = {\n  name: 'app'\n  params: {\n    location: location\n  }\n}\n`
+  )
+  run('git', ['add', folder])
+  run('git', [
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.com',
+    'commit',
+    '--quiet',
+    '--no-verify',
+    '--message',
+    'infrastructure'
+  ])
+  run('git', ['rm', '--quiet', `${folder}/modules/app.bicep`])
+  run('git', ['add', 'notes.txt'])
+  for (const scope of [['staged'], ['changed', '-Base', 'HEAD']]) {
+    const output = lint({ fails: true }, '-Scope', ...scope)
+    assert.match(output, /have errors: eng\/infrastructure\/main\.bicep/)
+  }
+  write(`${folder}/main.bicep`, good)
+  write(
+    `${folder}/modules/app.bicep`,
+    "resource group 'Microsoft.Resources/resourceGroups@2024-03-01' = {\n  name: 'example'\n  location: 'westeurope'\n}\ntargetScope = 'subscription'\n"
+  )
+
   // Azure CLI is the second choice, and only when it already has Bicep.
   const stub = join(root, 'azure')
   mkdirSync(stub)
