@@ -1,0 +1,19 @@
+id: release-notes
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Build release notes on GitHub from the titles of merged pull requests, grouped by label, and create a draft release on request.
+tags: [github, github-actions, release, changelog]
+managedFiles:
+  # The project owns its categories. An existing file stays as it is.
+  - source: targets/.github/release.yml
+    target: .github/release.yml
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/.github/workflows/release-notes.yml
+    target: .github/workflows/release-notes.yml
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

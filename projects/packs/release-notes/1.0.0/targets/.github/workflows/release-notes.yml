@@ -1,0 +1,57 @@
+name: Release notes
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release, such as v1.2.0. Publishing the draft creates it.
+        required: true
+        type: string
+      previousTag:
+        description: Tag to start from. Empty means the previous release.
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: Draft release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # GitHub asks for this to generate notes and to save a draft.
+      contents: write
+    steps:
+      # GitHub builds the text on its side. No pull request title reaches this
+      # script, and the inputs arrive as environment variables.
+      - name: Create a draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          PREVIOUS_TAG: ${{ inputs.previousTag }}
+          TARGET: ${{ github.sha }}
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in $env:TAG, $env:PREVIOUS_TAG) {
+              if ($name -and $name -cnotmatch '^[0-9A-Za-z][0-9A-Za-z._/+-]*\z') {
+                  throw "'$name' is not a tag name that this workflow accepts."
+              }
+          }
+          $known = @(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot list the releases.' }
+          if ($env:TAG -cin $known) {
+              throw "There is already a release or a draft for $env:TAG. Delete the draft to create it again."
+          }
+          $options = @('--draft', '--generate-notes', '--title', $env:TAG, '--target', $env:TARGET)
+          if ($env:PREVIOUS_TAG) { $options += @('--notes-start-tag', $env:PREVIOUS_TAG) }
+          $address = gh release create $env:TAG @options
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot create the draft.' }
+          "Review and publish the draft: $address" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append

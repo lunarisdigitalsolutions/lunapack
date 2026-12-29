@@ -1,0 +1,28 @@
+# Groups the pull requests in the release notes that GitHub generates.
+# A pull request is listed once, in the first group that has one of its labels.
+changelog:
+  categories:
+    - title: Breaking changes
+      labels:
+        - breaking-change
+    - title: Deprecated
+      labels:
+        - deprecation
+    - title: Security
+      labels:
+        - security
+    - title: Added
+      labels:
+        - enhancement
+    - title: Fixed
+      labels:
+        - bug
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Other changes
+      labels:
+        - '*'

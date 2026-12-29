@@ -226,4 +226,15 @@ if (args[0] === 'label') {
   }
 }
 
+if (args[0] === 'release' && args[1] === 'list') {
+  print((state.releases ?? []).join('\n'))
+  process.exit(0)
+}
+if (args[0] === 'release' && args[1] === 'create') {
+  state.releases = [...(state.releases ?? []), args[2]]
+  save()
+  print(`https://github.com/${state.repository}/releases/tag/${args[2]}`)
+  process.exit(0)
+}
+
 fail(`The stand-in for gh does not know: ${args.join(' ')}`)
