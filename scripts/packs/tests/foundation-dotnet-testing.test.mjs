@@ -127,7 +127,7 @@ const project = (references = []) =>
         .map((path) => `    <ProjectReference Include="../../${path}" />\n`)
         .join('')}  </ItemGroup>\n</Project>\n`
 
-function addShop({ write }) {
+function addShop({ write }, testFolder = 'tests/Shop.UnitTests') {
   write('src/Shop/Shop.csproj', project())
   write(
     'src/Shop/Price.cs',
@@ -148,11 +148,11 @@ public static class Price
 `
   )
   write(
-    'tests/Shop.UnitTests/Shop.UnitTests.csproj',
+    `${testFolder}/Shop.UnitTests.csproj`,
     project(['src/Shop/Shop.csproj'])
   )
   write(
-    'tests/Shop.UnitTests/PriceTests.cs',
+    `${testFolder}/PriceTests.cs`,
     `namespace Shop.UnitTests;
 
 public class PriceTests
@@ -478,6 +478,28 @@ test(
     const output = task()
     for (const path of paths)
       assert.ok(output.includes(`custom: ${path}`), output)
+  }
+)
+
+test(
+  'the .NET runner executes tests in a Git-quoted Linux directory',
+  { skip: skip || process.platform !== 'linux' },
+  (t) => {
+    const repo = fixture(t)
+    repo.install('dotnet-testing')
+    addShop(repo, 'tests/quoted"\t[one]\nfolder')
+    assert.match(repo.task(), /succeeded: 2/)
+  }
+)
+
+test(
+  'a Git-quoted Linux project file name cannot redirect the SDK to another project',
+  { skip: skip || process.platform !== 'linux' },
+  (t) => {
+    const repo = fixture(t)
+    repo.install('dotnet-testing')
+    repo.write('Shop".UnitTests.csproj', project())
+    assert.match(repo.task({ fails: true }), /Rename Shop"\.UnitTests\.csproj/)
   }
 )
 

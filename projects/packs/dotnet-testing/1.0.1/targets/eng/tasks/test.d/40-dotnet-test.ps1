@@ -43,10 +43,34 @@ if ($projects.Count -eq 0) {
     return
 }
 
+$timeout = $env:TEST_DOTNET_TIMEOUT ? $env:TEST_DOTNET_TIMEOUT : '10m'
 $failed = @(
     foreach ($project in $projects) {
         if ($selected -and $project.Role -notin $selected) { continue }
-        dotnet test --project "./$($project.File)" --results-directory (Join-Path $results $project.Name) --timeout ($env:TEST_DOTNET_TIMEOUT ? $env:TEST_DOTNET_TIMEOUT : '10m') | Out-Host
+        if ($project.Name -match '["\t\r\n]') {
+            # The SDK strips these characters from project or generated file names.
+            Write-Host "Rename $($project.File): dotnet test needs a project file name without quotes, tabs or line breaks."
+            $project.File
+            continue
+        }
+        $options = @('--results-directory', (Join-Path $results $project.Name), '--timeout', $timeout)
+        if ($project.File -match '["\t\r\n]') {
+            # Keep the directory out of both the MSBuild argument and compiler inputs.
+            $folder = [System.IO.Path]::GetDirectoryName($project.File)
+            $leaf = [System.IO.Path]::GetFileName($project.File)
+            $build = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName()))
+            Push-Location -LiteralPath $folder
+            try {
+                dotnet test --project "./$leaf" --artifacts-path $build.FullName @options | Out-Host
+            }
+            finally {
+                Pop-Location
+                Remove-Item -LiteralPath $build.FullName -Recurse -Force
+            }
+        }
+        else {
+            dotnet test --project "./$($project.File)" @options | Out-Host
+        }
         if ($LASTEXITCODE -ne 0) { $project.File }
     }
 )

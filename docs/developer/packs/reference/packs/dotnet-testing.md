@@ -74,6 +74,11 @@ end. A project without a test fails. `dotnet test` works as usual.
 Each run clears `artifacts/test-results/` before looking for projects, even
 when every project opts out. Git ignores this directory.
 
+On Linux, directories can contain quotes, tabs and line breaks. The task runs
+those projects from their directory with temporary build output. Keep these
+characters out of the project file name itself. The SDK can drop them when it
+builds, so the task reports the file and asks you to rename it.
+
 ## In a repository that already has files
 
 Luna keeps an existing `Directory.Build.props` and `Directory.Packages.props`.
