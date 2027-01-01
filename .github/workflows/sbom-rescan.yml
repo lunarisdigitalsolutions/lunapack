@@ -1,0 +1,26 @@
+name: Rescan latest stable distribution
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download the latest stable production inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '[.[] | .tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0]')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "Rescanning $tag" >> "$GITHUB_STEP_SUMMARY"
+          gh release download "$tag" --pattern production.cdx.json --dir sbom
+      - uses: ./.github/actions/sbom/audit
+        with:
+          development: 'false'
