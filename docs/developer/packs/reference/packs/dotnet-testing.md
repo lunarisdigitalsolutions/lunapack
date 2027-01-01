@@ -4,7 +4,7 @@ Gives each .NET test project a role from its name, adds the packages of that
 role, and runs the tests from the root `test` task.
 
 ```powershell
-luna install dotnet-testing@1.0.0
+luna install dotnet-testing@1.0.1
 ```
 
 The pack has no parameters. It needs the .NET 10 SDK or later, Git, and
@@ -38,7 +38,9 @@ stays as it is.
 
 ## The check of the roles
 
-Restore and build stop when the role is wrong or not clear:
+Restore, build and `./test.ps1` check the role. The task validates every
+project that imports the pack before it selects roles, including projects
+whose names do not end in `Tests`. NuGet package IDs are case insensitive.
 
 | Code          | Reason                                                                             |
 | ------------- | ---------------------------------------------------------------------------------- |
@@ -69,7 +71,8 @@ end. A project without a test fails. `dotnet test` works as usual.
 | `TEST_DOTNET_ROLES`   | Runs only these roles, such as `unit,architecture`. A role without a project fails the task. |
 | `TEST_DOTNET_TIMEOUT` | The time limit for one project. The default is `10m`.                                        |
 
-The reports are in `artifacts/test-results/`, which `.gitignore` leaves out.
+Each run clears `artifacts/test-results/` before looking for projects, even
+when every project opts out. Git ignores this directory.
 
 ## In a repository that already has files
 

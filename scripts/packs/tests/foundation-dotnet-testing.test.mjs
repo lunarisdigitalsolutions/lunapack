@@ -333,6 +333,98 @@ test('the role of a project comes from its name', { skip }, (t) => {
   }
 })
 
+for (const [name, body, error] of [
+  [
+    'Shop.Checks',
+    '<ItemGroup><PackageReference Include="TUnit" /></ItemGroup>',
+    'TESTROLE003'
+  ],
+  [
+    'Shop.UnitTests',
+    '<PropertyGroup><TestRole>none</TestRole></PropertyGroup>',
+    'TESTROLE002'
+  ]
+]) {
+  test(
+    `the test task validates ${name} before selecting roles`,
+    { skip },
+    (t) => {
+      const { install, write, task } = fixture(t)
+      install('dotnet-testing')
+      write(
+        `${name}.csproj`,
+        `<Project Sdk="Microsoft.NET.Sdk">${body}</Project>`
+      )
+      assert.match(task({ fails: true }), new RegExp(error))
+    }
+  )
+}
+
+test(
+  'NuGet package IDs are case insensitive in the role check',
+  { skip },
+  (t) => {
+    const { install, write, run } = fixture(t)
+    install('dotnet-testing')
+    write(
+      'Shop.UnitTests.csproj',
+      '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="tunit" /></ItemGroup></Project>'
+    )
+    run('dotnet', ['msbuild', 'Shop.UnitTests.csproj', '-t:CheckTestRole'])
+  }
+)
+
+test(
+  'the test task drops stale reports even with no automated projects',
+  { skip },
+  (t) => {
+    const { install, write, exists, task } = fixture(t)
+    install('dotnet-testing')
+    for (const custom of [false, true]) {
+      if (custom) {
+        write(
+          'Other.Tests.csproj',
+          '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TestRole>custom</TestRole></PropertyGroup></Project>'
+        )
+      }
+      write(
+        'artifacts/test-results/Old.UnitTests/old.cobertura.xml',
+        '<coverage />'
+      )
+      assert.match(task(), /There is no \.NET test project/)
+      assert.ok(!exists('artifacts/test-results'))
+    }
+  }
+)
+
+test(
+  'discovery keeps Git-quoted and case-distinct Linux paths',
+  {
+    skip: skip || process.platform !== 'linux'
+  },
+  (t) => {
+    const { install, write, task, run } = fixture(t)
+    install('dotnet-testing')
+    const paths = [
+      'upper',
+      'Upper',
+      'tab\t[one]',
+      'line\n[two]',
+      'quoted"name'
+    ].map((folder) => `${folder}/Shop.UnitTests.csproj`)
+    for (const path of paths) {
+      write(
+        path,
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TestRole>custom</TestRole></PropertyGroup></Project>'
+      )
+    }
+    run('git', ['add', '--', paths[0], paths[2]])
+    const output = task()
+    for (const path of paths)
+      assert.ok(output.includes(`custom: ${path}`), output)
+  }
+)
+
 test('a reference of the project replaces a default', { skip }, (t) => {
   const { run, write, install } = fixture(t)
   install('dotnet-repository')
