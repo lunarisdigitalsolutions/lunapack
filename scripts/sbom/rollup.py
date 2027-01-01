@@ -29,13 +29,21 @@ def rollup(release, source):
     revision = os.environ['GITHUB_SHA']
     prod = Path('sbom/production')
     dev = Path('sbom/development')
-    expected = {'cli-' + rid for rid in PLATFORMS} | {'website', 'packs', 'nuget-wrapper'}
+    expected = {'website', 'packs'}
+    if release in ('preview', 'stable'):
+        expected.update({'cli-' + rid for rid in PLATFORMS} | {'nuget-wrapper'})
     if release == 'stable':
         expected.update(['image', 'npm-wrapper'])
     if {p.name for p in prod.iterdir()} != {name + '.cdx.json' for name in expected}:
         raise ValueError(f'Wrong production input set for {release}: {list(prod.iterdir())}')
-    production = merge(component('LunaPack production', revision, kind='application'),
+    label = 'Website and packs' if release == 'website' else 'LunaPack'
+    production = merge(component(label + ' production', revision, kind='application'),
                        sorted(prod.glob('*.cdx.json')), 'sbom/production.cdx.json')
+    if release == 'website':
+        save(dev / 'tools.cdx.json', tooling())
+        merge(component(label + ' development', revision, kind='application'),
+              [dev / 'tools.cdx.json', dev / 'website-build.cdx.json'], 'sbom/development.cdx.json')
+        return
     shipped = {c['purl'].lower() for c in production['components'] if c.get('purl', '').startswith('pkg:nuget/')}
     solution = subset(read(source / 'solution.json'), component('solution-build-tests', revision),
                       lambda c: c['purl'].lower() not in shipped)
