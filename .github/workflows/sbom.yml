@@ -11,8 +11,51 @@ permissions:
   contents: read
 
 jobs:
+  image:
+    if: ${{ inputs.release-type == 'stable' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: image-inputs
+          path: release-staging
+      - uses: ./.github/actions/sbom/setup
+      - uses: ./.github/actions/sbom/trivy
+      - name: Install ORAS
+        run: |
+          curl -fsSL --retry 3 https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz -o oras.tar.gz
+          echo 'a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6  oras.tar.gz' | sha256sum -c -
+          tar -xzf oras.tar.gz -C "$RUNNER_TEMP/scanner" oras
+      - name: Attach application and OS inventory to the pushed image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          digest=$(jq -er '."containerimage.digest"' release-staging/image.json)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lunapack@$digest"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trivy image --image-src remote --platform linux/amd64 --format cyclonedx --output release-staging/os.json "$image"
+          python3 scripts/sbom/image.py release-staging/os.json "$image" "${GITHUB_REF_NAME#v}"
+          oras attach --artifact-type application/vnd.cyclonedx+json "$image" sbom/production/image.cdx.json:application/vnd.cyclonedx+json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image-inventory
+          path: sbom/production/image.cdx.json
+          if-no-files-found: error
+
   assemble:
-    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    needs: image
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+        ((inputs.release-type == 'preview' && github.ref == 'refs/heads/main' && needs.image.result == 'skipped') ||
+         (inputs.release-type == 'stable' && needs.image.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -23,6 +66,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: cli-inventories
+          path: sbom/production
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: ${{ inputs.release-type == 'stable' }}
+        with:
+          name: image-inventory
           path: sbom/production
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:

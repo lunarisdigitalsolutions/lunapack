@@ -39,6 +39,7 @@ jobs:
     uses: ./.github/workflows/sbom.yml
     permissions:
       contents: write
+      packages: write
     with:
       release-type: ${{ needs.verify.outputs.release-type }}
 
@@ -71,6 +72,17 @@ jobs:
           run-id: ${{ github.run_id }}
           nuget-user: ${{ secrets.NUGET_USER }}
           dry-run: 'false'
+
+      - name: Preserve the pushed digest and matching NativeAOT payload for inventory retries
+        if: ${{ needs.verify.outputs.release-type == 'stable' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image-inputs
+          path: |
+            release-staging/image.json
+            release-staging/packages/native/linux-x64/luna
+            release-staging/packages/native/linux-x64/bom.cdx.json
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

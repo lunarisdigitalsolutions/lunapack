@@ -8,6 +8,7 @@ import {
 } from '../extract-release-notes.mjs'
 
 const workflow = readFileSync('.github/workflows/cli.yml', 'utf8')
+const inventoryWorkflow = readFileSync('.github/workflows/sbom.yml', 'utf8')
 const verifyWorkflow = readFileSync('.github/workflows/cli-verify.yml', 'utf8')
 const prWorkflow = readFileSync('.github/workflows/cli-pr.yml', 'utf8')
 const sanityAction = readFileSync(
@@ -865,11 +866,7 @@ test('Scenario_SbomGeneration_OnlyTrustedReleaseCallsOptIn', () => {
       /sbom|LUNA_WEBPACK_EVIDENCE/i
     )
   }
-  for (const action of [
-    releaseNuGetAction,
-    releaseSelectorAction,
-    releaseContainerAction
-  ]) {
+  for (const action of [releaseNuGetAction, releaseSelectorAction]) {
     assert.match(
       action,
       /inputs.dry-run != 'true' && github.event_name == 'push'/
@@ -898,14 +895,19 @@ test('Scenario_ReleaseAction_ContainerUsesExistingLinuxArtifact', () => {
     releaseContainerAction,
     /packages\/native\/linux-x64\/luna[\s\S]*docker buildx build/
   )
-  const [build, inventory] = releaseContainerAction.split(
-    '    - uses: ./.github/actions/sbom/trivy'
-  )
-  assert.doesNotMatch(build, /tar -xzf/)
-  assert.match(build, /--metadata-file release-staging\/image.json/)
+  assert.doesNotMatch(releaseContainerAction, /tar -xzf|trivy|oras attach/)
   assert.match(
-    inventory,
-    /containerimage.digest[\s\S]*trivy image[\s\S]*oras attach.*"\$image"/
+    releaseContainerAction,
+    /--metadata-file release-staging\/image.json/
+  )
+  assert.match(workflow, /inventory:\s+needs: \[verify, release\]/)
+  assert.match(
+    releaseJob,
+    /dry-run: 'false'[\s\S]*name: image-inputs[\s\S]*release-staging\/image.json/
+  )
+  assert.match(
+    inventoryWorkflow,
+    /name: image-inputs[\s\S]*containerimage.digest[\s\S]*trivy image.*"\$image"[\s\S]*oras attach.*"\$image"[\s\S]*needs: image/
   )
   assert.match(
     releaseContainerAction,
