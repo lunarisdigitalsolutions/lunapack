@@ -142,13 +142,6 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/dotnet-library.test.mjs
 
-    # Build a local package and consumer. The tests never run the publish job.
-    - name: Test NuGet packaging and compatibility
-      shell: bash
-      env:
-        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
-      run: node --test scripts/packs/tests/github-publish-nuget.test.mjs
-
     # The test starts PostgreSQL and SQL Server in containers of the runner.
     - name: Test the .NET testing foundation
       shell: bash
@@ -244,6 +237,13 @@ runs:
     - name: Install the npm of the web npm policy
       shell: bash
       run: npm install --global npm@11.21.3
+
+    # Build a local package and consumer, and exercise the web testing composition.
+    - name: Test NuGet packaging and compatibility
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/github-publish-nuget.test.mjs
 
     # The runner image has the Bicep CLI. The release notes test talks to a
     # stand-in for the GitHub CLI. Keep this after the pinned npm: the .NET

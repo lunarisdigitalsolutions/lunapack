@@ -25,6 +25,11 @@ NuGet lock file for every project. The pack includes
 [`github-ci-dotnet`](github-ci-dotnet.md) and [`dotnet-tools`](dotnet-tools.md)
 and adds no parameters.
 
+If the shared `init.ps1` or `test.ps1` tasks use Node.js tools, commit the root
+`package-lock.json` as well. The workflow installs those dependencies before
+initialization and runs only the dependency install scripts approved in
+`package.json`. Without an npm lock file, the workflow skips Node.js setup.
+
 The library targets one framework. Set a stable `major.minor.patch` version,
 generate XML documentation and pack `PACKAGE.md` at the archive root. Review
 the package metadata, license, release notes and file list before distribution.

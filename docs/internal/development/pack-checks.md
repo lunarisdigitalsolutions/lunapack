@@ -601,7 +601,9 @@ Run the relevant suites under `scripts/packs/tests/` with `node --test`:
   the real Husky hook on incorrectly formatted C#.
 - `github-publish-nuget.test.mjs` runs the unprivileged job, consumes a local
   package and checks API compatibility against a local baseline with simulated
-  registry responses. The publishing job is inspected only.
+  registry responses. The fixture with the web testing foundation also needs
+  npm 11.21.3 or later and downloads headless Chromium. The publishing job is
+  inspected only.
 - `starter-dotnet-library.test.mjs` exercises the starter alone and next to
   the repository starter and an existing testing foundation. It also needs npm
   and downloads actionlint and zizmor. It never changes GitHub settings.

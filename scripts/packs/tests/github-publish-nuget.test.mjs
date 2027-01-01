@@ -16,6 +16,13 @@ const workflow = '.github/workflows/publish-nuget.yml'
 const script = './eng/github/pack-nuget.ps1'
 const project = 'src/Example.Library/Example.Library.csproj'
 const output = 'artifacts/nuget'
+const npmCi =
+  'npm ci --strict-allow-scripts --dangerously-allow-all-scripts=false'
+
+const buildCommands = (text) =>
+  [...text.split('\n  publish:\n')[0].matchAll(/^ +run: (.+)$/gm)]
+    .map(([, command]) => command)
+    .filter((command) => command !== '|')
 
 test('only a manual release from main can obtain the NuGet identity', () => {
   const text = packFile(id, `targets/${workflow}`)
@@ -50,10 +57,30 @@ test('only a manual release from main can obtain the NuGet identity', () => {
     assert.match(action, /@[a-f0-9]{40}$/)
 })
 
-function install(t) {
+test('the package job uses the same locked npm setup as .NET CI', () => {
+  const build = packFile(id, `targets/${workflow}`).split('\n  publish:\n')[0]
+  const ci = packFile(
+    'github-ci-dotnet',
+    'targets/.github/workflows/ci-dotnet.yml'
+  )
+  const nodeSteps = (text) =>
+    [
+      ...text.matchAll(
+        /^      - name: (?:Set up Node\.js|Set up npm [\d.]+|Install the Node\.js packages)\n(?:^ {8}.*\n)*/gm
+      )
+    ].map(([step]) => step.replace('        shell: bash\n', ''))
+  assert.equal(nodeSteps(build).length, 3)
+  assert.deepEqual(nodeSteps(build), nodeSteps(ci))
+  assert.match(build, /Set up npm [\d.]+\n(?: +.*\n)*? +shell: bash\n/)
+})
+
+function install(t, { webTesting = false } = {}) {
   const repo = createWorkspace(t)
   repo.install('dotnet-library')
   repo.install(id)
+  if (webTesting) {
+    repo.install('foundation-web-testing', ['--parameter', 'tier=core'])
+  }
   repo.removeCatalog()
   const run = (command, args, options = {}) =>
     repo.run(command, args, {
@@ -63,6 +90,19 @@ function install(t) {
   return { ...repo, run }
 }
 
+const runBuildStep = (run, command) =>
+  run('pwsh', ['-NoProfile', '-Command', `${command}; exit $LASTEXITCODE`], {
+    env: {
+      CI: 'true',
+      Configuration: 'Release',
+      TestingPlatformCommandLineArguments:
+        command === './test.ps1' ? '--report-trx' : undefined,
+      REQUESTED: 'false',
+      TEST_DATABASE_URL: undefined,
+      TEST_LIVE: undefined
+    }
+  })
+
 test(
   'the workflow produces an installable archive and an inventory without publishing',
   { skip },
@@ -70,10 +110,10 @@ test(
     const { read, write, run, exists, remove } = install(t)
     run('dotnet', ['restore'])
     run('git', ['add', '--all'])
-    const [build] = read(workflow).split('\n  publish:\n')
-    const commands = [...build.matchAll(/^ +run: (.+)$/gm)].map(
-      ([, step]) => step
+    const commands = buildCommands(read(workflow)).filter(
+      (command) => command !== npmCi
     )
+    assert.ok(!exists('package-lock.json'))
     // Only these build commands are safe to execute in this test.
     assert.deepEqual(commands, [
       './eng/github/ci-dotnet.ps1 restore',
@@ -84,21 +124,7 @@ test(
       './eng/github/ci-dotnet.ps1 check-tests',
       `${script} -ForPublication:($env:REQUESTED -eq 'true')`
     ])
-    for (const command of commands) {
-      run(
-        'pwsh',
-        ['-NoProfile', '-Command', `${command}; exit $LASTEXITCODE`],
-        {
-          env: {
-            CI: 'true',
-            Configuration: 'Release',
-            TestingPlatformCommandLineArguments:
-              command === './test.ps1' ? '--report-trx' : undefined,
-            REQUESTED: 'false'
-          }
-        }
-      )
-    }
+    for (const command of commands) runBuildStep(run, command)
     const inventory = JSON.parse(read(`${output}/bom.json`))
     assert.equal(inventory.bomFormat, 'CycloneDX')
     assert.equal(inventory.metadata.component.name, 'Example.Library')
@@ -152,6 +178,39 @@ test(
     )
     assert.match(check(), /Unexpected package entry: extra\.txt/)
     assert.ok(!exists(output))
+  }
+)
+
+test(
+  'the package job initializes and tests a library with the web testing foundation',
+  { skip },
+  (t) => {
+    const { read, run, exists } = install(t, { webTesting: true })
+    run('dotnet', ['restore'])
+    runBuildStep(
+      run,
+      'npm install --package-lock-only --ignore-scripts --no-audit --no-fund'
+    )
+    const lock = read('package-lock.json')
+    assert.ok(!exists('node_modules'))
+    run('git', ['add', '--all'])
+    const commands = buildCommands(read(workflow))
+    const results = new Map()
+    for (const command of commands) {
+      if (command.startsWith(script)) break
+      results.set(command, runBuildStep(run, command))
+    }
+    assert.ok(results.has(npmCi))
+    assert.match(results.get('./init.ps1'), /init: 60-playwright-browsers\.ps1/)
+    assert.match(results.get('./test.ps1'), /succeeded: 7/)
+    assert.match(results.get('./test.ps1'), /Test Files\s+2 passed/)
+    assert.match(
+      results.get('./eng/github/ci-dotnet.ps1 check-tests'),
+      /7 test\(s\) ran/
+    )
+    assert.ok(exists('node_modules/@playwright/test/package.json'))
+    assert.ok(exists('node_modules/vitest/package.json'))
+    assert.equal(read('package-lock.json'), lock)
   }
 )
 
