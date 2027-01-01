@@ -96,6 +96,15 @@ function fixture(t, existing = {}) {
   runLuna('init')
   runLuna('sources', 'add', 'local', 'catalog', '.catalog')
   const quiet = ['--scripts', 'skip', '--skip-instructions']
+  const apply =
+    (command) =>
+    (id, ...parameters) =>
+      runLuna(
+        command,
+        id,
+        ...quiet,
+        ...parameters.flatMap((parameter) => ['--parameter', parameter])
+      )
   return {
     run,
     write,
@@ -103,13 +112,8 @@ function fixture(t, existing = {}) {
     read: (path) => readFileSync(join(cwd, path), 'utf8'),
     list: (path) => readdirSync(join(cwd, path)),
     remove: (path) => rmSync(join(cwd, path), { recursive: true }),
-    install: (id, ...parameters) =>
-      runLuna(
-        'install',
-        id,
-        ...quiet,
-        ...parameters.flatMap((parameter) => ['--parameter', parameter])
-      ),
+    install: apply('install'),
+    update: apply('update'),
     uninstall: (id) => runLuna('uninstall', id, ...quiet),
     task: (options) =>
       run('pwsh', ['-NoProfile', '-File', './test.ps1'], options)
@@ -247,6 +251,53 @@ test('CI has the tools that the tests need', () => {
   assert.ok(luna, 'Set LUNA_CLI to the Luna executable.')
   assert.equal(engine.stdout?.trim(), 'linux')
 })
+
+for (const version of ['1.0.0', '1.0.1']) {
+  test(`testing packs resolve together at ${version}`, { skip }, (t) => {
+    const { install, read, uninstall, exists } = fixture(t)
+    const database = 'dotnet-integration-tests'
+    install(`${database}@${version}`, 'testDatabase=postgresql')
+    const server = 'eng/testing/integration/DatabaseServer.cs'
+    const original = read(server)
+    assert.match(original, /PostgreSqlBuilder/)
+    install(`${composite}@${version}`, 'tier=advanced')
+    const lock = read('lunapack-lock.yml')
+    for (const pack of [
+      composite,
+      'dotnet-testing',
+      'dotnet-coverage',
+      'dotnet-architecture-tests',
+      database,
+      'dotnet-mutation-tests'
+    ]) {
+      assert.ok(lock.includes(`packPath: ${pack}/${version}`), pack)
+    }
+    assert.equal(read(server), original)
+    uninstall(composite)
+    assert.equal(read(server), original)
+    assert.ok(!exists('eng/build/dotnet-coverage.props'))
+  })
+}
+
+test(
+  'an upgrade with explicit choices keeps PostgreSQL and the advanced tier',
+  { skip },
+  (t) => {
+    const { install, update, read, exists } = fixture(t)
+    const choices = ['tier=advanced', 'testDatabase=postgresql']
+    install(`${composite}@1.0.0`, ...choices)
+    update(`${composite}@1.0.1`, ...choices)
+    assert.match(
+      read('eng/testing/integration/DatabaseServer.cs'),
+      /PostgreSqlBuilder/
+    )
+    assert.doesNotMatch(
+      read('eng/packages/dotnet-integration-tests.props'),
+      /SqlClient/
+    )
+    assert.ok(exists('eng/testing/mutation-tests.ps1'))
+  }
+)
 
 test('the role of a project comes from its name', { skip }, (t) => {
   const { run, write, install } = fixture(t)

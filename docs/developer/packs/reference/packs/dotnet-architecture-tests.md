@@ -4,7 +4,7 @@ Adds [ArchUnitNET](https://github.com/TNG/ArchUnitNET) to the projects that end
 in `.ArchitectureTests`, to check layers and dependencies as tests.
 
 ```powershell
-luna install dotnet-architecture-tests@1.0.0
+luna install dotnet-architecture-tests@1.0.1
 ```
 
 The pack has no parameters. It includes [`dotnet-testing`](dotnet-testing.md).

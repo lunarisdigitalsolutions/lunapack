@@ -1,0 +1,31 @@
+id: foundation-dotnet-testing
+version: 1.0.1
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Set up the tests of a .NET repository with roles, unit tests and coverage, and from the core tier on integration and architecture tests.
+tags: [dotnet, foundation, testing, composite]
+parameters:
+  tier:
+    type: enum
+    required: false
+    default: foundational
+    displayName: Tier
+    description: How much to install. Core adds integration and architecture tests. Advanced also adds mutation tests on demand.
+    values:
+      - foundational
+      - core
+      - advanced
+packs:
+  - id: dotnet-testing
+    version: 1.0.1
+  - id: dotnet-coverage
+    version: 1.0.1
+  - id: dotnet-integration-tests
+    version: 1.0.1
+    condition: tier == "core" || tier == "advanced"
+  - id: dotnet-architecture-tests
+    version: 1.0.1
+    condition: tier == "core" || tier == "advanced"
+  - id: dotnet-mutation-tests
+    version: 1.0.1
+    condition: tier == "advanced"

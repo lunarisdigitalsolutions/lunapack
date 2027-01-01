@@ -3,7 +3,7 @@
 Collects line and branch coverage each time the .NET tests run.
 
 ```powershell
-luna install dotnet-coverage@1.0.0
+luna install dotnet-coverage@1.0.1
 ```
 
 The pack has no parameters. It includes [`dotnet-testing`](dotnet-testing.md)
