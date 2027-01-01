@@ -46,6 +46,7 @@ export function reconcile(release, files, { tag, revision, notes }, complete) {
     : `Luna ${tag}`
   if (
     release.tag_name !== tag ||
+    release.prerelease !== tag.includes('-') ||
     release.name !== title ||
     (release.body ?? '') !== notes ||
     (release.draft && release.author.login !== 'github-actions[bot]')
@@ -86,6 +87,7 @@ export function publish(files, context, run = gh) {
       tag,
       '--verify-tag',
       '--draft',
+      ...(tag.includes('-') ? ['--prerelease'] : []),
       '--target',
       revision,
       '--title',
@@ -111,6 +113,8 @@ export function publish(files, context, run = gh) {
       `repos/{owner}/{repo}/releases/${staged.id}`,
       '-F',
       'draft=false',
+      '-F',
+      `prerelease=${tag.includes('-')}`,
       '-f',
       `name=Luna ${tag}`
     )

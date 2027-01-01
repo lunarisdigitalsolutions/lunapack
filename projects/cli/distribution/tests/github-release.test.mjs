@@ -10,20 +10,20 @@ import {
   inventories
 } from '../verify-release-assets.mjs'
 
-function fixture(t) {
+function fixture(t, tag = 'v1.2.3') {
   const dir = mkdtempSync(join(tmpdir(), 'release-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const files = new Map(
-    [...expectedReleaseAssetNames('1.2.3'), ...inventories].map((name) => {
+    [...expectedReleaseAssetNames(tag.slice(1)), ...inventories].map((name) => {
       const path = join(dir, name)
       writeFileSync(path, name)
       return [name, path]
     })
   )
-  const context = { tag: 'v1.2.3', revision: 'abc', notes: 'CHANGELOG.md' }
+  const context = { tag, revision: 'abc', notes: 'CHANGELOG.md' }
   const state = { changes: [], release: null }
   function run(...args) {
-    if (args[1] === '--paginate') return state.release ? 'v1.2.3\t1\n' : ''
+    if (args[1] === '--paginate') return state.release ? `${tag}\t1\n` : ''
     if (args[0] === 'api' && args[1] !== '--method')
       return JSON.stringify(state.release)
     if (args[1] === 'create') {
@@ -35,6 +35,7 @@ function fixture(t) {
         author: { login: 'github-actions[bot]' },
         name: args[args.indexOf('--title') + 1],
         draft: true,
+        prerelease: args.includes('--prerelease'),
         body: context.notes,
         assets: []
       }
@@ -51,9 +52,10 @@ function fixture(t) {
       }
     } else {
       assert.ok(args.includes('PATCH') && args.includes('draft=false'))
+      assert.ok(args.includes(`prerelease=${state.release.prerelease}`))
       assert.equal(state.release.assets.length, files.size)
       state.changes.push('publish')
-      state.release.name = 'Luna v1.2.3'
+      state.release.name = `Luna ${tag}`
       state.release.draft = false
     }
   }
@@ -72,6 +74,27 @@ test('A draft is published only after every upload is verified; immutable retrie
   assert.throws(execute, /Missing release assets/)
   assert.deepEqual(state.changes, ['draft', 'upload', 'upload', 'publish'])
 })
+
+for (const [tag, prerelease] of [
+  ['v1.2.3', false],
+  ['v1.2.3-rc.1', true]
+]) {
+  test(`Keep the prerelease flag for ${tag} through draft retries and publication`, (t) => {
+    const { state, execute } = fixture(t, tag)
+    state.omit = 'image.cdx.json'
+    assert.throws(execute, /Missing release assets/)
+    assert.equal(state.release.prerelease, prerelease)
+    state.release.prerelease = !prerelease
+    assert.throws(execute, /Unrecognized/)
+    state.release.prerelease = prerelease
+    delete state.omit
+    execute()
+    execute()
+    state.release.prerelease = !prerelease
+    assert.throws(execute, /Unrecognized/)
+    assert.deepEqual(state.changes, ['draft', 'upload', 'upload', 'publish'])
+  })
+}
 
 test('Reject foreign drafts, conflicting assets and incomplete staging before mutation', (t) => {
   const { state, files, execute } = fixture(t)
