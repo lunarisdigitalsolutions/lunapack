@@ -78,6 +78,8 @@ On Linux, directories can contain quotes, tabs and line breaks. The task runs
 those projects from their directory with temporary build output. Keep these
 characters out of the project file name itself. The SDK can drop them when it
 builds, so the task reports the file and asks you to rename it.
+The task also rejects a literal backslash anywhere in a project path.
+PowerShell treats it as a directory separator even on Linux.
 
 ## In a repository that already has files
 

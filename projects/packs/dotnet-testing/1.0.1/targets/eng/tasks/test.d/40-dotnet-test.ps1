@@ -15,10 +15,40 @@ foreach ($role in $selected) {
 $results = Join-Path $Context.RepositoryRoot 'artifacts/test-results'
 if (Test-Path -LiteralPath $results) { Remove-Item -LiteralPath $results -Recurse -Force }
 
-# Use the task runner's NUL-delimited Git reader and ordinal path comparison.
-$files = Get-GitPaths @('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.csproj', '*.fsproj', '*.vbproj')
+# PowerShell's native pipeline treats stdout as lines and drops CR from CRLF,
+# even inside a NUL-delimited Git path. Decode the stream without line handling.
+$git = [System.Diagnostics.ProcessStartInfo]::new('git')
+$git.WorkingDirectory = $Context.RepositoryRoot
+$git.UseShellExecute = $false
+$git.RedirectStandardOutput = $true
+foreach ($argument in @('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.csproj', '*.fsproj', '*.vbproj')) {
+    $git.ArgumentList.Add($argument)
+}
+$process = [System.Diagnostics.Process]::Start($git)
+try {
+    $encoding = [System.Text.UTF8Encoding]::new($false, $true)
+    $reader = [System.IO.StreamReader]::new($process.StandardOutput.BaseStream, $encoding, $false)
+    try {
+        $output = $reader.ReadToEnd()
+    }
+    finally {
+        $reader.Dispose()
+    }
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) {
+        throw "'git ls-files' failed with exit code $($process.ExitCode)."
+    }
+}
+finally {
+    $process.Dispose()
+}
+$files = $output.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)
 $projects = @(
     foreach ($file in Select-OrdinalUnique $files) {
+        # Git uses '/' as the separator; PowerShell also treats a literal '\' as one.
+        if ($file.Contains('\')) {
+            throw "Rename ${file}: a .NET project path must not contain a literal backslash."
+        }
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         $name = [System.IO.Path]::GetFileNameWithoutExtension($file)
         # MSBuild parses quotes a second time, even inside a single argument.

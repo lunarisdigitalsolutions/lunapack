@@ -466,6 +466,7 @@ test(
       'Upper',
       'tab\t[one]',
       'line\n[two]',
+      'line\r\n[three]',
       'quoted"name'
     ].map((folder) => `${folder}/Shop.UnitTests.csproj`)
     for (const path of paths) {
@@ -474,7 +475,7 @@ test(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TestRole>custom</TestRole></PropertyGroup></Project>'
       )
     }
-    run('git', ['add', '--', paths[0], paths[2]])
+    run('git', ['add', '--', paths[0], paths[2], paths[4]])
     const output = task()
     for (const path of paths)
       assert.ok(output.includes(`custom: ${path}`), output)
@@ -487,8 +488,33 @@ test(
   (t) => {
     const repo = fixture(t)
     repo.install('dotnet-testing')
-    addShop(repo, 'tests/quoted"\t[one]\nfolder')
+    addShop(repo, 'tests/quoted"\t[one]\r\nfolder')
     assert.match(repo.task(), /succeeded: 2/)
+  }
+)
+
+test(
+  'a backslash in a Linux project path fails before PowerShell can follow it',
+  { skip: skip || process.platform !== 'linux' },
+  (t) => {
+    const { install, read, write, task } = fixture(t)
+    install('dotnet-testing')
+    const path = 'tests/slash\\name/Shop.UnitTests.csproj'
+    const sibling = 'tests/slash/name/Shop.UnitTests.csproj'
+    write(path, project())
+    const check = () => {
+      const output = task({ fails: true })
+      assert.ok(output.includes(`Rename ${path}`), output)
+      assert.match(output, /literal backslash/)
+      assert.doesNotMatch(output, /Not run, because TestRole is custom/)
+    }
+    check()
+    write('.git/info/exclude', `${read('.git/info/exclude')}\n/${sibling}\n`)
+    write(
+      sibling,
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TestRole>custom</TestRole></PropertyGroup></Project>'
+    )
+    check()
   }
 )
 
