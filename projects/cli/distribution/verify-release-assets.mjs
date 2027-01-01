@@ -21,7 +21,12 @@ export function verifyReleaseAssets(
   version
 ) {
   const expectedNames = expectedReleaseAssetNames(version)
-  const actualNames = readdirSync(releaseDirectory).sort()
+  // A subsequent job compares any already published inventories byte for byte.
+  const inventory =
+    /^(production|cli-(linux-(x64|arm64)|osx-(x64|arm64)|win-x64)|image|website|packs|npm-wrapper|nuget-wrapper)\.cdx\.json$/
+  const actualNames = readdirSync(releaseDirectory)
+    .filter((name) => !inventory.test(name))
+    .sort()
   if (JSON.stringify(actualNames) !== JSON.stringify(expectedNames)) {
     throw new Error(
       `Existing release assets differ from the expected set. Expected: ${expectedNames.join(', ')}. Actual: ${actualNames.join(', ')}.`
