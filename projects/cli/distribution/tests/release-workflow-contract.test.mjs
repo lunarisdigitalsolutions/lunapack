@@ -803,7 +803,7 @@ test('Scenario_ReleaseAction_DryRunSkipsEveryPublishingStep', () => {
 
   assert.match(
     releaseGitHubAction,
-    /- name: Create GitHub Release\r?\n\s+if: \$\{\{ inputs\.dry-run != 'true' \}\}/
+    /- name: Check for a previously published release\r?\n\s+if: \$\{\{ inputs\.dry-run != 'true' \}\}/
   )
   assert.match(
     releaseContainerAction,
@@ -830,15 +830,24 @@ test('Scenario_ReleaseAction_DryRunSkipsEveryPublishingStep', () => {
   )
 })
 
-test('Scenario_ReleaseAction_ExistingReleaseMustMatchStagedAssets', () => {
-  assert.match(releaseGitHubAction, /gh release download "\$VERSION"/)
-  assert.match(
-    releaseGitHubAction,
-    /node projects\/cli\/distribution\/verify-release-assets\.mjs/
+test('Scenario_ReleaseAction_OnlyFinalizeAfterImageAndProductionInventories', () => {
+  assert.match(releaseGitHubAction, /github-release\.mjs preflight/)
+  assert.doesNotMatch(releaseGitHubAction, /gh release (create|upload|edit)/)
+  assert.equal(
+    [...releaseChannelsAction.matchAll(/env.LUNA_ALREADY_PUBLISHED != 'true'/g)]
+      .length,
+    3
   )
-  assert.match(releaseGitHubAction, /gh release view "\$VERSION" --json body/)
-  assert.doesNotMatch(releaseGitHubAction, /expected_notes|actual_notes/)
-  assert.match(releaseGitHubAction, /Verified existing GitHub Release/)
+  assert.match(workflow, /needs.release.outputs.published != 'true'/)
+  assert.match(
+    inventoryWorkflow,
+    /assemble:\s+needs: image[\s\S]*needs.image.result == 'success'[\s\S]*rollup\.py[\s\S]*publish:\s+needs: assemble[\s\S]*name: github-assets[\s\S]*name: distribution-inventories[\s\S]*github-release\.mjs publish/
+  )
+  const rescan = readFileSync('.github/workflows/sbom-rescan.yml', 'utf8')
+  assert.match(
+    rescan,
+    /git ls-tree[\s\S]*Skipping legacy stable release[\s\S]*gh release download[\s\S]*test -s sbom\/production.cdx.json[\s\S]*steps.download.outputs.available/
+  )
 })
 
 test('Scenario_ContainerImage_UsesPublishedBinaryAndNonRootRuntime', () => {

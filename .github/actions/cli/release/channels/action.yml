@@ -62,21 +62,21 @@ runs:
         dry-run: ${{ inputs.dry-run }}
 
     - name: Release container channel
-      if: ${{ contains(format(',{0},', inputs.channels), ',container,') }}
+      if: ${{ env.LUNA_ALREADY_PUBLISHED != 'true' && contains(format(',{0},', inputs.channels), ',container,') }}
       uses: ./.github/actions/cli/release/container
       with:
         version: ${{ inputs.version }}
         dry-run: ${{ inputs.dry-run }}
 
     - name: Release npm channel
-      if: ${{ contains(format(',{0},', inputs.channels), ',npm,') }}
+      if: ${{ env.LUNA_ALREADY_PUBLISHED != 'true' && contains(format(',{0},', inputs.channels), ',npm,') }}
       uses: ./.github/actions/cli/release/npm
       with:
         version: ${{ inputs.version }}
         dry-run: ${{ inputs.dry-run }}
 
     - name: Release NuGet channel
-      if: ${{ contains(format(',{0},', inputs.channels), ',nuget,') }}
+      if: ${{ env.LUNA_ALREADY_PUBLISHED != 'true' && contains(format(',{0},', inputs.channels), ',nuget,') }}
       uses: ./.github/actions/cli/release/nuget
       with:
         release-type: ${{ inputs.release-type }}

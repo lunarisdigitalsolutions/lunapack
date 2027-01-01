@@ -2,6 +2,20 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isEntryPoint } from './is-entry-point.mjs'
 
+export const inventories = [
+  'production',
+  'cli-linux-x64',
+  'cli-linux-arm64',
+  'cli-osx-x64',
+  'cli-osx-arm64',
+  'cli-win-x64',
+  'nuget-wrapper',
+  'npm-wrapper',
+  'image',
+  'website',
+  'packs'
+].map((name) => `${name}.cdx.json`)
+
 export function expectedReleaseAssetNames(version) {
   return [
     `luna-cli-${version}-linux-arm64.tar.gz`,
@@ -21,11 +35,9 @@ export function verifyReleaseAssets(
   version
 ) {
   const expectedNames = expectedReleaseAssetNames(version)
-  // A subsequent job compares any already published inventories byte for byte.
-  const inventory =
-    /^(production|cli-(linux-(x64|arm64)|osx-(x64|arm64)|win-x64)|image|website|packs|npm-wrapper|nuget-wrapper)\.cdx\.json$/
+  // The release preflight separately checks inventory revisions and digests.
   const actualNames = readdirSync(releaseDirectory)
-    .filter((name) => !inventory.test(name))
+    .filter((name) => !inventories.includes(name))
     .sort()
   if (JSON.stringify(actualNames) !== JSON.stringify(expectedNames)) {
     throw new Error(
@@ -48,7 +60,7 @@ export function verifyReleaseAssets(
     join(stagingDirectory, 'CHANGELOG.md'),
     'utf8'
   )
-  if (metadata.body !== expectedNotes) {
+  if ((metadata.body ?? '') !== expectedNotes) {
     throw new Error('Existing GitHub Release notes differ.')
   }
 }

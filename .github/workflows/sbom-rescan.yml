@@ -13,14 +13,30 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Download the latest stable production inventory
+        id: download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '[.[] | .tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0]')
+          gh api --paginate --slurp 'repos/{owner}/{repo}/releases?per_page=100' > releases.json
+          jq '[.[][] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))] | sort_by(.published_at)' releases.json > stable.json
+          tag=$(jq -er '.[-1].tag_name' stable.json)
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # A missing local tag or a failed API request must fail this job.
+          generator=$(git ls-tree --name-only "refs/tags/$tag" -- scripts/sbom/rollup.py)
+          if [[ -z "$generator" ]] && jq -e 'all(.[]; all(.assets[]; .name != "production.cdx.json"))' stable.json >/dev/null; then
+            echo "::notice::Skipping legacy stable release $tag: no production inventory yet."
+            echo "Skipped legacy stable release $tag: no production inventory yet." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo "Rescanning $tag" >> "$GITHUB_STEP_SUMMARY"
           gh release download "$tag" --pattern production.cdx.json --dir sbom
+          test -s sbom/production.cdx.json
+          echo 'available=true' >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/sbom/audit
+        if: ${{ steps.download.outputs.available == 'true' }}
         with:
           development: 'false'

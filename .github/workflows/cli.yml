@@ -36,6 +36,7 @@ jobs:
 
   inventory:
     needs: [verify, release]
+    if: ${{ needs.release.outputs.published != 'true' }}
     uses: ./.github/workflows/sbom.yml
     permissions:
       contents: write
@@ -44,6 +45,8 @@ jobs:
       release-type: ${{ needs.verify.outputs.release-type }}
 
   release:
+    outputs:
+      published: ${{ steps.state.outputs.published }}
     name: Publish ${{ needs.verify.outputs.release-type }} release
     needs: verify
     if: ${{ needs.verify.outputs.should-release == 'true' }}
@@ -73,8 +76,22 @@ jobs:
           nuget-user: ${{ secrets.NUGET_USER }}
           dry-run: 'false'
 
+      - id: state
+        run: echo "published=${LUNA_ALREADY_PUBLISHED:-false}" >> "$GITHUB_OUTPUT"
+
+      - name: Stage archives and notes for the final GitHub release
+        if: ${{ needs.verify.outputs.release-type == 'stable' && env.LUNA_ALREADY_PUBLISHED != 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: github-assets
+          path: |
+            release-staging/distributions/*
+            release-staging/CHANGELOG.md
+            release-staging/SHA256SUMS.txt
+          if-no-files-found: error
+
       - name: Preserve the pushed digest and matching NativeAOT payload for inventory retries
-        if: ${{ needs.verify.outputs.release-type == 'stable' }}
+        if: ${{ needs.verify.outputs.release-type == 'stable' && env.LUNA_ALREADY_PUBLISHED != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: image-inputs
@@ -85,6 +102,7 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ env.LUNA_ALREADY_PUBLISHED != 'true' }}
         with:
           name: cli-inventories
           path: sbom/production
