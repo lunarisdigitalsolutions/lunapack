@@ -301,13 +301,16 @@ public class PriceTests
     write('artifacts/test-results/Shop/report.html', '<html></html>\n')
     assert.match(step(checkTests, { fails: true }), /no test ran/)
 
-    // The test task succeeds without a test project and leaves old results.
-    // The pipeline removes them first, also a committed one.
+    // Both the pipeline and the test task clear stale results, even when the
+    // last test project went away and a report was committed by mistake.
     remove('tests')
     write('artifacts/test-results/old.trx', report(1))
     run('git', ['add', '--force', 'artifacts/test-results/old.trx'])
     step(clear)
+    assert.ok(!exists('artifacts/test-results/old.trx'))
+    write('artifacts/test-results/old.trx', report(1))
     step(runTests, testEnv)
+    assert.ok(!exists('artifacts/test-results/old.trx'))
     assert.match(step(checkTests, { fails: true }), /no test ran/)
 
     repository.addCatalog()

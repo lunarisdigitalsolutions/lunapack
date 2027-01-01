@@ -5,7 +5,7 @@ Changes the code of a project with
 shows which changes its unit tests do not notice.
 
 ```powershell
-luna install dotnet-mutation-tests@1.0.0
+luna install dotnet-mutation-tests@1.0.1
 pwsh ./init.ps1
 pwsh ./eng/testing/mutation-tests.ps1 tests/Shop.UnitTests/Shop.UnitTests.csproj
 ```

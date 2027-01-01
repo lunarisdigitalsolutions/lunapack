@@ -4,8 +4,8 @@ Runs integration and API tests against a real database in a container. Each
 test gets a clean database of its own, so tests run in parallel.
 
 ```powershell
-luna install dotnet-integration-tests@1.0.0
-luna install dotnet-integration-tests@1.0.0 -p testDatabase=postgresql
+luna install dotnet-integration-tests@1.0.1
+luna install dotnet-integration-tests@1.0.1 -p testDatabase=postgresql
 ```
 
 | Parameter      | Type | Default     | Values                    |
@@ -23,11 +23,17 @@ Projects that end in `.IntegrationTests` or `.ApiTests` get
 database driver. They also compile the files in `eng/testing/integration/`,
 which have the namespace `IntegrationTesting`. No product project uses them.
 These helpers are C#. An F# or Visual Basic test project gets the packages, and
-writes its own helpers.
+writes its own helpers. C# projects can disable implicit usings.
+
+Only the two test roles receive defaults for the selected driver and
+container. A version declared before the import in `Directory.Packages.props`
+wins. If the application references `Npgsql` or `Microsoft.Data.SqlClient`,
+give it its own central version, including when upgrading from `1.0.0`.
 
 One container starts for each test project. A test takes a free database from a
 pool, or a new one when none is free. Respawn deletes the rows before the next
-test uses it.
+test uses it. Your test keeps its lease through `DisposeAsync`; TUnit returns
+the database when it disposes the test context.
 
 `TEST_DATABASE_IMAGE` selects another image, for example the version that you
 use in production.
@@ -70,7 +76,15 @@ public class OrderTests : DatabaseTest<ShopSchema>
 
 `TestWebApplicationFactory` is the `WebApplicationFactory` of
 [TUnit](https://tunit.dev/docs/examples/aspnet). Replace calls to external
-services in it.
+services in it. The test assembly needs access to the application's entry
+point. For a web app with top-level statements, put this at the end of the
+app's `Program.cs` to make that access explicit:
+
+```csharp
+public partial class Program;
+```
+
+In the API test project:
 
 ```csharp
 public class ShopFactory : TestWebApplicationFactory<Program>;

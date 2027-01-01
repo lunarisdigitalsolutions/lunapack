@@ -1,0 +1,16 @@
+id: dotnet-coverage
+version: 1.0.1
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Collect line and branch coverage of .NET tests as Cobertura files, without a limit.
+tags: [dotnet, testing, coverage, composite]
+packs:
+  - id: dotnet-testing
+    version: 1.0.1
+managedFiles:
+  - source: targets/eng/build/dotnet-coverage.props
+    target: eng/build/dotnet-coverage.props
+  - source: targets/eng/testing/coverage.config
+    target: eng/testing/coverage.config
+  - source: targets/eng/tasks/test.d/45-dotnet-coverage.ps1
+    target: eng/tasks/test.d/45-dotnet-coverage.ps1

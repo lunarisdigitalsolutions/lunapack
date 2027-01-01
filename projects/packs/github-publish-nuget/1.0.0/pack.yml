@@ -1,0 +1,36 @@
+id: github-publish-nuget
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Check a library package against NuGet.org, save its dependency inventory and publish only on explicit approval from main.
+tags: [github-actions, dotnet, nuget, publishing, composite]
+packs:
+  - id: github-ci-dotnet
+    version: 1.0.0
+  - id: dotnet-tools
+    version: 1.0.0
+managedFiles:
+  - source: targets/.github/workflows/publish-nuget.yml
+    target: .github/workflows/publish-nuget.yml
+    strategy:
+      type: copy
+      method: fail-if-exists
+  - source: targets/eng/github/pack-nuget.ps1
+    target: eng/github/pack-nuget.ps1
+    strategy:
+      type: copy
+      method: fail-if-exists
+  - source: fragments/dotnet-tools.json/cyclonedx.json
+    target: dotnet-tools.json
+    strategy:
+      type: merge
+      method: json
+  - source: fragments/.gitignore/github-publish-nuget.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
