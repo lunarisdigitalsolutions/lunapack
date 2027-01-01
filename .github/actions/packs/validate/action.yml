@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, the repository starter, the checks of the web quality foundation, the tests of the web testing foundation, the test projects of the .NET testing foundation, and the .NET workflow, the release notes, and the Bicep linter.
+description: Build the Luna CLI, validate all packs, and exercise composite installs, repository tasks, hooks, foundations, starters and workflows.
 
 runs:
   using: composite
@@ -136,6 +136,12 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/dotnet-hardening.test.mjs
 
+    - name: Test the .NET library
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/dotnet-library.test.mjs
+
     # The test starts PostgreSQL and SQL Server in containers of the runner.
     - name: Test the .NET testing foundation
       shell: bash
@@ -232,6 +238,13 @@ runs:
       shell: bash
       run: npm install --global npm@11.21.3
 
+    # Build a local package and consumer, and exercise the web testing composition.
+    - name: Test NuGet packaging and compatibility
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/github-publish-nuget.test.mjs
+
     # The runner image has the Bicep CLI. The release notes test talks to a
     # stand-in for the GitHub CLI. Keep this after the pinned npm: the .NET
     # workflow test checks its install script policy.
@@ -244,6 +257,12 @@ runs:
         scripts/packs/tests/github-ci-dotnet.test.mjs
         scripts/packs/tests/release-notes.test.mjs
         scripts/packs/tests/azure-bicep-lint.test.mjs
+
+    - name: Test the .NET library starter alone and next to the repository starter
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/starter-dotnet-library.test.mjs
 
     - name: Test checks with the web quality foundation
       shell: bash

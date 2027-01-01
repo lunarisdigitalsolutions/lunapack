@@ -1,0 +1,14 @@
+id: dotnet-architecture-tests
+version: 1.0.1
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Wire ArchUnitNET into the .NET architecture test projects to check layers, dependencies and cycles.
+tags: [dotnet, testing, architecture, composite]
+packs:
+  - id: dotnet-testing
+    version: 1.0.1
+managedFiles:
+  - source: targets/eng/build/dotnet-architecture-tests.props
+    target: eng/build/dotnet-architecture-tests.props
+  - source: targets/eng/packages/dotnet-architecture-tests.props
+    target: eng/packages/dotnet-architecture-tests.props

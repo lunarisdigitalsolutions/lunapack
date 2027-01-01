@@ -1,7 +1,7 @@
 # Maintained pack checks
 
-Eleven checks protect the maintained packs under `projects/packs`, in addition
-to `luna validate`. All are Node.js scripts under `scripts/packs` without
+The checks for maintained packs under `projects/packs` supplement
+`luna validate`. All are Node.js scripts under `scripts/packs` without
 dependencies. The catalog check and the composite fixture tests also run
 unchanged in other pack repositories.
 
@@ -584,13 +584,33 @@ the headless Chromium once, and takes about two minutes on Windows. Port 4173
 must be free. Without `LUNA_CLI` or `pwsh` it is skipped locally and fails in
 CI.
 
+## .NET library and testing packs
+
+Set `LUNA_CLI` to the locally published executable. Use the SDK selected by
+the .NET repository pack, Git, PowerShell 7.4 or later and access to NuGet.
+Run the relevant suites under `scripts/packs/tests/` with `node --test`:
+
+- `foundation-dotnet-testing.test.mjs` verifies the role checks, updates,
+  package versions, root SDK items, helper compilation, coverage and mutation
+  tests. The Linux path case needs a case-sensitive filesystem. The database
+  cases need Linux containers. A second rent during async disposal must get
+  a different database for both base classes.
+- `github-ci-dotnet.test.mjs` checks the pull request commands, including the
+  independent cleanup of earlier test reports by the workflow and the task.
+- `dotnet-library.test.mjs` builds the solution, runs its tests and exercises
+  the real Husky hook on incorrectly formatted C#.
+- `github-publish-nuget.test.mjs` runs the unprivileged job, consumes a local
+  package and checks API compatibility against a local baseline with simulated
+  registry responses. The fixture with the web testing foundation also needs
+  npm 11.21.3 or later and downloads headless Chromium. The publishing job is
+  inspected only.
+- `starter-dotnet-library.test.mjs` exercises the starter alone and next to
+  the repository starter and an existing testing foundation. It also needs npm
+  and downloads actionlint and zizmor. It never changes GitHub settings.
+
 ## Continuous integration
 
-The `PR: Packs` and `Packs: Validate` workflows run all eleven checks. The
-catalog check is a separate job. The fixture tests, the task script tests, the
-foundation commit test, the documentation foundation test, the security
-foundation test, the GitHub governance test, the coding agent test, the
-repository starter test, the web quality foundation test, and the web testing
-foundation test run in the `Validate packs` job, after pack validation. The
-fixture tests, the five foundation tests, the governance test, the coding agent
-test, and the starter test use the CLI built from the same commit.
+The `PR: Packs` and `Packs: Validate` workflows run the catalog check as a
+separate job. The [validation action](../../../.github/actions/packs/validate/action.yml)
+lists the suites and prerequisites in execution order. Install tests use
+the CLI built from the same commit.

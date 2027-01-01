@@ -183,13 +183,17 @@ const sidebars = {
             {
               type: 'category',
               label: 'Starters',
-              items: ['packs/reference/packs/starter-repository']
+              items: [
+                'packs/reference/packs/starter-repository',
+                'packs/reference/packs/starter-dotnet-library'
+              ]
             },
             {
               type: 'category',
               label: '.NET repositories',
               items: [
                 'packs/reference/packs/dotnet-repository',
+                'packs/reference/packs/dotnet-library',
                 'packs/reference/packs/dotnet-nuget-policy',
                 'packs/reference/packs/dotnet-banned-apis',
                 'packs/reference/packs/dotnet-tools',
@@ -294,6 +298,7 @@ const sidebars = {
                 'packs/reference/packs/github-format-check',
                 'packs/reference/packs/github-workflow-hygiene',
                 'packs/reference/packs/github-required-check',
+                'packs/reference/packs/github-publish-nuget',
                 'packs/reference/packs/release-notes'
               ]
             },

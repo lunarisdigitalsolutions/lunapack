@@ -16,10 +16,13 @@ foundations and single packs, and adds no file of its own.
   with the three foundations below, the pull request checks, the protection
   of the default branch as a file, dependency updates, and instructions for
   coding agents.
+- [`starter-dotnet-library`](starter-dotnet-library.md): a .NET library with
+  unit tests, coverage, GitHub checks and an optional NuGet release.
 
 ## .NET repositories
 
 - [dotnet-repository](dotnet-repository.md): .NET 10 repository setup.
+- [dotnet-library](dotnet-library.md): a packable example library and its unit tests.
 - [dotnet-nuget-policy](dotnet-nuget-policy.md): feeds, locks and audit errors.
 - [dotnet-banned-apis](dotnet-banned-apis.md): clock access checks for C#.
 - [dotnet-tools](dotnet-tools.md): local tools and restore on initialization.
@@ -186,6 +189,8 @@ Checks for every pull request:
 
 Releases:
 
+- [`github-publish-nuget`](github-publish-nuget.md): checks a library against
+  its latest stable version and publishes to NuGet.org on request.
 - [`release-notes`](release-notes.md): drafts release notes from the titles of
   merged pull requests, on request.
 

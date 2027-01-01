@@ -1,0 +1,72 @@
+id: dotnet-library
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Build a packable .NET 10 library with a documented public API, TUnit tests and CSharpier tasks.
+tags: [dotnet, library, nuget, testing, composite]
+packs:
+  - id: dotnet-repository
+    version: 1.1.0
+  - id: dotnet-testing
+    version: 1.0.1
+managedFiles:
+  # The sample and changelog belong to the project after installation.
+  - source: targets/Library.slnx
+    target: Library.slnx
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/src/Example.Library/Example.Library.csproj
+    target: src/Example.Library/Example.Library.csproj
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/src/Example.Library/Pagination.cs
+    target: src/Example.Library/Pagination.cs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/src/Example.Library/PACKAGE.md
+    target: src/Example.Library/PACKAGE.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/tests/Example.Library.UnitTests/Example.Library.UnitTests.csproj
+    target: tests/Example.Library.UnitTests/Example.Library.UnitTests.csproj
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/tests/Example.Library.UnitTests/PaginationTests.cs
+    target: tests/Example.Library.UnitTests/PaginationTests.cs
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/CHANGELOG.md
+    target: CHANGELOG.md
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: fragments/README.md/dotnet-library.md
+    target: README.md
+    strategy:
+      type: merge
+      method: section
+  - source: targets/eng/tasks/format.d/30-dotnet.ps1
+    target: eng/tasks/format.d/30-dotnet.ps1
+    strategy:
+      type: copy
+      method: fail-if-exists
+  - source: targets/eng/tasks/lint.d/30-dotnet.ps1
+    target: eng/tasks/lint.d/30-dotnet.ps1
+    strategy:
+      type: copy
+      method: fail-if-exists
+  - source: targets/.husky/pre-commit.d/30-dotnet.sh
+    target: .husky/pre-commit.d/30-dotnet.sh
+    strategy:
+      type: copy
+      method: fail-if-exists
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

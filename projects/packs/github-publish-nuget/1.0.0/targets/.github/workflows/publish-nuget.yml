@@ -1,0 +1,115 @@
+name: Check and publish NuGet
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the checked package to NuGet.org from main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuget-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      Configuration: Release
+      DOTNET_NOLOGO: 'true'
+      HUSKY: '0'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - name: Restore the reviewed packages
+        run: ./eng/github/ci-dotnet.ps1 restore
+      # Shared init and test steps can use Node.js tools from other packs.
+      - name: Set up Node.js
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+      # Match .NET CI: only an npm that honors allowScripts can install packages.
+      - name: Set up npm 11.21.3
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --retry 3 https://registry.npmjs.org/npm/-/npm-11.21.3.tgz -o npm.tgz
+          # SHA-512 from the npm release's dist.integrity field.
+          echo 'e427fe8c4f9772d6e11ffce338ea970be8adcbb79e73f4e4938425dfcb5feb0fb586da76c183c7984e1cd51d44b370d8db6ec0735e3e48bae5609c2406271b4e  npm.tgz' | sha512sum --check
+          tar -xzf npm.tgz
+          mkdir npm-bin
+          ln -s "$RUNNER_TEMP/package/bin/npm-cli.js" npm-bin/npm
+          ln -s "$RUNNER_TEMP/package/bin/npx-cli.js" npm-bin/npx
+          test "$(npm-bin/npm --version)" = 11.21.3
+          echo "$RUNNER_TEMP/npm-bin" >> "$GITHUB_PATH"
+      - name: Install the Node.js packages
+        if: ${{ hashFiles('package-lock.json') != '' }}
+        run: npm ci --strict-allow-scripts --dangerously-allow-all-scripts=false
+      - name: Restore local tools
+        run: ./init.ps1
+      - name: Build the solution
+        run: dotnet build -c Release --no-restore -warnaserror
+      - name: Remove earlier results
+        run: ./eng/github/ci-dotnet.ps1 clear-tests
+      - name: Run the tests
+        env:
+          TestingPlatformCommandLineArguments: --report-trx
+        run: ./test.ps1
+      - name: Require an executed test
+        run: ./eng/github/ci-dotnet.ps1 check-tests
+      - name: Check compatibility, inspect the archive and generate the inventory
+        env:
+          REQUESTED: ${{ inputs.publish }}
+        run: ./eng/github/pack-nuget.ps1 -ForPublication:($env:REQUESTED -eq 'true')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-package
+          path: artifacts/nuget/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    needs: package
+    environment: nuget
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget-package
+          path: approved
+      - name: Request a short-lived key
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Publish the approved archive
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          $packages = @(Get-ChildItem -LiteralPath approved -File -Filter '*.nupkg')
+          if ($packages.Count -ne 1 -or !$env:NUGET_API_KEY) { throw 'Expected one package and a temporary key.' }
+          dotnet nuget push $packages[0].FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json

@@ -1,0 +1,73 @@
+id: starter-dotnet-library
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Start a .NET 10 library with a working solution, TUnit tests, coverage, GitHub checks and an opt-in NuGet publishing workflow.
+tags: [starter, dotnet, library, nuget, github-actions, composite]
+parameters:
+  tier:
+    type: enum
+    required: false
+    default: foundational
+    displayName: Tier
+    description: Core adds integration and architecture testing support. Advanced also adds mutation testing on demand.
+    values: [foundational, core, advanced]
+  projectName:
+    type: string
+    required: false
+    default: Example Library
+    displayName: Project title
+    description: The README title. The sample project and package keep the name Example.Library.
+  updater:
+    type: enum
+    required: false
+    default: dependabot
+    displayName: Dependency updater
+    description: Select the update service or choose none when the repository already has one.
+    values: [dependabot, renovate, none]
+  ecosystems:
+    type: enum
+    multiple: true
+    required: false
+    default: [github-actions, nuget]
+    displayName: Dependabot ecosystems
+    description: The default covers GitHub Actions and NuGet. Add npm when the repository also has Node.js tools.
+    values: [github-actions, npm, nuget, docker]
+packs:
+  - id: repository-readme
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: repository-gitattributes
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: dotnet-repository
+    version: 1.1.0
+  - id: foundation-dotnet-testing
+    version: 1.0.1
+  - id: dotnet-library
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: github-ci-dotnet
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: github-workflow-hygiene
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: github-publish-nuget
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: release-notes
+    version: 1.0.0
+    disabledHooks: [postInstall]
+  - id: github-dependabot
+    version: 1.0.0
+    condition: updater == "dependabot"
+    disabledHooks: [postInstall]
+  - id: repository-renovate-config
+    version: 1.0.0
+    condition: updater == "renovate"
+    disabledHooks: [postInstall]
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
