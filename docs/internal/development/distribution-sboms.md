@@ -33,9 +33,33 @@ evidence and scanner failures must be visible in the reports.
   wrapper, with no npm wrapper or image. The website and catalog are rebuilt
   from the release commit, which can differ from the live Pages deployment.
 - A Pages run audits its own website and catalog snapshot, without borrowing a
-  CLI inventory from another run. The weekly scan uses the latest stable
-  release's production asset. Development inventories and reports stay in
-  Actions artifacts, subject to repository retention and access settings.
+  CLI inventory from another run. Build and deployment share the Pages lock.
+  The audit starts after that lock is released. Development inventories and
+  reports stay in Actions artifacts, subject to repository retention and access
+  settings.
+
+## Publication and retries
+
+Only a main push whose diff includes `projects/cli/` publishes a NuGet preview.
+The comparison spans the whole push. Other matching main pushes inventory the
+five matrix packages without publishing or inventing a wrapper. Tags use the
+stable release path.
+
+The release job checks for an existing GitHub release before pushing the image,
+npm packages and NuGet tools. The image inventory job then reads the Buildx
+digest and matching Linux payload from the same run. Retry failed jobs in that
+run to reuse the original digest. A complete rebuild can change archive bytes
+or the image digest.
+
+After assembly, GitHub publication and the report-only audit run independently.
+Publication creates a draft, checks every asset digest and publishes only the
+complete set. A retry can fill missing assets in a matching Actions draft.
+Unexpected drafts, different bytes or incomplete uploads require investigation;
+the workflow never overwrites them. A published release is verified read-only.
+
+The weekly scan selects the most recently published stable version. Until the
+first stable inventory, a tag that predates the generator receives a visible
+skip. Missing inventories on newer releases and failed downloads fail the job.
 
 ## Evidence and limits
 
