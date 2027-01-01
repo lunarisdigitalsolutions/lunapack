@@ -29,7 +29,11 @@ const planJob = verifyWorkflow.slice(
   verifyWorkflow.indexOf('  build:')
 )
 const buildJob = verifyWorkflow.slice(verifyWorkflow.indexOf('  build:'))
-const releaseJob = workflow.slice(workflow.indexOf('  release:'))
+const imageJob = workflow.slice(
+  workflow.indexOf('\n  image:'),
+  workflow.indexOf('\n  inventory:')
+)
+const releaseJob = workflow.slice(workflow.indexOf('\n  release:'))
 const sanityScript = readFileSync('scripts/Test-CliSanity.ps1', 'utf8')
 const buildAction = readFileSync('.github/actions/cli/build/action.yml', 'utf8')
 const dotnetBuildAction = readFileSync(
@@ -179,9 +183,15 @@ test('Scenario_ReleaseWorkflow_RegistryPublishingUsesFederatedIdentity', () => {
   )
   assert.equal([...workflow.matchAll(/id-token: write/g)].length, 1)
   assert.match(
-    workflow,
-    /release:[\s\S]*?permissions:\s+actions: read\s+contents: write\s+id-token: write\s+packages: write/
+    releaseJob,
+    /permissions:\s+actions: read\s+contents: write\s+id-token: write/
   )
+  assert.doesNotMatch(releaseJob, /packages: write/)
+  assert.match(
+    imageJob,
+    /permissions:\s+actions: read\s+contents: write\s+packages: write/
+  )
+  assert.doesNotMatch(imageJob, /id-token: write|secrets\.NUGET_USER/)
   assert.match(releaseNpmAction, /npm publish [^\n]+ --provenance /)
   assert.match(
     releaseNpmAction,
@@ -397,7 +407,7 @@ test('Scenario_MainPush_OnlyCliChangesPublishPreviews', () => {
   )
   assert.match(
     releaseJob,
-    /release-type == 'stable' \|\| needs.verify.outputs.release-type == 'preview'/
+    /release-type == 'preview' && needs.image.result == 'skipped'/
   )
   assert.match(
     toolingWorkflow,
@@ -474,7 +484,7 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
   assert.match(planJob, /version: \$\{\{ steps\.targets\.outputs\.version \}\}/)
   assert.match(buildJob, /needs: plan/)
   assert.match(buildJob, /publish-artifacts: 'true'/)
-  assert.match(releaseJob, /needs: verify/)
+  assert.match(releaseJob, /needs: \[verify, image\]/)
   assert.doesNotMatch(releaseJob, /always\(\)/)
   assert.match(releaseJob, /environment: Release/)
   assert.match(workflow, /cancel-in-progress: false/)
@@ -504,10 +514,12 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
     releaseNuGetAction,
     /- name: Download RID-specific \.NET tools[\s\S]*pattern: \$\{\{ inputs\.artifact-pattern \}\}/
   )
-  assert.equal(
-    [...workflow.matchAll(/uses: \.\/\.github\/actions\/cli\/release/g)].length,
-    1
-  )
+  for (const job of [imageJob, releaseJob]) {
+    assert.equal(
+      [...job.matchAll(/uses: \.\/\.github\/actions\/cli\/release/g)].length,
+      1
+    )
+  }
   assert.match(
     releaseJob,
     /release-type: \$\{\{ needs\.verify\.outputs\.release-type \}\}/
@@ -523,7 +535,8 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
     releaseSelectorAction,
     /release-type:[\s\S]*?currently publishes NuGet only[\s\S]*?default: stable/
   )
-  assert.match(releaseSelectorAction, /channels='github,container,npm,nuget'/)
+  assert.match(releaseSelectorAction, /image\) channels='github,container'/)
+  assert.match(releaseSelectorAction, /packages\) channels='github,npm,nuget'/)
   assert.match(releaseSelectorAction, /channels='nuget'/)
   assert.match(
     releaseSelectorAction,
@@ -615,7 +628,8 @@ test('PR and release exercise the same native lifecycle on every target', () => 
   assert.doesNotMatch(buildJob, /Download CLI|Check out sanity script/)
   assert.match(sanityAction, /pwsh -NoLogo -NoProfile -NonInteractive/)
   assert.doesNotMatch(buildAction, /Test-CliSanity/)
-  assert.match(releaseJob, /needs: verify/)
+  assert.match(imageJob, /needs: verify/)
+  assert.match(releaseJob, /needs: \[verify, image\]/)
   assert.doesNotMatch(releaseJob, /sanity-check|needs\.sanity-check/)
 
   for (const command of [
@@ -698,7 +712,7 @@ test('Scenario_ReleaseWorkflow_RunsAreBoundedAndSerialized', () => {
     /concurrency:\s+group: cli-release-\$\{\{ github\.ref \}\}/
   )
   assert.match(workflow, /cancel-in-progress: false/)
-  for (const job of [planJob, buildJob, releaseJob]) {
+  for (const job of [planJob, buildJob, imageJob, releaseJob]) {
     assert.match(job, /timeout-minutes: \d+/)
   }
   assert.match(buildAction, /default: '3'/)
@@ -1015,6 +1029,33 @@ test('Scenario_SbomGeneration_OnlyTrustedReleaseCallsOptIn', () => {
   )
 })
 
+test('Scenario_PackageRetry_ReusesSuccessfulImageJobAndChecksPayload', () => {
+  assert.match(
+    imageJob,
+    /release-type == 'stable' && startsWith\(github.ref, 'refs\/tags\/v'\)/
+  )
+  assert.match(
+    imageJob,
+    /environment: Release[\s\S]*phase: image[\s\S]*name: image-inputs[\s\S]*release-staging\/image.json[\s\S]*native\/linux-x64\/luna[\s\S]*native\/linux-x64\/bom.cdx.json/
+  )
+  assert.match(
+    releaseJob,
+    /needs: \[verify, image\][\s\S]*release-type == 'stable' && needs.image.result == 'success' && needs.image.outputs.published != 'true'[\s\S]*environment: Release[\s\S]*phase: packages/
+  )
+  assert.doesNotMatch(
+    releaseJob,
+    /phase: image|name: image-inputs|release\/container/
+  )
+  assert.match(
+    releaseSelectorAction,
+    /inputs.phase == 'packages' && inputs.release-type == 'stable' && inputs.dry-run != 'true'[\s\S]*name: image-inputs[\s\S]*containerimage.digest[\s\S]*for file in luna bom.cdx.json[\s\S]*cmp .*image-inputs.*release-staging[\s\S]*Release selected channels/
+  )
+  assert.match(
+    workflow,
+    /inventory:\s+needs: \[verify, release\][\s\S]*needs.release.result == 'success'/
+  )
+})
+
 test('Scenario_ReleaseAction_ContainerUsesExistingLinuxArtifact', () => {
   assert.match(
     releaseContainerAction,
@@ -1028,11 +1069,6 @@ test('Scenario_ReleaseAction_ContainerUsesExistingLinuxArtifact', () => {
   assert.match(
     releaseContainerAction,
     /--metadata-file release-staging\/image.json/
-  )
-  assert.match(workflow, /inventory:\s+needs: \[verify, release\]/)
-  assert.match(
-    releaseJob,
-    /dry-run: 'false'[\s\S]*name: image-inputs[\s\S]*release-staging\/image.json/
   )
   assert.match(
     inventoryWorkflow,

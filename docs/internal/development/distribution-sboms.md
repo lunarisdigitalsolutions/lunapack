@@ -44,13 +44,19 @@ Only a main push whose diff includes `projects/cli/` publishes a NuGet preview.
 The comparison spans the whole push. `cli-inventory.yml` queues tooling changes
 separately so they cannot replace a pending preview. A mixed push runs the
 matrix in `cli.yml` only. Tooling-only runs inventory the five matrix packages
-without publishing or inventing a wrapper. Tags use the stable release path.
+without publishing or inventing a wrapper. Tags use the full release path.
+Tags with a prerelease suffix use the `next` channel and a GitHub prerelease.
 
-The release job checks for an existing GitHub release before pushing the image,
-npm packages and NuGet tools. The image inventory job then reads the Buildx
-digest and matching Linux payload from the same run. Retry failed jobs in that
-run to reuse the original digest. A complete rebuild can change archive bytes
-or the image digest.
+On a tag, the image job checks for an existing GitHub release, pushes the image
+and saves the Buildx digest, Linux executable and inventory as `image-inputs`.
+The package job checks the staged Linux files against that artifact and repeats
+the GitHub release check before publishing npm and NuGet packages. The image
+inventory job scans the saved digest after package publication.
+
+Use **Re-run failed jobs** on the original run to reuse a successful image job.
+If the runner fails between the registry push and saving the artifact, check
+the registry and run logs before retrying. An image job retry or a full rerun
+can push a new digest. The workflow never infers a missing digest from a tag.
 
 After assembly, GitHub publication and the report-only audit run independently.
 Publication creates a draft, checks every asset digest and publishes only the
