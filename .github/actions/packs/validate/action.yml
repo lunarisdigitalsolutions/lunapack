@@ -142,6 +142,13 @@ runs:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/dotnet-library.test.mjs
 
+    # Build a local package and consumer. The tests never run the publish job.
+    - name: Test NuGet packaging and compatibility
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/github-publish-nuget.test.mjs
+
     # The test starts PostgreSQL and SQL Server in containers of the runner.
     - name: Test the .NET testing foundation
       shell: bash

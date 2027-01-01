@@ -295,6 +295,7 @@ const sidebars = {
                 'packs/reference/packs/github-format-check',
                 'packs/reference/packs/github-workflow-hygiene',
                 'packs/reference/packs/github-required-check',
+                'packs/reference/packs/github-publish-nuget',
                 'packs/reference/packs/release-notes'
               ]
             },

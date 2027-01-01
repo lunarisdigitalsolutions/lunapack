@@ -187,6 +187,8 @@ Checks for every pull request:
 
 Releases:
 
+- [`github-publish-nuget`](github-publish-nuget.md): checks a library against
+  its latest stable version and publishes to NuGet.org on request.
 - [`release-notes`](release-notes.md): drafts release notes from the titles of
   merged pull requests, on request.
 
