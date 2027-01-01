@@ -17,6 +17,7 @@ on:
       - 'scripts/packs/**'
       - '.github/actions/website/**'
       - '.github/workflows/website.yml'
+      - '.github/workflows/website-pages.yml'
       - '.github/workflows/website-pr.yml'
 
 permissions:

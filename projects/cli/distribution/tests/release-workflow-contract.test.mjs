@@ -16,7 +16,10 @@ const sanityAction = readFileSync(
   '.github/actions/cli/sanity/action.yml',
   'utf8'
 )
-const websiteWorkflow = readFileSync('.github/workflows/website.yml', 'utf8')
+const websiteWorkflow = readFileSync(
+  '.github/workflows/website-pages.yml',
+  'utf8'
+)
 const planJob = verifyWorkflow.slice(
   verifyWorkflow.indexOf('  plan:'),
   verifyWorkflow.indexOf('  build:')
@@ -264,6 +267,17 @@ test('Scenario_PullRequestGate_UsesTrustedScriptAndExcludesSkippedChecks', () =>
 })
 
 test('Scenario_WebsiteRelease_BuildRunsWithoutDeploymentCredentials', () => {
+  const caller = readFileSync('.github/workflows/website.yml', 'utf8')
+  assert.doesNotMatch(caller, /^concurrency:|  audit:[\s\S]*concurrency:/m)
+  assert.match(
+    caller,
+    /uses: \.\/\.github\/workflows\/website-pages.yml[\s\S]*audit:\s+needs: pages/
+  )
+  assert.match(
+    caller,
+    /  pages:[\s\S]*concurrency:\s+group: github-pages\s+cancel-in-progress: false\s+uses:/
+  )
+  assert.doesNotMatch(websiteWorkflow, /actions\/sbom\/audit/)
   assert.match(websiteWorkflow, /permissions:\s+contents: read/)
   const buildJob = websiteWorkflow.slice(
     websiteWorkflow.indexOf('  build:'),
