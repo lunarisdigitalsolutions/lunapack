@@ -17,5 +17,6 @@
   <ItemGroup Condition="'$(LunapackPackAsTool)' == 'true'">
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="$(LunapackChangelogPath)" Pack="true" PackagePath="\" />
+    <None Condition="'$(LunapackWrapperBom)' != '' and '$(RuntimeIdentifier)' == ''" Include="$(LunapackWrapperBom)" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

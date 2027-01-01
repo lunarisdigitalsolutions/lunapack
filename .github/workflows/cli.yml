@@ -51,6 +51,8 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - uses: ./.github/actions/sbom/setup
+
       - name: Release Luna CLI
         uses: ./.github/actions/cli/release
         with:

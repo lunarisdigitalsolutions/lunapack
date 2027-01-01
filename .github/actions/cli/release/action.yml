@@ -75,6 +75,17 @@ runs:
         run-id: ${{ inputs.run-id || github.run_id }}
         changelog-path: ${{ inputs.changelog-path }}
 
+    - name: Inventory staged npm packages
+      if: ${{ inputs.release-type == 'stable' && inputs.dry-run != 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+      shell: bash
+      env:
+        TAG: ${{ inputs.version }}
+      run: |
+        python3 scripts/sbom/packages.py npm "${TAG#v}"
+        for dir in release-staging/packages/npm/*; do
+          npm pack "$dir" --dry-run --json | jq -e '.[0].files | any(.path == "bom.cdx.json")'
+        done
+
     - name: Release selected channels
       uses: ./.github/actions/cli/release/channels
       with:
