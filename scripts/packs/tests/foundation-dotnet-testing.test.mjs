@@ -21,7 +21,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 
 import { loadConfig } from '../generate-catalog.mjs'
@@ -167,10 +167,7 @@ public class PriceTests
   )
 }
 
-// The same tests run against both engines. Every test adds the same key, so
-// that a database with the rows of another test fails them.
-function addDatabaseTests({ write }) {
-  write('tests/Shop.IntegrationTests/Shop.IntegrationTests.csproj', project())
+function addSchema({ write }) {
   write(
     'tests/Shop.IntegrationTests/ShopSchema.cs',
     `using IntegrationTesting;
@@ -196,6 +193,14 @@ public class ShopSchema : IDatabaseSchema
 }
 `
   )
+}
+
+// The same tests run against both engines. Every test adds the same key, so
+// that a database with the rows of another test fails them.
+function addDatabaseTests(repository) {
+  const { write } = repository
+  addSchema(repository)
+  write('tests/Shop.IntegrationTests/Shop.IntegrationTests.csproj', project())
   write(
     'tests/Shop.IntegrationTests/OrderTests.cs',
     `using IntegrationTesting;
@@ -515,6 +520,198 @@ test('only C# test projects get the database helpers', { skip }, (t) => {
   }
 })
 
+for (const [engine, driver, container] of [
+  ['sqlserver', 'Microsoft.Data.SqlClient', 'Testcontainers.MsSql'],
+  ['postgresql', 'Npgsql', 'Testcontainers.PostgreSql']
+]) {
+  const installDatabase = (t) => {
+    const repo = fixture(t)
+    repo.install('dotnet-integration-tests', `testDatabase=${engine}`)
+    return repo
+  }
+
+  test(
+    `${engine}: root projects compile only their own helpers once`,
+    { skip },
+    (t) => {
+      const { write, run, list } = installDatabase(t)
+      const helpers = list('eng/testing/integration').sort()
+      for (const [name, include] of [
+        ['Shop', false],
+        ['Shop.UnitTests', false],
+        ['Shop.IntegrationTests', true],
+        ['Shop.ApiTests', true]
+      ]) {
+        const path = `${name}.csproj`
+        write(path, project())
+        const { Items } = JSON.parse(
+          run('dotnet', ['msbuild', path, '-getItem:Compile'])
+        )
+        const compiled = Items.Compile.map(({ FullPath }) => basename(FullPath))
+        assert.deepEqual(compiled.sort(), include ? helpers : [], path)
+      }
+    }
+  )
+
+  test(
+    `${engine}: database pins follow the role and selected engine`,
+    { skip },
+    (t) => {
+      const { write, run, read } = installDatabase(t)
+      const versions = (name, body = '') => {
+        const path = `${name}.csproj`
+        write(path, `<Project Sdk="Microsoft.NET.Sdk">${body}</Project>`)
+        const { Items } = JSON.parse(
+          run('dotnet', ['msbuild', path, '-getItem:PackageVersion'])
+        )
+        return Items.PackageVersion.filter(({ Identity }) =>
+          /^(Npgsql|Microsoft\.Data\.SqlClient|Testcontainers\..*|Respawn|TUnit\.AspNetCore)$/.test(
+            Identity
+          )
+        )
+      }
+      assert.deepEqual(versions('Shop'), [])
+      assert.deepEqual(versions('Shop.UnitTests'), [])
+      assert.deepEqual(
+        versions(
+          'Old.ApiTests',
+          '<PropertyGroup><TestRole>custom</TestRole></PropertyGroup>'
+        ),
+        []
+      )
+      for (const name of ['Shop.IntegrationTests', 'Shop.ApiTests']) {
+        assert.deepEqual(
+          versions(name)
+            .map(({ Identity }) => Identity)
+            .sort(),
+          [driver, container, 'Respawn', 'TUnit.AspNetCore'].sort()
+        )
+      }
+      write(
+        'Directory.Packages.props',
+        read('Directory.Packages.props').replace(
+          '</ItemGroup>',
+          `<PackageVersion Include="${driver}" Version="8.0.0" /></ItemGroup>`
+        )
+      )
+      assert.deepEqual(
+        versions('Shop.ApiTests')
+          .filter(({ Identity }) => Identity === driver)
+          .map(({ Version }) => Version),
+        ['8.0.0']
+      )
+    }
+  )
+
+  test(
+    `${engine}: the C# helpers compile without implicit usings`,
+    { skip },
+    (t) => {
+      const { write, run } = installDatabase(t)
+      write('tests/Shop.IntegrationTests.csproj', project())
+      run('dotnet', [
+        'build',
+        'tests/Shop.IntegrationTests.csproj',
+        '-p:ImplicitUsings=disable'
+      ])
+    }
+  )
+}
+
+test(
+  'a rival cannot rent a database during async disposal',
+  { skip: skipContainers },
+  (t) => {
+    const repository = fixture(t)
+    const { install, write, run, task } = repository
+    install('dotnet-integration-tests', 'testDatabase=postgresql')
+    install('dotnet-tools')
+    addSchema(repository)
+    write(
+      'src/Shop.Web/Shop.Web.csproj',
+      '<Project Sdk="Microsoft.NET.Sdk.Web" />'
+    )
+    write(
+      'src/Shop.Web/Program.cs',
+      `var app = WebApplication.CreateBuilder(args).Build();
+app.Run();
+
+public partial class Program;
+`
+    )
+    write(
+      'tests/Shop.ApiTests/Shop.ApiTests.csproj',
+      project(['src/Shop.Web/Shop.Web.csproj'])
+    )
+    write('tests/Shop.IntegrationTests/Shop.IntegrationTests.csproj', project())
+    write(
+      'tests/Shop.ApiTests/ShopSchema.cs',
+      repository.read('tests/Shop.IntegrationTests/ShopSchema.cs')
+    )
+    write(
+      'tests/Shop.ApiTests/ShopFactory.cs',
+      `using TUnit.AspNetCore;
+
+namespace Shop.ApiTests;
+
+public class ShopFactory : TestWebApplicationFactory<Program>;
+`
+    )
+    for (const [role, base] of [
+      ['Integration', 'DatabaseTest<ShopSchema>'],
+      ['Api', 'DatabaseApiTest<ShopFactory, Program, ShopSchema>']
+    ]) {
+      // One test per process: the only possible free lease is this test's.
+      write(
+        `tests/Shop.${role}Tests/LeaseTests.cs`,
+        `using IntegrationTesting;
+using Shop.IntegrationTests;
+
+namespace Shop.${role}Tests;
+
+public sealed class LeaseTests : ${base}, IAsyncDisposable
+{
+    [Test]
+    public async Task Has_a_database() => await Assert.That(ConnectionString).IsNotEmpty();
+
+    public async ValueTask DisposeAsync()
+    {
+        var rival = await Databases.RentAsync<ShopSchema>(CancellationToken.None);
+        try
+        {
+            var reused = string.Equals(rival, ConnectionString, StringComparison.Ordinal);
+            await File.WriteAllTextAsync(
+                Path.Combine(AppContext.BaseDirectory, "lease.txt"),
+                reused ? "reused" : "exclusive",
+                CancellationToken.None
+            );
+        }
+        finally
+        {
+            Databases.Return<ShopSchema>(rival);
+        }
+    }
+}
+`
+      )
+    }
+    run('dotnet', ['tool', 'restore'])
+    run('dotnet', ['csharpier', 'format', 'src', 'tests'])
+    const output = task()
+    for (const role of ['Integration', 'Api']) {
+      assert.match(output, new RegExp(`Shop\\.${role}Tests\\.dll.* passed`))
+    }
+    // A disposal error may be logged after the test has already passed. Require
+    // evidence that both disposers ran and got a different database.
+    assert.deepEqual(
+      ['Integration', 'Api'].map((role) =>
+        repository.read(`tests/Shop.${role}Tests/bin/Debug/net10.0/lease.txt`)
+      ),
+      ['exclusive', 'exclusive']
+    )
+  }
+)
+
 test(
   'every role runs next to the starter and the .NET repository pack',
   { skip: skipContainers },
@@ -526,6 +723,14 @@ test(
     install(composite, 'tier=advanced', 'testDatabase=postgresql')
     assert.match(task(), /There is no \.NET test project/)
 
+    // The application owns its database driver version. Test packages cannot pin it.
+    write(
+      'Directory.Packages.props',
+      read('Directory.Packages.props').replace(
+        '</ItemGroup>',
+        '<PackageVersion Include="Npgsql" Version="10.0.4" /></ItemGroup>'
+      )
+    )
     addShop(repository)
     addDatabaseTests(repository)
     write(
@@ -563,6 +768,8 @@ app.MapPost(
     }
 );
 await app.RunAsync();
+
+public partial class Program;
 `
     )
     write(

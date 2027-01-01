@@ -1,0 +1,37 @@
+<Project>
+  <!-- A project at the repository root would otherwise pick these up twice. -->
+  <PropertyGroup>
+    <_IntegrationHelpers>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'testing', 'integration'))*.cs</_IntegrationHelpers>
+    <DefaultItemExcludes>$(DefaultItemExcludes);$(_IntegrationHelpers)</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TestRole)' == 'integration' or '$(TestRole)' == 'api'">
+{{ if testDatabase == "postgresql" ~}}
+    <PackageReference Include="Npgsql" Exclude="@(PackageReference)" TestDefault="true" />
+    <PackageReference
+      Include="Testcontainers.PostgreSql"
+      Exclude="@(PackageReference)"
+      TestDefault="true"
+    />
+{{ else ~}}
+    <PackageReference
+      Include="Microsoft.Data.SqlClient"
+      Exclude="@(PackageReference)"
+      TestDefault="true"
+    />
+    <PackageReference
+      Include="Testcontainers.MsSql"
+      Exclude="@(PackageReference)"
+      TestDefault="true"
+    />
+{{ end ~}}
+    <PackageReference Include="Respawn" Exclude="@(PackageReference)" TestDefault="true" />
+    <PackageReference Include="TUnit.AspNetCore" Exclude="@(PackageReference)" TestDefault="true" />
+    <!-- The helpers are C#. F# and Visual Basic projects get the packages only. -->
+    <Compile
+      Include="$(_IntegrationHelpers)"
+      Condition="'$(MSBuildProjectExtension)' == '.csproj'"
+      LinkBase="IntegrationTesting"
+    />
+  </ItemGroup>
+</Project>
