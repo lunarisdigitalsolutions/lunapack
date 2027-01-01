@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import sys
 
 from bom import component, inventory, merge, prop, read, save, subset
@@ -10,6 +11,11 @@ from packages import PLATFORMS
 
 def tooling():
     tools = [('nuget', name, data['version']) for name, data in read('dotnet-tools.json')['tools'].items()]
+    fixture = Path('scripts/Start-LocalOciRegistry.ps1').read_text(encoding='utf-8-sig')
+    pins = re.findall(r"^\$zotVersion\s*=\s*'v(\d+\.\d+\.\d+)'\s*$", fixture, re.MULTILINE)
+    if len(pins) != 1:
+        raise ValueError('Expected one pinned Zot release in the local OCI registry fixture')
+    tools.append(('github', 'project-zot/zot', pins[0]))
     # Direct tool versions from the setup actions and the pack integration tests.
     tools.extend([
         ('nuget', 'CycloneDX', '6.3.2'), ('npm', '%40cyclonedx/cyclonedx-npm', '7.0.1'),

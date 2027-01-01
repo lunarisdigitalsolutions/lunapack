@@ -422,6 +422,7 @@ test('Scenario_PendingCliPreview_ToolingPushCannotReplaceIt', () => {
   for (const path of [
     'package*.json',
     'scripts/sbom/**',
+    'scripts/Start-LocalOciRegistry.ps1',
     'scripts/Test-DotnetSdkAlignment.ps1',
     '.github/actions/build-dotnet/**',
     '.github/actions/sbom/**',
