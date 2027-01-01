@@ -190,6 +190,7 @@ const sidebars = {
               label: '.NET repositories',
               items: [
                 'packs/reference/packs/dotnet-repository',
+                'packs/reference/packs/dotnet-library',
                 'packs/reference/packs/dotnet-nuget-policy',
                 'packs/reference/packs/dotnet-banned-apis',
                 'packs/reference/packs/dotnet-tools',

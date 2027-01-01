@@ -1,5 +1,5 @@
 name: Validate packs
-description: Build the Luna CLI, validate every pack in the repository, and test the composite installs, the task scripts, commits in a repository with the repository foundation, the checks of the documentation foundation, the checks of the security foundation, the GitHub governance packs, the coding agent packs, the repository starter, the checks of the web quality foundation, the tests of the web testing foundation, the test projects of the .NET testing foundation, and the .NET workflow, the release notes, and the Bicep linter.
+description: Build the Luna CLI, validate all packs, and exercise composite installs, repository tasks, hooks, foundations, starters and workflows.
 
 runs:
   using: composite
@@ -135,6 +135,12 @@ runs:
       env:
         LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
       run: node --test scripts/packs/tests/dotnet-hardening.test.mjs
+
+    - name: Test the .NET library
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/dotnet-library.test.mjs
 
     # The test starts PostgreSQL and SQL Server in containers of the runner.
     - name: Test the .NET testing foundation

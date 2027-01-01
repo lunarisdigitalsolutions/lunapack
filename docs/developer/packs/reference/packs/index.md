@@ -20,6 +20,7 @@ foundations and single packs, and adds no file of its own.
 ## .NET repositories
 
 - [dotnet-repository](dotnet-repository.md): .NET 10 repository setup.
+- [dotnet-library](dotnet-library.md): a packable example library and its unit tests.
 - [dotnet-nuget-policy](dotnet-nuget-policy.md): feeds, locks and audit errors.
 - [dotnet-banned-apis](dotnet-banned-apis.md): clock access checks for C#.
 - [dotnet-tools](dotnet-tools.md): local tools and restore on initialization.

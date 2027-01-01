@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageId>Example.Library</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Example Library contributors</Authors>
+    <Description>Calculate how many pages a collection needs.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
+    <PackageReleaseNotes>First release with page counting.</PackageReleaseNotes>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="PACKAGE.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

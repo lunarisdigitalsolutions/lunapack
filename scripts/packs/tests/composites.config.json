@@ -33,6 +33,15 @@
   ],
   "parameters": {},
   "existingFiles": {
+    "dotnet-library": [
+      "CHANGELOG.md",
+      "Library.slnx",
+      "src/Example.Library/Example.Library.csproj",
+      "src/Example.Library/Pagination.cs",
+      "src/Example.Library/PACKAGE.md",
+      "tests/Example.Library.UnitTests/Example.Library.UnitTests.csproj",
+      "tests/Example.Library.UnitTests/PaginationTests.cs"
+    ],
     "starter-repository": [
       ".github/workflows/build.yml",
       ".github/pull_request_template.md",
