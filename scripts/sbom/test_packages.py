@@ -40,6 +40,9 @@ class PackageTests(unittest.TestCase):
                     z.writestr(f'tools/any/{rid}/{p.FILENAME}', json.dumps(bom))
             write(npm / 'lunapack/package.json', dict(entry, optionalDependencies=optional))
             p.npm('1.2.3')
+            p.native_packages('1.2.3')
+            self.assertEqual(len(list(p.OUTPUT.glob('cli-*.cdx.json'))), 5)
+            self.assertFalse((p.OUTPUT / 'nuget-wrapper.cdx.json').exists())
             p.nuget('1.2.3')
             for ecosystem in ['npm', 'nuget']:
                 wrapper = read(p.OUTPUT / f'{ecosystem}-wrapper.cdx.json')

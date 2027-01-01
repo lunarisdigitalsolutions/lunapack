@@ -80,6 +80,7 @@ jobs:
         shell: pwsh
         env:
           REF_NAME: ${{ github.ref_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
           INCLUDE_LINUX: ${{ inputs.linux }}
           INCLUDE_MACOS: ${{ inputs.macos }}
           INCLUDE_WINDOWS: ${{ inputs.windows }}
@@ -106,6 +107,12 @@ jobs:
             }
 
             $releaseType = 'preview'
+            if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
+              $releaseType = node projects/cli/distribution/main-release.mjs
+              if ($LASTEXITCODE -ne 0 -or $releaseType -notin 'inventory', 'preview') {
+                throw 'Failed to select main push publication mode.'
+              }
+            }
             $releaseVersion = $buildVersion
           }
 

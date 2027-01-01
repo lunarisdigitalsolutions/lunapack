@@ -30,8 +30,12 @@ def rollup(release, source):
     prod = Path('sbom/production')
     dev = Path('sbom/development')
     expected = {'website', 'packs'}
+    if release not in ('inventory', 'preview', 'stable', 'website'):
+        raise ValueError(f'Unknown inventory scope: {release}')
+    if release != 'website':
+        expected.update('cli-' + rid for rid in PLATFORMS)
     if release in ('preview', 'stable'):
-        expected.update({'cli-' + rid for rid in PLATFORMS} | {'nuget-wrapper'})
+        expected.add('nuget-wrapper')
     if release == 'stable':
         expected.update(['image', 'npm-wrapper'])
     if {p.name for p in prod.iterdir()} != {name + '.cdx.json' for name in expected}:

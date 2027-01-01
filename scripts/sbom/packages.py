@@ -64,7 +64,7 @@ def nuspec(package, name, version, kind):
     return component(name, version, f'pkg:nuget/{name}@{version}', metadata.findtext('{*}license'))
 
 
-def nuget(version):
+def native_packages(version):
     children = []
     for rid in PLATFORMS:
         name = TOOL + '.' + rid
@@ -79,6 +79,11 @@ def nuget(version):
             if staged.exists() and read(staged) != bom:
                 raise ValueError(f'Archive and NuGet inventories differ: {rid}')
             save(OUTPUT / f'cli-{rid}.cdx.json', bom)
+    return children
+
+
+def nuget(version):
+    children = native_packages(version)
     root = component(TOOL, version, f'pkg:nuget/{TOOL}@{version}', 'MIT')
     save(OUTPUT / 'nuget-wrapper.cdx.json', inventory(root, children))
 
@@ -96,4 +101,4 @@ def verify_wrapper(version):
 
 
 if __name__ == '__main__':
-    {'npm': npm, 'nuget': nuget, 'verify': verify_wrapper}[sys.argv[1]](sys.argv[2])
+    {'npm': npm, 'native': native_packages, 'nuget': nuget, 'verify': verify_wrapper}[sys.argv[1]](sys.argv[2])

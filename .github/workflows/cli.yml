@@ -36,20 +36,24 @@ jobs:
 
   inventory:
     needs: [verify, release]
-    if: ${{ needs.release.outputs.published != 'true' }}
+    if: >-
+      ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.should-release == 'true' &&
+        ((needs.verify.outputs.release-type == 'inventory' && needs.release.result == 'skipped') ||
+         (needs.release.result == 'success' && needs.release.outputs.published != 'true')) }}
     uses: ./.github/workflows/sbom.yml
     permissions:
       contents: write
       packages: write
     with:
       release-type: ${{ needs.verify.outputs.release-type }}
+      version: ${{ needs.verify.outputs.version }}
 
   release:
     outputs:
       published: ${{ steps.state.outputs.published }}
     name: Publish ${{ needs.verify.outputs.release-type }} release
     needs: verify
-    if: ${{ needs.verify.outputs.should-release == 'true' }}
+    if: ${{ needs.verify.outputs.should-release == 'true' && (needs.verify.outputs.release-type == 'stable' || needs.verify.outputs.release-type == 'preview') }}
     runs-on: ubuntu-latest
     environment: Release
     timeout-minutes: 30

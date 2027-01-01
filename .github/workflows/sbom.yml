@@ -6,6 +6,9 @@ on:
       release-type:
         type: string
         required: true
+      version:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -54,7 +57,7 @@ jobs:
     needs: image
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
-        ((inputs.release-type == 'preview' && github.ref == 'refs/heads/main' && needs.image.result == 'skipped') ||
+        (((inputs.release-type == 'inventory' || inputs.release-type == 'preview') && github.ref == 'refs/heads/main' && needs.image.result == 'skipped') ||
          (inputs.release-type == 'stable' && needs.image.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -64,9 +67,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: ${{ inputs.release-type != 'inventory' }}
         with:
           name: cli-inventories
           path: sbom/production
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: ${{ inputs.release-type == 'inventory' }}
+        with:
+          pattern: cli-nuget-*
+          merge-multiple: true
+          path: release-staging/nuget
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: ${{ inputs.release-type == 'stable' }}
         with:
@@ -80,6 +90,11 @@ jobs:
           LUNA_WEBPACK_EVIDENCE: ${{ runner.temp }}/webpack.json
       - uses: ./.github/actions/sbom/website
       - uses: ./.github/actions/sbom/packs
+      - name: Read only the matrix packages on inventory-only pushes
+        if: ${{ inputs.release-type == 'inventory' }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 scripts/sbom/packages.py native "$VERSION"
       - name: Resolve build and test graphs
         run: |
           npm ci --ignore-scripts
@@ -101,6 +116,7 @@ jobs:
 
   audit:
     needs: assemble
+    if: ${{ !cancelled() && needs.assemble.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

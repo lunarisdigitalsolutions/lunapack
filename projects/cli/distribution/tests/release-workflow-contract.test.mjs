@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+import { mainRelease } from '../main-release.mjs'
 import {
   extractReleaseNotes,
   extractUnreleasedNotes
@@ -329,6 +330,58 @@ Stable notes.
   assert.throws(
     () => extractUnreleasedNotes('# Changelog\n'),
     /no Unreleased section/
+  )
+})
+
+test('Scenario_MainPush_OnlyCliChangesPublishPreviews', () => {
+  const before = 'a'.repeat(40)
+  const after = 'b'.repeat(40)
+  for (const [paths, expected] of [
+    [['package.json', 'package-lock.json'], 'inventory'],
+    [
+      ['scripts/sbom/bom.py', '.github/actions/sbom/setup/action.yml'],
+      'inventory'
+    ],
+    [['projects/cli/CHANGELOG.md'], 'preview'],
+    [['package.json', 'projects/cli/src/main.cs'], 'preview']
+  ]) {
+    assert.equal(
+      mainRelease(before, after, (command, args) => {
+        assert.equal(command, 'git')
+        assert.deepEqual(args, [
+          'diff',
+          '--quiet',
+          before,
+          after,
+          '--',
+          'projects/cli/'
+        ])
+        return {
+          status: Number(paths.some((path) => path.startsWith(args.at(-1))))
+        }
+      }),
+      expected
+    )
+  }
+  assert.throws(
+    () => mainRelease(before, after, () => ({ status: 128 })),
+    /Cannot compare/
+  )
+  assert.match(
+    planJob,
+    /PUSH_BEFORE: \$\{\{ github.event.before \}\}[\s\S]*main-release\.mjs/
+  )
+  assert.match(
+    releaseJob,
+    /release-type == 'stable' \|\| needs.verify.outputs.release-type == 'preview'/
+  )
+  assert.match(
+    workflow,
+    /release-type == 'inventory' && needs.release.result == 'skipped'/
+  )
+  assert.match(
+    inventoryWorkflow,
+    /pattern: cli-nuget-\*[\s\S]*packages\.py native/
   )
 })
 
