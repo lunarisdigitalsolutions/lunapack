@@ -87,7 +87,8 @@ runs:
       run: |
         dotnet-CycloneDX projects/cli/src/Lunapack.Cli/Lunapack.Cli.csproj --runtime $env:RID --disable-package-restore --spec-version 1.6 --output-format Json -o $env:RUNNER_TEMP -fn native.json
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        python3 scripts/sbom/native.py $env:RID $env:VERSION "$env:RUNNER_TEMP/native.json"
+        $python = if ($IsWindows) { 'python' } else { 'python3' }
+        & $python scripts/sbom/native.py $env:RID $env:VERSION "$env:RUNNER_TEMP/native.json"
 
     - name: Create Windows archive
       id: archive-windows
