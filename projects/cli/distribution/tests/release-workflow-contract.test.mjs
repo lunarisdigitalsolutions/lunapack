@@ -852,6 +852,43 @@ test('Scenario_ContainerImage_UsesPublishedBinaryAndNonRootRuntime', () => {
   assert.doesNotMatch(dockerfile, /^RUN /m)
 })
 
+test('Scenario_SbomGeneration_OnlyTrustedReleaseCallsOptIn', () => {
+  assert.match(verifyWorkflow, /sbom:\s+type: boolean\s+default: false/)
+  assert.match(workflow, /cli-verify\.yml\s+with:\s+sbom: true/)
+  assert.match(
+    buildJob,
+    /sbom: \$\{\{ inputs.sbom && github.event_name == 'push' && \(github.ref == 'refs\/heads\/main' \|\| startsWith\(github.ref, 'refs\/tags\/v'\)\)/
+  )
+  for (const file of ['cli-pr', 'packs-pr', 'website-pr']) {
+    assert.doesNotMatch(
+      readFileSync(`.github/workflows/${file}.yml`, 'utf8'),
+      /sbom|LUNA_WEBPACK_EVIDENCE/i
+    )
+  }
+  for (const action of [
+    releaseNuGetAction,
+    releaseSelectorAction,
+    releaseContainerAction
+  ]) {
+    assert.match(
+      action,
+      /inputs.dry-run != 'true' && github.event_name == 'push'/
+    )
+  }
+  assert.match(
+    buildAction,
+    /if: \$\{\{ inputs.sbom == 'true' \}\}[\s\S]*native\.py[\s\S]*Compress-Archive[\s\S]*tar -C/
+  )
+  assert.match(
+    websiteWorkflow,
+    /LUNA_WEBPACK_EVIDENCE[\s\S]*actions\/sbom\/website[\s\S]*upload-pages-artifact/
+  )
+  assert.match(
+    releaseNuGetAction,
+    /packages\.py nuget[\s\S]*dotnet pack[\s\S]*packages\.py verify[\s\S]*dotnet nuget push/
+  )
+})
+
 test('Scenario_ReleaseAction_ContainerUsesExistingLinuxArtifact', () => {
   assert.match(
     releaseContainerAction,
@@ -861,10 +898,15 @@ test('Scenario_ReleaseAction_ContainerUsesExistingLinuxArtifact', () => {
     releaseContainerAction,
     /packages\/native\/linux-x64\/luna[\s\S]*docker buildx build/
   )
-  const [build, inventory] = releaseContainerAction.split('    - uses: ./.github/actions/sbom/trivy')
+  const [build, inventory] = releaseContainerAction.split(
+    '    - uses: ./.github/actions/sbom/trivy'
+  )
   assert.doesNotMatch(build, /tar -xzf/)
   assert.match(build, /--metadata-file release-staging\/image.json/)
-  assert.match(inventory, /containerimage.digest[\s\S]*trivy image[\s\S]*oras attach.*"\$image"/)
+  assert.match(
+    inventory,
+    /containerimage.digest[\s\S]*trivy image[\s\S]*oras attach.*"\$image"/
+  )
   assert.match(
     releaseContainerAction,
     /image="ghcr\.io\/\$\{GITHUB_REPOSITORY_OWNER,,\}\/lunapack"/
