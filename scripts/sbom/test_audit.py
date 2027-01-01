@@ -8,6 +8,15 @@ from bom import component, read, write
 
 
 class AuditTests(unittest.TestCase):
+    def test_nuget_url_placeholder_is_missing_evidence(self):
+        item = component('System.Security.Cryptography.ProtectedData', '4.5.0')
+        url = 'https://github.com/dotnet/corefx/blob/master/LICENSE.TXT'
+        item['licenses'] = [{'license': {'name': 'Unknown - See URL', 'url': url}}]
+        evidence = license_evidence([item])
+        self.assertEqual(evidence['missing'], [item['bom-ref']])
+        self.assertEqual(evidence['declared'][item['bom-ref']], [])
+        self.assertEqual(item['licenses'][0]['license']['url'], url)
+
     def test_preserves_expression_and_flags_conflicts(self):
         purl = 'pkg:npm/tool@1'
         expression = 'MIT OR Apache-2.0'

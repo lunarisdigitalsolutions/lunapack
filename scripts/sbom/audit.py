@@ -18,7 +18,8 @@ def license_evidence(items):
         for choice in item.get('licenses', []):
             license = choice.get('license', {})
             value = choice.get('expression') or license.get('id') or license.get('name')
-            if value and value.upper() not in ('UNKNOWN', 'NOASSERTION', 'NONE'):
+            # CycloneDX for .NET emits this name for URL-only NuGet licenses.
+            if value and value.strip().upper() not in ('', 'UNKNOWN', 'UNKNOWN - SEE URL', 'NOASSERTION', 'NONE'):
                 choices.add(value)
         if not choices:
             missing.append(item['bom-ref'])
