@@ -9,6 +9,10 @@ import {
 } from '../extract-release-notes.mjs'
 
 const workflow = readFileSync('.github/workflows/cli.yml', 'utf8')
+const toolingWorkflow = readFileSync(
+  '.github/workflows/cli-inventory.yml',
+  'utf8'
+)
 const inventoryWorkflow = readFileSync('.github/workflows/sbom.yml', 'utf8')
 const verifyWorkflow = readFileSync('.github/workflows/cli-verify.yml', 'utf8')
 const prWorkflow = readFileSync('.github/workflows/cli-pr.yml', 'utf8')
@@ -390,12 +394,52 @@ test('Scenario_MainPush_OnlyCliChangesPublishPreviews', () => {
     /release-type == 'stable' \|\| needs.verify.outputs.release-type == 'preview'/
   )
   assert.match(
-    workflow,
-    /release-type == 'inventory' && needs.release.result == 'skipped'/
+    toolingWorkflow,
+    /needs.verify.outputs.release-type == 'inventory'/
   )
   assert.match(
     inventoryWorkflow,
     /pattern: cli-nuget-\*[\s\S]*packages\.py native/
+  )
+})
+
+test('Scenario_PendingCliPreview_ToolingPushCannotReplaceIt', () => {
+  // Concurrency is applied before a workflow's jobs inspect the push diff.
+  // Only CLI changes and tags may enter the serialized publication group.
+  assert.match(workflow, /paths:\s+- 'projects\/cli\/\*\*'\s+permissions:/)
+  assert.match(
+    workflow,
+    /group: cli-release-\$\{\{ github.ref \}\}\s+cancel-in-progress: false/
+  )
+  assert.match(toolingWorkflow, /push:\s+branches:\s+- main\s+paths:/)
+  assert.match(toolingWorkflow, /group: cli-inventory-\$\{\{ github.ref \}\}/)
+  for (const path of [
+    'package*.json',
+    'scripts/sbom/**',
+    '.github/actions/sbom/**',
+    '.github/workflows/sbom.yml'
+  ]) {
+    assert.ok(toolingWorkflow.includes(`- '${path}'`), path)
+  }
+  assert.doesNotMatch(
+    toolingWorkflow,
+    /tags:|cli-release-|environment: Release|actions\/cli\/release/
+  )
+  assert.match(
+    toolingWorkflow,
+    /cli-verify\.yml\s+with:\s+sbom: true\s+inventory-only: true/
+  )
+  assert.match(
+    toolingWorkflow,
+    /workflows\/sbom\.yml[\s\S]*release-type: inventory/
+  )
+  assert.match(
+    verifyWorkflow,
+    /inventory-only:\s+type: boolean\s+default: false/
+  )
+  assert.match(
+    planJob,
+    /\$selected = \(\$env:INVENTORY_ONLY -eq 'true'\) -eq \(\$mode -eq 'inventory'\)[\s\S]*!\$hasStableTag -and \$selected/
   )
 })
 
@@ -407,7 +451,7 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
   assert.match(workflow, /name: 'CLI: Release'/)
   assert.match(
     planJob,
-    /if \(\$env:REF_TYPE -eq 'tag'\)[\s\S]*\$releaseType = 'stable'[\s\S]*\$releaseType = 'preview'/
+    /if \(\$env:REF_TYPE -eq 'tag'\)[\s\S]*\$releaseType = 'stable'[\s\S]*\$releaseType = \$env:MAIN_MODE/
   )
   assert.doesNotMatch(workflow, /workflow_dispatch/)
   assert.match(

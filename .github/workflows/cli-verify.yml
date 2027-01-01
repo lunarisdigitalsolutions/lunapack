@@ -3,6 +3,9 @@ name: Verify CLI distributions
 on:
   workflow_call:
     inputs:
+      inventory-only:
+        type: boolean
+        default: false
       sbom:
         type: boolean
         default: false
@@ -67,12 +70,24 @@ jobs:
         shell: pwsh
         env:
           REF_TYPE: ${{ github.ref_type }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          INVENTORY_ONLY: ${{ inputs.inventory-only }}
         run: |
           $stableTagPattern = '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'
           $hasStableTag = $env:GITHUB_EVENT_NAME -eq 'push' -and $env:REF_TYPE -eq 'branch' -and @(
             git tag --points-at HEAD | Where-Object { $_ -cmatch $stableTagPattern }
           ).Count -gt 0
-          "should-release=$(!$hasStableTag)".ToLowerInvariant() >> $env:GITHUB_OUTPUT
+          $mode = 'preview'
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
+            $mode = node projects/cli/distribution/main-release.mjs
+            if ($LASTEXITCODE -ne 0 -or $mode -notin 'inventory', 'preview') {
+              throw 'Failed to select main push publication mode.'
+            }
+          }
+          # A mixed push matches both workflows. Only cli.yml handles that push.
+          $selected = ($env:INVENTORY_ONLY -eq 'true') -eq ($mode -eq 'inventory')
+          "should-release=$(!$hasStableTag -and $selected)".ToLowerInvariant() >> $env:GITHUB_OUTPUT
+          "mode=$mode" >> $env:GITHUB_OUTPUT
 
       - name: Create target matrix
         id: targets
@@ -80,7 +95,7 @@ jobs:
         shell: pwsh
         env:
           REF_NAME: ${{ github.ref_name }}
-          PUSH_BEFORE: ${{ github.event.before }}
+          MAIN_MODE: ${{ steps.trigger.outputs.mode }}
           INCLUDE_LINUX: ${{ inputs.linux }}
           INCLUDE_MACOS: ${{ inputs.macos }}
           INCLUDE_WINDOWS: ${{ inputs.windows }}
@@ -106,13 +121,7 @@ jobs:
               throw "MinVer did not produce a preview version: $buildVersion"
             }
 
-            $releaseType = 'preview'
-            if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
-              $releaseType = node projects/cli/distribution/main-release.mjs
-              if ($LASTEXITCODE -ne 0 -or $releaseType -notin 'inventory', 'preview') {
-                throw 'Failed to select main push publication mode.'
-              }
-            }
+            $releaseType = $env:MAIN_MODE
             $releaseVersion = $buildVersion
           }
 

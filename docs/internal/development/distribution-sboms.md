@@ -41,9 +41,10 @@ evidence and scanner failures must be visible in the reports.
 ## Publication and retries
 
 Only a main push whose diff includes `projects/cli/` publishes a NuGet preview.
-The comparison spans the whole push. Other matching main pushes inventory the
-five matrix packages without publishing or inventing a wrapper. Tags use the
-stable release path.
+The comparison spans the whole push. `cli-inventory.yml` queues tooling changes
+separately so they cannot replace a pending preview. A mixed push runs the
+matrix in `cli.yml` only. Tooling-only runs inventory the five matrix packages
+without publishing or inventing a wrapper. Tags use the stable release path.
 
 The release job checks for an existing GitHub release before pushing the image,
 npm packages and NuGet tools. The image inventory job then reads the Buildx

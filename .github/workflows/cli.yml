@@ -8,19 +8,11 @@ on:
       - main
     paths:
       - 'projects/cli/**'
-      - 'scripts/sbom/**'
-      - '.github/actions/sbom/**'
-      - '.github/actions/cli/**'
-      - '.github/workflows/cli*.yml'
-      - 'Directory.*.props'
-      - 'global.json'
-      - 'dotnet-tools.json'
-      - 'package*.json'
-      - '.github/workflows/sbom.yml'
 
 permissions:
   contents: read
 
+# Keep tooling-only pushes out of the pending release slot (cli-inventory.yml).
 concurrency:
   group: cli-release-${{ github.ref }}
   cancel-in-progress: false
@@ -36,10 +28,7 @@ jobs:
 
   inventory:
     needs: [verify, release]
-    if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.should-release == 'true' &&
-        ((needs.verify.outputs.release-type == 'inventory' && needs.release.result == 'skipped') ||
-         (needs.release.result == 'success' && needs.release.outputs.published != 'true')) }}
+    if: ${{ needs.release.outputs.published != 'true' }}
     uses: ./.github/workflows/sbom.yml
     permissions:
       contents: write

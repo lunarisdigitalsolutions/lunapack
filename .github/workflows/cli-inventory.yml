@@ -1,0 +1,46 @@
+name: 'CLI: Inventory tooling changes'
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'scripts/sbom/**'
+      - '.github/actions/sbom/**'
+      - '.github/actions/cli/**'
+      - '.github/workflows/cli*.yml'
+      - 'Directory.*.props'
+      - 'global.json'
+      - 'dotnet-tools.json'
+      - 'package*.json'
+      - '.github/workflows/sbom.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-inventory-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/cli-verify.yml
+    with:
+      sbom: true
+      inventory-only: true
+    permissions:
+      checks: write
+      contents: read
+
+  inventory:
+    needs: verify
+    if: ${{ needs.verify.outputs.release-type == 'inventory' && needs.verify.outputs.should-release == 'true' }}
+    uses: ./.github/workflows/sbom.yml
+    # Match the reusable workflow's permission ceiling. Only the stable tag
+    # jobs request writes; assembly and audit run with contents: read.
+    permissions:
+      contents: write
+      packages: write
+    with:
+      release-type: inventory
+      version: ${{ needs.verify.outputs.version }}
