@@ -356,6 +356,12 @@ test('Scenario_MainPush_OnlyCliChangesPublishPreviews', () => {
   const after = 'b'.repeat(40)
   for (const [paths, expected] of [
     [['package.json', 'package-lock.json'], 'inventory'],
+    [['scripts/Test-DotnetSdkAlignment.ps1'], 'inventory'],
+    [['.github/actions/build-dotnet/action.yml'], 'inventory'],
+    [
+      ['.github/actions/build-dotnet/action.yml', 'projects/cli/src/main.cs'],
+      'preview'
+    ],
     [
       ['scripts/sbom/bom.py', '.github/actions/sbom/setup/action.yml'],
       'inventory'
@@ -416,6 +422,8 @@ test('Scenario_PendingCliPreview_ToolingPushCannotReplaceIt', () => {
   for (const path of [
     'package*.json',
     'scripts/sbom/**',
+    'scripts/Test-DotnetSdkAlignment.ps1',
+    '.github/actions/build-dotnet/**',
     '.github/actions/sbom/**',
     '.github/workflows/sbom.yml'
   ]) {
