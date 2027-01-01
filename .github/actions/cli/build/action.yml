@@ -2,6 +2,9 @@ name: Build Luna CLI
 description: Build, test, optionally publish, archive, and upload the Luna CLI.
 
 inputs:
+  sbom:
+    description: Embed a validated NativeAOT inventory
+    default: 'false'
   runtime-identifier:
     description: Runtime identifier for the CLI archive.
     required: true
@@ -69,6 +72,23 @@ runs:
         artifact-name: cli-${{ inputs.runtime-identifier }}
         artifact-retention-days: ${{ inputs.artifact-retention-days }}
 
+    - name: Set up CycloneDX
+      if: ${{ inputs.sbom == 'true' }}
+      uses: ./.github/actions/sbom/setup
+      with:
+        nuget: 'true'
+
+    - name: Inventory NativeAOT publish inputs
+      if: ${{ inputs.sbom == 'true' }}
+      shell: pwsh
+      env:
+        RID: ${{ inputs.runtime-identifier }}
+        VERSION: ${{ steps.version.outputs.value }}
+      run: |
+        dotnet-CycloneDX projects/cli/src/Lunapack.Cli/Lunapack.Cli.csproj --runtime $env:RID --disable-package-restore --spec-version 1.6 --output-format Json -o $env:RUNNER_TEMP -fn native.json
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        python3 scripts/sbom/native.py $env:RID $env:VERSION "$env:RUNNER_TEMP/native.json"
+
     - name: Create Windows archive
       id: archive-windows
       if: ${{ inputs.publish-artifacts == 'true' && startsWith(inputs.runtime-identifier, 'win-') }}
@@ -107,12 +127,14 @@ runs:
         set -euo pipefail
         output_directory="$RUNNER_TEMP/luna-cli/$RUNTIME_IDENTIFIER/nuget"
         mkdir -p "$output_directory"
+        # PackTool globs PublishDir. Re-publishing here can change the hashed executable.
         dotnet pack projects/cli/src/Lunapack.Cli/Lunapack.Cli.csproj \
           --configuration Release \
           --no-build \
           --no-restore \
           --output "$output_directory" \
           -p:RuntimeIdentifier="$RUNTIME_IDENTIFIER" \
+          -p:IsPublishable=false \
           -p:MinVerVersionOverride="$VERSION" \
           -p:LunapackPackAsTool=true
         test -f "$output_directory/Lunaris.Lunapack.Luna.$RUNTIME_IDENTIFIER.$VERSION.nupkg"

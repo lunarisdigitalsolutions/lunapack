@@ -8,6 +8,13 @@ on:
       - main
     paths:
       - 'projects/cli/**'
+      - 'scripts/sbom/**'
+      - '.github/actions/sbom/**'
+      - '.github/actions/cli/**'
+      - '.github/workflows/cli*.yml'
+      - 'Directory.*.props'
+      - 'global.json'
+      - 'dotnet-tools.json'
 
 permissions:
   contents: read
@@ -19,6 +26,8 @@ concurrency:
 jobs:
   verify:
     uses: ./.github/workflows/cli-verify.yml
+    with:
+      sbom: true
     permissions:
       checks: write
       contents: read

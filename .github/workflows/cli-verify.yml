@@ -3,6 +3,9 @@ name: Verify CLI distributions
 on:
   workflow_call:
     inputs:
+      sbom:
+        type: boolean
+        default: false
       linux:
         type: boolean
         default: true
@@ -171,6 +174,7 @@ jobs:
           runtime-identifier: ${{ matrix.runtimeIdentifier }}
           version: ${{ matrix.buildVersion }}
           publish-artifacts: 'true'
+          sbom: ${{ inputs.sbom && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
           # Coverage makes the tests much slower, so one platform collects it. The others
           # run the process tests against their published native binary.
           should-collect-coverage: ${{ matrix.runtimeIdentifier == 'linux-x64' }}
