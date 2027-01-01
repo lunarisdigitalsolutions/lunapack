@@ -83,7 +83,8 @@ runs:
       run: |
         python3 scripts/sbom/packages.py npm "${TAG#v}"
         for dir in release-staging/packages/npm/*; do
-          npm pack "$dir" --dry-run --json | jq -e '.[0].files | any(.path == "bom.cdx.json")'
+          archive=$(npm pack "$dir" --pack-destination "$RUNNER_TEMP" --silent)
+          tar -xOf "$RUNNER_TEMP/$archive" package/bom.cdx.json | cmp - "$dir/bom.cdx.json"
         done
 
     - name: Release selected channels
