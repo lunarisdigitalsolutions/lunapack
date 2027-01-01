@@ -42,6 +42,15 @@
       "tests/Example.Library.UnitTests/Example.Library.UnitTests.csproj",
       "tests/Example.Library.UnitTests/PaginationTests.cs"
     ],
+    "starter-dotnet-library": [
+      "CHANGELOG.md",
+      "Library.slnx",
+      "src/Example.Library/Pagination.cs",
+      "tests/Example.Library.UnitTests/PaginationTests.cs",
+      ".github/workflows/build.yml",
+      ".github/dependabot.yml",
+      ".github/release.yml"
+    ],
     "starter-repository": [
       ".github/workflows/build.yml",
       ".github/pull_request_template.md",
@@ -205,6 +214,62 @@
           "SECURITY.md",
           ".well-known/security.txt"
         ]
+      }
+    ],
+    "starter-dotnet-library": [
+      {
+        "name": "default tier with Dependabot",
+        "installs": [
+          "Library.slnx",
+          "src/Example.Library/Example.Library.csproj",
+          "src/Example.Library/Pagination.cs",
+          "src/Example.Library/PACKAGE.md",
+          "tests/Example.Library.UnitTests/Example.Library.UnitTests.csproj",
+          "tests/Example.Library.UnitTests/PaginationTests.cs",
+          "CHANGELOG.md",
+          "eng/build/dotnet-testing.props",
+          "eng/build/dotnet-coverage.props",
+          "eng/tasks/format.d/30-dotnet.ps1",
+          "eng/tasks/lint.d/30-dotnet.ps1",
+          ".husky/pre-commit.d/30-dotnet.sh",
+          ".github/dependabot.yml",
+          ".github/workflows/ci-dotnet.yml",
+          ".github/workflows/publish-nuget.yml",
+          ".github/workflows/release-notes.yml",
+          "eng/github/pack-nuget.ps1"
+        ],
+        "omits": [
+          "renovate.json",
+          "eng/testing/integration/DatabaseServer.cs",
+          "eng/build/dotnet-architecture-tests.props",
+          "eng/testing/mutation-tests.ps1"
+        ]
+      },
+      {
+        "name": "core with Renovate",
+        "parameters": { "tier": "core", "updater": "renovate" },
+        "installs": [
+          "Library.slnx",
+          "renovate.json",
+          "eng/testing/integration/DatabaseServer.cs",
+          "eng/build/dotnet-architecture-tests.props"
+        ],
+        "omits": [".github/dependabot.yml", "eng/testing/mutation-tests.ps1"]
+      },
+      {
+        "name": "advanced with PostgreSQL and no updater",
+        "parameters": {
+          "tier": "advanced",
+          "testDatabase": "postgresql",
+          "updater": "none"
+        },
+        "installs": [
+          "Library.slnx",
+          "eng/testing/integration/DatabaseServer.cs",
+          "eng/build/dotnet-architecture-tests.props",
+          "eng/testing/mutation-tests.ps1"
+        ],
+        "omits": [".github/dependabot.yml", "renovate.json"]
       }
     ],
     "starter-repository": [

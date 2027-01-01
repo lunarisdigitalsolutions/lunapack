@@ -258,6 +258,12 @@ runs:
         scripts/packs/tests/release-notes.test.mjs
         scripts/packs/tests/azure-bicep-lint.test.mjs
 
+    - name: Test the .NET library starter alone and next to the repository starter
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/starter-dotnet-library.test.mjs
+
     - name: Test checks with the web quality foundation
       shell: bash
       env:

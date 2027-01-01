@@ -16,6 +16,8 @@ foundations and single packs, and adds no file of its own.
   with the three foundations below, the pull request checks, the protection
   of the default branch as a file, dependency updates, and instructions for
   coding agents.
+- [`starter-dotnet-library`](starter-dotnet-library.md): a .NET library with
+  unit tests, coverage, GitHub checks and an optional NuGet release.
 
 ## .NET repositories
 

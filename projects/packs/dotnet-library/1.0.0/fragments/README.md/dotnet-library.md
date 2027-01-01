@@ -7,11 +7,11 @@ PowerShell 7:
 
 ```powershell
 pwsh ./init.ps1
-dotnet build Library.slnx
+dotnet build
 pwsh ./format.ps1
 pwsh ./lint.ps1
 pwsh ./test.ps1
-dotnet pack Library.slnx -c Release
+dotnet pack -c Release
 ```
 
 The last command creates a local package in the library's `bin/Release`

@@ -183,7 +183,10 @@ const sidebars = {
             {
               type: 'category',
               label: 'Starters',
-              items: ['packs/reference/packs/starter-repository']
+              items: [
+                'packs/reference/packs/starter-repository',
+                'packs/reference/packs/starter-dotnet-library'
+              ]
             },
             {
               type: 'category',
