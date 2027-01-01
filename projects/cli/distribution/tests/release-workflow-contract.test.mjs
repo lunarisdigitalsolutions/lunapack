@@ -861,7 +861,10 @@ test('Scenario_ReleaseAction_ContainerUsesExistingLinuxArtifact', () => {
     releaseContainerAction,
     /packages\/native\/linux-x64\/luna[\s\S]*docker buildx build/
   )
-  assert.doesNotMatch(releaseContainerAction, /tar -xzf/)
+  const [build, inventory] = releaseContainerAction.split('    - uses: ./.github/actions/sbom/trivy')
+  assert.doesNotMatch(build, /tar -xzf/)
+  assert.match(build, /--metadata-file release-staging\/image.json/)
+  assert.match(inventory, /containerimage.digest[\s\S]*trivy image[\s\S]*oras attach.*"\$image"/)
   assert.match(
     releaseContainerAction,
     /image="ghcr\.io\/\$\{GITHUB_REPOSITORY_OWNER,,\}\/lunapack"/

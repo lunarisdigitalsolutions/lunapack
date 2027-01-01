@@ -58,6 +58,7 @@ runs:
         fi
 
         docker buildx build \
+          --metadata-file release-staging/image.json \
           --platform linux/amd64 \
           --file projects/cli/distribution/Dockerfile \
           --build-arg "VERSION=$version" \
@@ -66,3 +67,21 @@ runs:
           --tag "$image:$channel" \
           "${output[@]}" \
           release-staging/container
+
+    - uses: ./.github/actions/sbom/trivy
+      if: ${{ inputs.dry-run != 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+
+    - name: Attach application and OS inventory to the pushed image
+      if: ${{ inputs.dry-run != 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+      shell: bash
+      env:
+        TAG: ${{ inputs.version }}
+      run: |
+        digest=$(jq -er '."containerimage.digest"' release-staging/image.json)
+        image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lunapack@$digest"
+        trivy image --image-src remote --platform linux/amd64 --format cyclonedx --output release-staging/os.json "$image"
+        python3 scripts/sbom/image.py release-staging/os.json "$image" "${TAG#v}"
+        curl -fsSL --retry 3 https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz -o oras.tar.gz
+        echo 'a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6  oras.tar.gz' | sha256sum -c -
+        tar -xzf oras.tar.gz -C "$RUNNER_TEMP/scanner" oras
+        oras attach --artifact-type application/vnd.cyclonedx+json "$image" sbom/production/image.cdx.json:application/vnd.cyclonedx+json
