@@ -38,6 +38,32 @@ evidence and scanner failures must be visible in the reports.
   reports stay in Actions artifacts, subject to repository retention and access
   settings.
 
+## Security and license summaries
+
+Each CI audit and the Monday stable rescan publish a GitHub Actions job summary.
+For each audited scope, the summary shows all Critical and High vulnerabilities
+with the advisory, package, installed version, known fix, and scanner target.
+Lower severities stay in the full `inventory-reports` artifact. Check scanner
+coverage and status before treating an empty table as a clean result.
+
+The license section shows only non-compliant licenses and items requiring
+review. Edit [`scripts/sbom/license-policy.json`](../../../scripts/sbom/license-policy.json)
+to control the SPDX allowlist and denied families. MIT, Apache-2.0, BSD-2-Clause,
+BSD-3-Clause, ISC, 0BSD, and Unlicense are allowed. GPL, LGPL, and AGPL are
+non-compliant. Missing, conflicting, and unfamiliar declarations need review.
+An SPDX `OR` passes if an allowed choice is available; an `AND` passes only
+when all required terms are allowed. The full declared license list remains in
+`*-licenses.json` in `inventory-reports`.
+
+The advisory PR check compares npm and CLI NuGet lockfiles and the repository's
+.NET tool manifest with the PR base. New packages and upgraded versions are
+checked against npm and NuGet.org metadata; private or unverifiable sources
+need review. The check creates or updates one bot comment for exceptions and
+updates that comment if later changes resolve them. It reads Git objects as
+data and does not run PR code, restore packages, generate an SBOM, or perform a
+vulnerability scan. Neither the PR license findings nor CI findings block a
+release. Scanner execution errors and empty coverage still fail the CI audit.
+
 ## Publication and retries
 
 Only a main push whose diff includes `projects/cli/` publishes a NuGet preview.

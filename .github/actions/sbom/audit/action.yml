@@ -9,6 +9,7 @@ runs:
   steps:
     - uses: ./.github/actions/sbom/trivy
     - shell: bash
+      if: ${{ !cancelled() }}
       env:
         DEVELOPMENT: ${{ inputs.development }}
       run: |
