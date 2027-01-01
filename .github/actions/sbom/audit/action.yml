@@ -1,0 +1,24 @@
+name: Audit inventories
+description: Keep raw scanner results, license evidence and scanner coverage internal
+inputs:
+  development:
+    description: Scan same-run development inventory as well
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/sbom/trivy
+    - shell: bash
+      if: ${{ !cancelled() }}
+      env:
+        DEVELOPMENT: ${{ inputs.development }}
+      run: |
+        scopes=(production)
+        if [[ "$DEVELOPMENT" == true ]]; then scopes+=(development); fi
+        python3 scripts/sbom/audit.py "${scopes[@]}"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: ${{ always() }}
+      with:
+        name: inventory-reports
+        path: sbom/reports
+        if-no-files-found: error

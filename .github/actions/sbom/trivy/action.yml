@@ -1,0 +1,13 @@
+name: Install Trivy
+description: Install the pinned Linux x64 SBOM scanner
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSL --retry 3 https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o trivy.tar.gz
+        echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum -c -
+        mkdir -p scanner
+        tar -xzf trivy.tar.gz -C scanner trivy
+        echo "$RUNNER_TEMP/scanner" >> "$GITHUB_PATH"

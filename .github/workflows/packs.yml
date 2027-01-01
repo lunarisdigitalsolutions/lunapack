@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'projects/packs/**'
+      - 'scripts/sbom/**'
+      - '.github/actions/sbom/**'
       - '.github/actions/packs/validate/**'
       - '.github/actions/packs/catalog/**'
       - '.github/workflows/packs.yml'
@@ -44,3 +46,11 @@ jobs:
 
       - name: Check pack catalog
         uses: ./.github/actions/packs/catalog
+
+      - uses: ./.github/actions/sbom/setup
+      - uses: ./.github/actions/sbom/packs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pack-inventory
+          path: sbom
+          if-no-files-found: error

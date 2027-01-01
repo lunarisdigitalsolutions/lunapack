@@ -1,0 +1,10 @@
+name: Inventory pack payloads
+description: Resolve published catalog dependencies and report downstream declarations
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/pack-inventory"
+        "$RUNNER_TEMP/pack-inventory/bin/pip" install PyYAML==6.0.3
+        "$RUNNER_TEMP/pack-inventory/bin/python" scripts/sbom/packs.py

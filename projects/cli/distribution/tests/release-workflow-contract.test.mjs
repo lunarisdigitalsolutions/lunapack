@@ -2,25 +2,38 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+import { mainRelease } from '../main-release.mjs'
 import {
   extractReleaseNotes,
   extractUnreleasedNotes
 } from '../extract-release-notes.mjs'
 
 const workflow = readFileSync('.github/workflows/cli.yml', 'utf8')
+const toolingWorkflow = readFileSync(
+  '.github/workflows/cli-inventory.yml',
+  'utf8'
+)
+const inventoryWorkflow = readFileSync('.github/workflows/sbom.yml', 'utf8')
 const verifyWorkflow = readFileSync('.github/workflows/cli-verify.yml', 'utf8')
 const prWorkflow = readFileSync('.github/workflows/cli-pr.yml', 'utf8')
 const sanityAction = readFileSync(
   '.github/actions/cli/sanity/action.yml',
   'utf8'
 )
-const websiteWorkflow = readFileSync('.github/workflows/website.yml', 'utf8')
+const websiteWorkflow = readFileSync(
+  '.github/workflows/website-pages.yml',
+  'utf8'
+)
 const planJob = verifyWorkflow.slice(
   verifyWorkflow.indexOf('  plan:'),
   verifyWorkflow.indexOf('  build:')
 )
 const buildJob = verifyWorkflow.slice(verifyWorkflow.indexOf('  build:'))
-const releaseJob = workflow.slice(workflow.indexOf('  release:'))
+const imageJob = workflow.slice(
+  workflow.indexOf('\n  image:'),
+  workflow.indexOf('\n  inventory:')
+)
+const releaseJob = workflow.slice(workflow.indexOf('\n  release:'))
 const sanityScript = readFileSync('scripts/Test-CliSanity.ps1', 'utf8')
 const buildAction = readFileSync('.github/actions/cli/build/action.yml', 'utf8')
 const dotnetBuildAction = readFileSync(
@@ -170,9 +183,15 @@ test('Scenario_ReleaseWorkflow_RegistryPublishingUsesFederatedIdentity', () => {
   )
   assert.equal([...workflow.matchAll(/id-token: write/g)].length, 1)
   assert.match(
-    workflow,
-    /release:[\s\S]*?permissions:\s+actions: read\s+contents: write\s+id-token: write\s+packages: write/
+    releaseJob,
+    /permissions:\s+actions: read\s+contents: write\s+id-token: write/
   )
+  assert.doesNotMatch(releaseJob, /packages: write/)
+  assert.match(
+    imageJob,
+    /permissions:\s+actions: read\s+contents: write\s+packages: write/
+  )
+  assert.doesNotMatch(imageJob, /id-token: write|secrets\.NUGET_USER/)
   assert.match(releaseNpmAction, /npm publish [^\n]+ --provenance /)
   assert.match(
     releaseNpmAction,
@@ -262,6 +281,17 @@ test('Scenario_PullRequestGate_UsesTrustedScriptAndExcludesSkippedChecks', () =>
 })
 
 test('Scenario_WebsiteRelease_BuildRunsWithoutDeploymentCredentials', () => {
+  const caller = readFileSync('.github/workflows/website.yml', 'utf8')
+  assert.doesNotMatch(caller, /^concurrency:|  audit:[\s\S]*concurrency:/m)
+  assert.match(
+    caller,
+    /uses: \.\/\.github\/workflows\/website-pages.yml[\s\S]*audit:\s+needs: pages/
+  )
+  assert.match(
+    caller,
+    /  pages:[\s\S]*concurrency:\s+group: github-pages\s+cancel-in-progress: false\s+uses:/
+  )
+  assert.doesNotMatch(websiteWorkflow, /actions\/sbom\/audit/)
   assert.match(websiteWorkflow, /permissions:\s+contents: read/)
   const buildJob = websiteWorkflow.slice(
     websiteWorkflow.indexOf('  build:'),
@@ -331,6 +361,107 @@ Stable notes.
   )
 })
 
+test('Scenario_MainPush_OnlyCliChangesPublishPreviews', () => {
+  const before = 'a'.repeat(40)
+  const after = 'b'.repeat(40)
+  for (const [paths, expected] of [
+    [['package.json', 'package-lock.json'], 'inventory'],
+    [['scripts/Test-DotnetSdkAlignment.ps1'], 'inventory'],
+    [['.github/actions/build-dotnet/action.yml'], 'inventory'],
+    [
+      ['.github/actions/build-dotnet/action.yml', 'projects/cli/src/main.cs'],
+      'preview'
+    ],
+    [
+      ['scripts/sbom/bom.py', '.github/actions/sbom/setup/action.yml'],
+      'inventory'
+    ],
+    [['projects/cli/CHANGELOG.md'], 'preview'],
+    [['package.json', 'projects/cli/src/main.cs'], 'preview']
+  ]) {
+    assert.equal(
+      mainRelease(before, after, (command, args) => {
+        assert.equal(command, 'git')
+        assert.deepEqual(args, [
+          'diff',
+          '--quiet',
+          before,
+          after,
+          '--',
+          'projects/cli/'
+        ])
+        return {
+          status: Number(paths.some((path) => path.startsWith(args.at(-1))))
+        }
+      }),
+      expected
+    )
+  }
+  assert.throws(
+    () => mainRelease(before, after, () => ({ status: 128 })),
+    /Cannot compare/
+  )
+  assert.match(
+    planJob,
+    /PUSH_BEFORE: \$\{\{ github.event.before \}\}[\s\S]*main-release\.mjs/
+  )
+  assert.match(
+    releaseJob,
+    /release-type == 'preview' && needs.image.result == 'skipped'/
+  )
+  assert.match(
+    toolingWorkflow,
+    /needs.verify.outputs.release-type == 'inventory'/
+  )
+  assert.match(
+    inventoryWorkflow,
+    /pattern: cli-nuget-\*[\s\S]*packages\.py native/
+  )
+})
+
+test('Scenario_PendingCliPreview_ToolingPushCannotReplaceIt', () => {
+  // Concurrency is applied before a workflow's jobs inspect the push diff.
+  // Only CLI changes and tags may enter the serialized publication group.
+  assert.match(workflow, /paths:\s+- 'projects\/cli\/\*\*'\s+permissions:/)
+  assert.match(
+    workflow,
+    /group: cli-release-\$\{\{ github.ref \}\}\s+cancel-in-progress: false/
+  )
+  assert.match(toolingWorkflow, /push:\s+branches:\s+- main\s+paths:/)
+  assert.match(toolingWorkflow, /group: cli-inventory-\$\{\{ github.ref \}\}/)
+  for (const path of [
+    'package*.json',
+    'scripts/sbom/**',
+    'scripts/Start-LocalOciRegistry.ps1',
+    'scripts/Test-DotnetSdkAlignment.ps1',
+    '.github/actions/build-dotnet/**',
+    '.github/actions/sbom/**',
+    '.github/workflows/sbom.yml'
+  ]) {
+    assert.ok(toolingWorkflow.includes(`- '${path}'`), path)
+  }
+  assert.doesNotMatch(
+    toolingWorkflow,
+    /tags:|cli-release-|environment: Release|actions\/cli\/release/
+  )
+  assert.match(
+    toolingWorkflow,
+    /cli-verify\.yml\s+with:\s+sbom: true\s+inventory-only: true/
+  )
+  assert.match(
+    toolingWorkflow,
+    /workflows\/sbom\.yml[\s\S]*release-type: inventory/
+  )
+  assert.match(
+    verifyWorkflow,
+    /inventory-only:\s+type: boolean\s+default: false/
+  )
+  assert.match(
+    planJob,
+    /\$selected = \(\$env:INVENTORY_ONLY -eq 'true'\) -eq \(\$mode -eq 'inventory'\)[\s\S]*!\$hasStableTag -and \$selected/
+  )
+})
+
 test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
   assert.match(
     workflow,
@@ -339,7 +470,7 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
   assert.match(workflow, /name: 'CLI: Release'/)
   assert.match(
     planJob,
-    /if \(\$env:REF_TYPE -eq 'tag'\)[\s\S]*\$releaseType = 'stable'[\s\S]*\$releaseType = 'preview'/
+    /if \(\$env:REF_TYPE -eq 'tag'\)[\s\S]*\$releaseType = 'stable'[\s\S]*\$releaseType = \$env:MAIN_MODE/
   )
   assert.doesNotMatch(workflow, /workflow_dispatch/)
   assert.match(
@@ -353,7 +484,7 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
   assert.match(planJob, /version: \$\{\{ steps\.targets\.outputs\.version \}\}/)
   assert.match(buildJob, /needs: plan/)
   assert.match(buildJob, /publish-artifacts: 'true'/)
-  assert.match(releaseJob, /needs: verify/)
+  assert.match(releaseJob, /needs: \[verify, image\]/)
   assert.doesNotMatch(releaseJob, /always\(\)/)
   assert.match(releaseJob, /environment: Release/)
   assert.match(workflow, /cancel-in-progress: false/)
@@ -383,10 +514,12 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
     releaseNuGetAction,
     /- name: Download RID-specific \.NET tools[\s\S]*pattern: \$\{\{ inputs\.artifact-pattern \}\}/
   )
-  assert.equal(
-    [...workflow.matchAll(/uses: \.\/\.github\/actions\/cli\/release/g)].length,
-    1
-  )
+  for (const job of [imageJob, releaseJob]) {
+    assert.equal(
+      [...job.matchAll(/uses: \.\/\.github\/actions\/cli\/release/g)].length,
+      1
+    )
+  }
   assert.match(
     releaseJob,
     /release-type: \$\{\{ needs\.verify\.outputs\.release-type \}\}/
@@ -402,7 +535,8 @@ test('Scenario_PreviewWorkflow_PublishesOnlyNuGetForCliChangesOnMain', () => {
     releaseSelectorAction,
     /release-type:[\s\S]*?currently publishes NuGet only[\s\S]*?default: stable/
   )
-  assert.match(releaseSelectorAction, /channels='github,container,npm,nuget'/)
+  assert.match(releaseSelectorAction, /image\) channels='github,container'/)
+  assert.match(releaseSelectorAction, /packages\) channels='github,npm,nuget'/)
   assert.match(releaseSelectorAction, /channels='nuget'/)
   assert.match(
     releaseSelectorAction,
@@ -494,7 +628,8 @@ test('PR and release exercise the same native lifecycle on every target', () => 
   assert.doesNotMatch(buildJob, /Download CLI|Check out sanity script/)
   assert.match(sanityAction, /pwsh -NoLogo -NoProfile -NonInteractive/)
   assert.doesNotMatch(buildAction, /Test-CliSanity/)
-  assert.match(releaseJob, /needs: verify/)
+  assert.match(imageJob, /needs: verify/)
+  assert.match(releaseJob, /needs: \[verify, image\]/)
   assert.doesNotMatch(releaseJob, /sanity-check|needs\.sanity-check/)
 
   for (const command of [
@@ -577,7 +712,7 @@ test('Scenario_ReleaseWorkflow_RunsAreBoundedAndSerialized', () => {
     /concurrency:\s+group: cli-release-\$\{\{ github\.ref \}\}/
   )
   assert.match(workflow, /cancel-in-progress: false/)
-  for (const job of [planJob, buildJob, releaseJob]) {
+  for (const job of [planJob, buildJob, imageJob, releaseJob]) {
     assert.match(job, /timeout-minutes: \d+/)
   }
   assert.match(buildAction, /default: '3'/)
@@ -802,7 +937,7 @@ test('Scenario_ReleaseAction_DryRunSkipsEveryPublishingStep', () => {
 
   assert.match(
     releaseGitHubAction,
-    /- name: Create GitHub Release\r?\n\s+if: \$\{\{ inputs\.dry-run != 'true' \}\}/
+    /- name: Check for a previously published release\r?\n\s+if: \$\{\{ inputs\.dry-run != 'true' \}\}/
   )
   assert.match(
     releaseContainerAction,
@@ -829,15 +964,24 @@ test('Scenario_ReleaseAction_DryRunSkipsEveryPublishingStep', () => {
   )
 })
 
-test('Scenario_ReleaseAction_ExistingReleaseMustMatchStagedAssets', () => {
-  assert.match(releaseGitHubAction, /gh release download "\$VERSION"/)
-  assert.match(
-    releaseGitHubAction,
-    /node projects\/cli\/distribution\/verify-release-assets\.mjs/
+test('Scenario_ReleaseAction_OnlyFinalizeAfterImageAndProductionInventories', () => {
+  assert.match(releaseGitHubAction, /github-release\.mjs preflight/)
+  assert.doesNotMatch(releaseGitHubAction, /gh release (create|upload|edit)/)
+  assert.equal(
+    [...releaseChannelsAction.matchAll(/env.LUNA_ALREADY_PUBLISHED != 'true'/g)]
+      .length,
+    3
   )
-  assert.match(releaseGitHubAction, /gh release view "\$VERSION" --json body/)
-  assert.doesNotMatch(releaseGitHubAction, /expected_notes|actual_notes/)
-  assert.match(releaseGitHubAction, /Verified existing GitHub Release/)
+  assert.match(workflow, /needs.release.outputs.published != 'true'/)
+  assert.match(
+    inventoryWorkflow,
+    /assemble:\s+needs: image[\s\S]*needs.image.result == 'success'[\s\S]*rollup\.py[\s\S]*publish:\s+needs: assemble[\s\S]*name: github-assets[\s\S]*name: distribution-inventories[\s\S]*github-release\.mjs publish/
+  )
+  const rescan = readFileSync('.github/workflows/sbom-rescan.yml', 'utf8')
+  assert.match(
+    rescan,
+    /git ls-tree[\s\S]*Skipping legacy stable release[\s\S]*gh release download[\s\S]*test -s sbom\/production.cdx.json[\s\S]*steps.download.outputs.available/
+  )
 })
 
 test('Scenario_ContainerImage_UsesPublishedBinaryAndNonRootRuntime', () => {
@@ -852,6 +996,66 @@ test('Scenario_ContainerImage_UsesPublishedBinaryAndNonRootRuntime', () => {
   assert.doesNotMatch(dockerfile, /^RUN /m)
 })
 
+test('Scenario_SbomGeneration_OnlyTrustedReleaseCallsOptIn', () => {
+  assert.match(verifyWorkflow, /sbom:\s+type: boolean\s+default: false/)
+  assert.match(workflow, /cli-verify\.yml\s+with:\s+sbom: true/)
+  assert.match(
+    buildJob,
+    /sbom: \$\{\{ inputs.sbom && github.event_name == 'push' && \(github.ref == 'refs\/heads\/main' \|\| startsWith\(github.ref, 'refs\/tags\/v'\)\)/
+  )
+  for (const file of ['cli-pr', 'packs-pr', 'website-pr']) {
+    assert.doesNotMatch(
+      readFileSync(`.github/workflows/${file}.yml`, 'utf8'),
+      /sbom|LUNA_WEBPACK_EVIDENCE/i
+    )
+  }
+  for (const action of [releaseNuGetAction, releaseSelectorAction]) {
+    assert.match(
+      action,
+      /inputs.dry-run != 'true' && github.event_name == 'push'/
+    )
+  }
+  assert.match(
+    buildAction,
+    /if: \$\{\{ inputs.sbom == 'true' \}\}[\s\S]*native\.py[\s\S]*Compress-Archive[\s\S]*tar -C/
+  )
+  assert.match(
+    websiteWorkflow,
+    /LUNA_WEBPACK_EVIDENCE[\s\S]*actions\/sbom\/website[\s\S]*upload-pages-artifact/
+  )
+  assert.match(
+    releaseNuGetAction,
+    /packages\.py nuget[\s\S]*dotnet pack[\s\S]*packages\.py verify[\s\S]*dotnet nuget push/
+  )
+})
+
+test('Scenario_PackageRetry_ReusesSuccessfulImageJobAndChecksPayload', () => {
+  assert.match(
+    imageJob,
+    /release-type == 'stable' && startsWith\(github.ref, 'refs\/tags\/v'\)/
+  )
+  assert.match(
+    imageJob,
+    /environment: Release[\s\S]*phase: image[\s\S]*name: image-inputs[\s\S]*release-staging\/image.json[\s\S]*native\/linux-x64\/luna[\s\S]*native\/linux-x64\/bom.cdx.json/
+  )
+  assert.match(
+    releaseJob,
+    /needs: \[verify, image\][\s\S]*release-type == 'stable' && needs.image.result == 'success' && needs.image.outputs.published != 'true'[\s\S]*environment: Release[\s\S]*phase: packages/
+  )
+  assert.doesNotMatch(
+    releaseJob,
+    /phase: image|name: image-inputs|release\/container/
+  )
+  assert.match(
+    releaseSelectorAction,
+    /inputs.phase == 'packages' && inputs.release-type == 'stable' && inputs.dry-run != 'true'[\s\S]*name: image-inputs[\s\S]*containerimage.digest[\s\S]*for file in luna bom.cdx.json[\s\S]*cmp .*image-inputs.*release-staging[\s\S]*Release selected channels/
+  )
+  assert.match(
+    workflow,
+    /inventory:\s+needs: \[verify, release\][\s\S]*needs.release.result == 'success'/
+  )
+})
+
 test('Scenario_ReleaseAction_ContainerUsesExistingLinuxArtifact', () => {
   assert.match(
     releaseContainerAction,
@@ -861,7 +1065,15 @@ test('Scenario_ReleaseAction_ContainerUsesExistingLinuxArtifact', () => {
     releaseContainerAction,
     /packages\/native\/linux-x64\/luna[\s\S]*docker buildx build/
   )
-  assert.doesNotMatch(releaseContainerAction, /tar -xzf/)
+  assert.doesNotMatch(releaseContainerAction, /tar -xzf|trivy|oras attach/)
+  assert.match(
+    releaseContainerAction,
+    /--metadata-file release-staging\/image.json/
+  )
+  assert.match(
+    inventoryWorkflow,
+    /name: image-inputs[\s\S]*containerimage.digest[\s\S]*trivy image.*"\$image"[\s\S]*oras attach.*"\$image"[\s\S]*needs: image/
+  )
   assert.match(
     releaseContainerAction,
     /image="ghcr\.io\/\$\{GITHUB_REPOSITORY_OWNER,,\}\/lunapack"/

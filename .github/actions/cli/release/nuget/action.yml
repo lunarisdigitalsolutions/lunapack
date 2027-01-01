@@ -73,6 +73,7 @@ runs:
       shell: bash
       env:
         RELEASE_TYPE: ${{ inputs.release-type }}
+        INVENTORY: ${{ inputs.dry-run != 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
         VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
@@ -99,14 +100,24 @@ runs:
         pack_arguments=(
           --configuration Release
           --no-restore
-          --output release-staging/nuget
+          --output release-staging/wrapper
           -p:MinVerVersionOverride="$version"
           -p:LunapackPackAsTool=true
         )
         if [[ "$RELEASE_TYPE" == 'preview' ]]; then
           pack_arguments+=(-p:LunapackChangelogPath="$RUNNER_TEMP/CHANGELOG.md")
         fi
+        if [[ "$INVENTORY" == true ]]; then
+          python3 scripts/sbom/packages.py nuget "$version"
+          cp sbom/production/nuget-wrapper.cdx.json "$RUNNER_TEMP/bom.cdx.json"
+          pack_arguments+=(-p:LunapackWrapperBom="$RUNNER_TEMP/bom.cdx.json")
+        fi
+        # The SDK also packs the host RID here. Keep the tested matrix package.
         dotnet pack projects/cli/src/Lunapack.Cli/Lunapack.Cli.csproj "${pack_arguments[@]}"
+        cp "release-staging/wrapper/Lunaris.Lunapack.Luna.$version.nupkg" release-staging/nuget/
+        if [[ "$INVENTORY" == true ]]; then
+          python3 scripts/sbom/packages.py verify "$version"
+        fi
         test -f "release-staging/nuget/Lunaris.Lunapack.Luna.$version.nupkg"
         printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 

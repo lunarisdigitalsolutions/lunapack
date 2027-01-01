@@ -1,0 +1,12 @@
+name: Inventory website
+description: Match emitted client resources to the complete installed npm graph
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/sbom/setup
+      with:
+        npm: 'true'
+    - shell: bash
+      run: |
+        (cd projects/website && cyclonedx-npm --spec-version 1.6 --flatten-components --no-validate --output-file "$RUNNER_TEMP/site.json")
+        python3 scripts/sbom/website.py "$RUNNER_TEMP/site.json" "$RUNNER_TEMP/webpack.json"

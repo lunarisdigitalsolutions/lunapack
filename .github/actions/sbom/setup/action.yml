@@ -1,0 +1,39 @@
+name: Set up CycloneDX
+description: Install checksum-pinned CLI and optional ecosystem generators.
+inputs:
+  nuget:
+    description: Install the .NET generator
+    default: 'false'
+  npm:
+    description: Install the npm generator
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Install CycloneDX CLI
+      shell: pwsh
+      run: |
+        $platform = @{ Linux = 'linux'; Windows = 'win'; macOS = 'osx' }[$env:RUNNER_OS]
+        $rid = "$platform-$($env:RUNNER_ARCH.ToLowerInvariant())"
+        $hash = @{
+          'linux-x64' = '5E1595542A6367378A3944BBD3008CAAB3DE65D572345361D3B9597B1DBBAAA0'
+          'linux-arm64' = '5B4181F6FD4D8FBE54E55C1B3983D9AF66CE2910A263814B290CBD5E351E68A4'
+          'osx-x64' = '331C2245EF7DADF09FA3D2710A2AAAB071FF6BEA2BA3E5DF8F95A4F3F6E825E9'
+          'osx-arm64' = '2D24C331C2CCC5E4061722BD4780C8B295041B2569D130BBE80CF7DA95B97171'
+          'win-x64' = 'BB26BB56293EBE6F08FA63D2BF50653FC6B180174FDED975C81AC96AC192A7DB'
+        }[$rid]
+        $suffix = if ($IsWindows) { '.exe' } else { '' }
+        $dir = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/cdx"
+        $file = "$dir/cyclonedx$suffix"
+        Invoke-WebRequest "https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.27.2/cyclonedx-$rid$suffix" -OutFile $file
+        if ((Get-FileHash $file).Hash -ne $hash) { throw 'CycloneDX checksum mismatch' }
+        if (!$IsWindows) { chmod +x $file }
+        "$dir" >> $env:GITHUB_PATH
+    - name: Install .NET generator
+      if: ${{ inputs.nuget == 'true' }}
+      shell: pwsh
+      run: dotnet tool install CycloneDX --version 6.3.2 --allow-roll-forward --tool-path "$env:RUNNER_TEMP/cdx"
+    - name: Install npm generator
+      if: ${{ inputs.npm == 'true' }}
+      shell: bash
+      run: npm install --global --ignore-scripts @cyclonedx/cyclonedx-npm@7.0.1

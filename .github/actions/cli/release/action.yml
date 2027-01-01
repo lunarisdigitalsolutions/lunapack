@@ -1,7 +1,10 @@
 name: Release Luna CLI
-description: Select stable or preview Luna CLI release channels.
+description: Stage and verify CLI assets for one release phase.
 
 inputs:
+  phase:
+    description: Publish the image first, then packages in a separately retryable job.
+    default: packages
   release-type:
     description: Release type. Stable publishes every channel; preview currently publishes NuGet only.
     required: false
@@ -41,6 +44,7 @@ runs:
       shell: bash
       env:
         RELEASE_TYPE: ${{ inputs.release-type }}
+        PHASE: ${{ inputs.phase }}
         VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
@@ -50,9 +54,14 @@ runs:
               echo "Stable release version is invalid: $VERSION" >&2
               exit 1
             fi
-            channels='github,container,npm,nuget'
+            case "$PHASE" in
+              image) channels='github,container' ;;
+              packages) channels='github,npm,nuget' ;;
+              *) echo 'Unknown release phase' >&2; exit 1 ;;
+            esac
             ;;
           preview)
+            [[ "$PHASE" == packages ]]
             if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview\.(0|[1-9][0-9]*)$ ]]; then
               echo "Preview release version is invalid: $VERSION" >&2
               exit 1
@@ -74,6 +83,34 @@ runs:
         artifact-pattern: ${{ inputs.artifact-pattern }}
         run-id: ${{ inputs.run-id || github.run_id }}
         changelog-path: ${{ inputs.changelog-path }}
+
+    - name: Inventory staged npm packages
+      if: ${{ inputs.release-type == 'stable' && inputs.dry-run != 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+      shell: bash
+      env:
+        TAG: ${{ inputs.version }}
+      run: |
+        python3 scripts/sbom/packages.py npm "${TAG#v}"
+        for dir in release-staging/packages/npm/*; do
+          archive=$(npm pack "$dir" --pack-destination "$RUNNER_TEMP" --silent)
+          tar -xOf "$RUNNER_TEMP/$archive" package/bom.cdx.json | cmp - "$dir/bom.cdx.json"
+        done
+
+    - name: Restore the successful image job's evidence
+      if: ${{ inputs.phase == 'packages' && inputs.release-type == 'stable' && inputs.dry-run != 'true' }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: image-inputs
+        path: image-inputs
+
+    - name: Verify the staged application matches the pushed image inputs
+      if: ${{ inputs.phase == 'packages' && inputs.release-type == 'stable' && inputs.dry-run != 'true' }}
+      shell: bash
+      run: |
+        jq -er '."containerimage.digest" | test("^sha256:[a-f0-9]{64}$")' image-inputs/image.json
+        for file in luna bom.cdx.json; do
+          cmp "image-inputs/packages/native/linux-x64/$file" "release-staging/packages/native/linux-x64/$file"
+        done
 
     - name: Release selected channels
       uses: ./.github/actions/cli/release/channels

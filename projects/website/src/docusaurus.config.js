@@ -39,6 +39,9 @@ const config = {
     ]
   ],
   plugins: [
+    ...(process.env.LUNA_WEBPACK_EVIDENCE
+      ? [require.resolve('./scripts/webpack-evidence')]
+      : []),
     require.resolve('./packs/plugin'),
     [
       require.resolve('@docusaurus/plugin-content-docs'),

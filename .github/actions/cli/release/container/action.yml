@@ -58,6 +58,7 @@ runs:
         fi
 
         docker buildx build \
+          --metadata-file release-staging/image.json \
           --platform linux/amd64 \
           --file projects/cli/distribution/Dockerfile \
           --build-arg "VERSION=$version" \

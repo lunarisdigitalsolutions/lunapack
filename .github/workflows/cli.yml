@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
 
+# Keep tooling-only pushes out of the pending release slot (cli-inventory.yml).
 concurrency:
   group: cli-release-${{ github.ref }}
   cancel-in-progress: false
@@ -19,14 +20,72 @@ concurrency:
 jobs:
   verify:
     uses: ./.github/workflows/cli-verify.yml
+    with:
+      sbom: true
     permissions:
       checks: write
       contents: read
 
-  release:
-    name: Publish ${{ needs.verify.outputs.release-type }} release
+  image:
+    name: Publish tagged CLI image
     needs: verify
-    if: ${{ needs.verify.outputs.should-release == 'true' }}
+    if: ${{ needs.verify.outputs.should-release == 'true' && needs.verify.outputs.release-type == 'stable' && startsWith(github.ref, 'refs/tags/v') }}
+    environment: Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    outputs:
+      published: ${{ steps.state.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: ./.github/actions/sbom/setup
+      - uses: ./.github/actions/cli/release
+        with:
+          phase: image
+          release-type: stable
+          version: ${{ needs.verify.outputs.version }}
+          run-id: ${{ github.run_id }}
+          nuget-user: ''
+          dry-run: 'false'
+      - name: Preserve the pushed digest and matching NativeAOT payload before package publication
+        if: ${{ env.LUNA_ALREADY_PUBLISHED != 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image-inputs
+          path: |
+            release-staging/image.json
+            release-staging/packages/native/linux-x64/luna
+            release-staging/packages/native/linux-x64/bom.cdx.json
+          if-no-files-found: error
+      - id: state
+        run: echo "published=${LUNA_ALREADY_PUBLISHED:-false}" >> "$GITHUB_OUTPUT"
+
+  inventory:
+    needs: [verify, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.published != 'true' }}
+    uses: ./.github/workflows/sbom.yml
+    permissions:
+      contents: write
+      packages: write
+    with:
+      release-type: ${{ needs.verify.outputs.release-type }}
+      version: ${{ needs.verify.outputs.version }}
+
+  release:
+    outputs:
+      published: ${{ steps.state.outputs.published }}
+    name: Publish ${{ needs.verify.outputs.release-type }} packages
+    needs: [verify, image]
+    if: >-
+      ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.should-release == 'true' &&
+        ((needs.verify.outputs.release-type == 'stable' && needs.image.result == 'success' && needs.image.outputs.published != 'true') ||
+         (needs.verify.outputs.release-type == 'preview' && needs.image.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment: Release
     timeout-minutes: 30
@@ -34,7 +93,6 @@ jobs:
       actions: read
       contents: write
       id-token: write
-      packages: write
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -42,11 +100,35 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - uses: ./.github/actions/sbom/setup
+
       - name: Release Luna CLI
         uses: ./.github/actions/cli/release
         with:
+          phase: packages
           release-type: ${{ needs.verify.outputs.release-type }}
           version: ${{ needs.verify.outputs.version }}
           run-id: ${{ github.run_id }}
           nuget-user: ${{ secrets.NUGET_USER }}
           dry-run: 'false'
+
+      - id: state
+        run: echo "published=${LUNA_ALREADY_PUBLISHED:-false}" >> "$GITHUB_OUTPUT"
+
+      - name: Stage archives and notes for the final GitHub release
+        if: ${{ needs.verify.outputs.release-type == 'stable' && env.LUNA_ALREADY_PUBLISHED != 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: github-assets
+          path: |
+            release-staging/distributions/*
+            release-staging/CHANGELOG.md
+            release-staging/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ env.LUNA_ALREADY_PUBLISHED != 'true' }}
+        with:
+          name: cli-inventories
+          path: sbom/production
+          if-no-files-found: error
