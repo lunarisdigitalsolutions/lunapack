@@ -15,3 +15,54 @@ Keep a pack's downstream dependency declarations distinct from its shipped
 contents. Validate BOMs before publishing and produce separate license and
 vulnerability reports with Trivy. Findings are report-only; missing license
 evidence and scanner failures must be visible in the reports.
+
+## Where to look
+
+- A tag release publishes `production.cdx.json` and its constituent inventories
+  as GitHub release assets. The five CLI archives, npm packages and NuGet tools
+  contain `bom.cdx.json`. In a RID-specific NuGet tool it sits beside the
+  executable. The wrapper lists the platform packages as optional dependencies.
+- GHCR keeps the Buildx attestation. The CycloneDX OCI attachment identifies
+  the pushed image digest and includes both Ubuntu packages and the Linux x64
+  application inventory.
+- Pages serves `/bom.cdx.json`. The pack workflow retains `pack-inventory` as
+  an artifact. There is currently no separate pack publication step.
+- In a CLI release run, download `distribution-inventories` for both scopes and
+  `inventory-reports` for the raw Trivy JSON, package coverage, license evidence
+  and execution status. A NuGet preview includes the five RIDs and NuGet
+  wrapper, with no npm wrapper or image. The website and catalog are rebuilt
+  from the release commit, which can differ from the live Pages deployment.
+- A Pages run audits its own website and catalog snapshot, without borrowing a
+  CLI inventory from another run. The weekly scan uses the latest stable
+  release's production asset. Development inventories and reports stay in
+  Actions artifacts, subject to repository retention and access settings.
+
+## Evidence and limits
+
+The NativeAOT inventory records the executable hash and matches runtime assets
+in the RID restore target to the compiler response file. Native assets and the
+NativeAOT runtime pack are included conservatively. Restore-only packages are
+listed separately. This cannot prove which methods survived trimming or which
+system libraries will be loaded on a user's machine.
+
+The website uses client chunk resources and emitted asset paths, including
+fonts. The remaining installed packages form the website build inventory.
+This does not identify third-party code copied into an unrelated source file.
+The pack catalog covers tracked files in non-draft versions and exact local
+pack references. Check `unresolved-packs.json` for consumer hooks, dependency
+templates, unresolved references and suspected vendor files. Consumer scripts
+are never executed to resolve their inputs. Standalone CI and local tools are
+recorded at their direct pins. Update `scripts/sbom/rollup.py` when CI tool
+versions change. Lockfile graphs reflect the runner's installed platforms.
+
+Trivy can omit generic, GitHub and OCI identifiers. Review the coverage lists
+alongside findings. A listed package does not guarantee advisory coverage.
+License expressions are retained verbatim, and multiple declarations require
+review. Missing file-level licenses can include files covered by a pack license.
+Scanner execution errors and empty coverage fail the audit job independently
+of publication. Schema, graph, payload and revision errors stop the affected
+inventory step. A failed late step can leave earlier channels published.
+
+Run `python3 -B -m unittest discover scripts/sbom` with CycloneDX CLI 0.27.2
+on `PATH` for graph, staged-package and reporting tests. The CLI distribution
+test suite checks workflow boundaries without generating inventories on PRs.
