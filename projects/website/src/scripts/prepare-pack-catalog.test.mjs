@@ -61,6 +61,27 @@ test('publishes the latest released version and links dependency-only packs both
   assert.deepEqual(part.usedBy, ['starter-example'])
 })
 
+test('links every pack to the source folder of the displayed release', () => {
+  const packs = generatePackCatalog(
+    [
+      release('starter-example', {
+        version: '1.2.0',
+        dependencies: [dependency('part')]
+      }),
+      release('starter-example', { version: '2.0.0', draft: true }),
+      release('part', { directInstallable: false })
+    ],
+    guidance,
+    new Set()
+  )
+  const folder =
+    'https://github.com/lunarisdigitalsolutions/lunapack/tree/main/projects/packs'
+  assert.deepEqual(
+    packs.map(({ sourceUrl }) => sourceUrl),
+    [`${folder}/part/1.0.0`, `${folder}/starter-example/1.2.0`]
+  )
+})
+
 test('takes required inputs through the graph and keeps conditional inputs in the table', () => {
   const root = release('starter-example', {
     parameters: { tier: { type: 'enum', default: 'foundational' } },

@@ -163,6 +163,9 @@
   margin: 0;
 }
 
-.reference {
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
   margin-block-start: 1rem;
 }

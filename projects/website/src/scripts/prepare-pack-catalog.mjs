@@ -23,8 +23,11 @@ const site = fileURLToPath(new URL('../', import.meta.url))
 const references = fileURLToPath(
   new URL('../../../../docs/developer/packs/reference/packs/', import.meta.url)
 )
-const sourceCommand =
-  'luna sources add github lunapack lunarisdigitalsolutions/lunapack --ref main --path projects/packs'
+const repository = 'lunarisdigitalsolutions/lunapack'
+const ref = 'main'
+const packsPath = 'projects/packs'
+const sourceCommand = `luna sources add github lunapack ${repository} --ref ${ref} --path ${packsPath}`
+const packsUrl = `https://github.com/${repository}/tree/${ref}/${packsPath}`
 
 export function installArguments(pack, examples) {
   return [
@@ -84,6 +87,7 @@ export function generatePackCatalog(releases, guidance, referenceIds) {
       whenToUse,
       directInstallable: pack.directInstallable,
       composite: isComposite(pack),
+      sourceUrl: `${packsUrl}/${pack.id}/${pack.version}`,
       sourceCommand: pack.directInstallable ? sourceCommand : null,
       installCommand: pack.directInstallable
         ? installCommand(pack, examples)
