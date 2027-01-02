@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { it } from 'node:test'
 
@@ -312,6 +313,10 @@ it(
       'nested/.prettierrc.json': '{}\n',
       'nested/code.json': cleanJson
     })
+    writeFileSync(
+      join(ws.root, '.editorconfig'),
+      '[*.json]\nindent_style = tab\n'
+    )
     ws.run('git', ['add', '--all'])
     commit(ws, 'Seed repository formatting rules')
     ws.install(pack)
