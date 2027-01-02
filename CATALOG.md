@@ -6,8 +6,8 @@ The packs that LunaPack maintains in `projects/packs`. See [Pack scope, taxonomy
 
 This file is generated from the pack manifests. Run `node scripts/packs/generate-catalog.mjs` after you change a manifest.
 
-- Packs: 125 (134 releases)
-- Composites: 74
+- Packs: 126 (135 releases)
+- Composites: 75
 - Parts: 51
 - Not directly installable: 9
 
@@ -37,7 +37,9 @@ A composite depends on other packs and installs them together.
 
 ### Adopt composites
 
-No pack uses the `adopt-` prefix yet.
+| Pack            | Latest version | Description                                                                                                                         | Role      | Directly installable | Dependencies                                                |
+| --------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------------- | ----------------------------------------------------------- |
+| `adopt-hygiene` | 1.0.0          | Introduce read-only formatting checks, a Husky pre-commit step, and repository guidance without taking over existing configuration. | Composite | Yes                  | `repository-blame-ignore@1.0.0`, `agent-instructions@1.0.0` |
 
 ### Other composites
 

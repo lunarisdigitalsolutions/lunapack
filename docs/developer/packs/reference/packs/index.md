@@ -19,6 +19,11 @@ foundations and single packs, and adds no file of its own.
 - [`starter-dotnet-library`](starter-dotnet-library.md): a .NET library with
   unit tests, coverage, GitHub checks and an optional NuGet release.
 
+## Adoption
+
+- [`adopt-hygiene`](adopt-hygiene.md): introduce formatting checks, a Husky
+  hook, and shared agent guidance in a repository with existing files.
+
 ## .NET repositories
 
 - [dotnet-repository](dotnet-repository.md): .NET 10 repository setup.

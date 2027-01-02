@@ -1,0 +1,5 @@
+# BEGIN Lunapack adopt-hygiene
+# Use LF for the adoption checks. Keep the existing rules for project files.
+eng/hygiene/check-format.mjs text eol=lf
+eng/tasks/lint.d/15-adopt-hygiene.ps1 text eol=lf
+# END Lunapack adopt-hygiene
