@@ -15,11 +15,25 @@ concurrency:
 
 jobs:
   codeql:
-    name: Analyze with CodeQL
-    runs-on: ubuntu-latest
+    name: Analyze ${{ matrix.language }} with CodeQL
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Replace this row with one row per supported repository language.
+          - language: configure-codeql-language
+            build-mode: none
+            runner: ubuntu-latest
 
     steps:
+      - name: Require explicit language coverage
+        if: matrix.language == 'configure-codeql-language'
+        run: |
+          echo '::error::Replace the placeholder in the CodeQL matrix with one row per supported repository language.'
+          exit 1
+
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,9 +41,11 @@ jobs:
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
-
-      - name: Build languages that require a build
-        uses: github/codeql-action/autobuild@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
 
       - name: Analyze and report findings
         uses: github/codeql-action/analyze@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

@@ -49,31 +49,58 @@ test(
       '.gitignore': '/local/\n',
       'eng/security/iac-suppressions.json': '[]\n'
     })
-    const { install, read, exists, run, uninstall } = workspace
+    const { install, read, write, exists, run, uninstall } = workspace
+    install('foundation-security')
+    install('azure-bicep-lint')
     for (const pack of [
-      'foundation-security',
-      'azure-bicep-lint',
       'security-sast',
       'security-container-scan',
       'security-iac-scan',
       'security-sbom-artifact'
-    ])
+    ]) {
+      run(process.env.LUNA_CLI, ['validate', `${pack}@1.0.0`])
       install(pack)
+    }
 
     const sast = read('.github/workflows/security-sast.yml')
     assert.match(sast, /pull_request:/)
     assert.match(sast, /security-events: write/)
-    for (const step of ['init', 'autobuild', 'analyze']) {
+    for (const step of ['init', 'analyze']) {
       assert.match(
         sast,
         new RegExp(`github/codeql-action/${step}@[a-f0-9]{40}`)
       )
     }
+    assert.match(
+      sast,
+      /if: matrix.language == 'configure-codeql-language'[\s\S]+exit 1/
+    )
+    assert.match(sast, /languages: \$\{\{ matrix\.language \}\}/)
+    assert.match(sast, /build-mode: \$\{\{ matrix\.build-mode \}\}/)
+    assert.match(sast, /category: \/language:\$\{\{ matrix\.language \}\}/)
+    const sampleMatrix = ['csharp', 'java-kotlin', 'javascript-typescript'].map(
+      (language) =>
+        [
+          `          - language: ${language}`,
+          `            build-mode: ${language === 'javascript-typescript' ? 'none' : 'autobuild'}`,
+          '            runner: ubuntu-latest'
+        ].join('\n')
+    )
+    const configuredSast = sast.replace(
+      /^ {10}- language: configure-codeql-language\n {12}build-mode: none\n {12}runner: ubuntu-latest$/m,
+      sampleMatrix.join('\n')
+    )
+    assert.notEqual(configuredSast, sast)
+    write('.github/workflows/security-sast-configured.yml', configuredSast)
     const iac = read('.github/workflows/security-iac-scan.yml')
     assert.match(iac, /pull_request:/)
     assert.match(iac, /sha256sum --check/)
     assert.match(iac, /eng\/security\/iac-scan\.ps1/)
-    for (const workflow of ['security-sast', 'security-iac-scan']) {
+    for (const workflow of [
+      'security-sast',
+      'security-sast-configured',
+      'security-iac-scan'
+    ]) {
       if (process.env.ACTIONLINT) {
         run(process.env.ACTIONLINT, [
           '-shellcheck=',
