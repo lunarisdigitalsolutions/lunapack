@@ -14,28 +14,41 @@ luna install adopt-hygiene@1.0.0
 ## Set up the tools
 
 Use the repository's existing Node.js installation, Prettier configuration,
-and package manager. If the repository already pins Prettier and Husky,
-restore those dependencies. For a repository with no Node package manifest,
-create a private `package.json` first. With npm 11.21.3 or later, add the tools
-that are missing (omit the package and version for any tool you already pin):
+and package manager. The checker requires `package.json` and
+`node_modules/prettier` at the Git repository root. A nested application can
+keep its own manifest; use a private root `package.json` for the shared tool
+if there is no root manifest already. Restore the tools you already pin or,
+with npm 11.21.3 or later, add the missing tools from the root:
 
 ```shell
 npm install --save-dev --save-exact --min-release-age=5 prettier@3.10.3 husky@9.1.7
 ```
 
-Keep the existing `prepare` command, if any. If you already use Husky, its
-pre-commit hook can run the new section immediately. Otherwise, add Husky to
-your dependency-restore workflow. With no existing hook manager to preserve,
-activate it for this clone using `npm exec --no -- husky`. If you already use
-another hook manager, call the check from that hook instead:
+Keep the existing `prepare` command, if any. If you are adding Husky, include
+it in your dependency-restore workflow. With no existing hook manager to
+preserve, activate it for this clone using `npm exec --no -- husky`.
+
+### Verify the pre-commit hook
+
+Luna appends a new marked section to `.husky/pre-commit`. It cannot place it
+before an existing `exit 0` or other early exit. If the hook can exit early
+or rewrite staged files, move the entire marked `adopt-hygiene` section to
+the start of the hook body, below any shebang. Keep a copy of the hook as
+installed so you can undo the move before uninstalling. With another hook
+manager, call `node eng/hygiene/check-format.mjs --hook` before those steps
+and propagate its exit status unchanged.
+
+From a clean checkout with Git 2.36 or later, run:
 
 ```shell
-node eng/hygiene/check-format.mjs --hook
+node eng/hygiene/check-format.mjs --verify-hook
 ```
 
-When an existing Husky hook exits early, make sure the new check is called
-before that exit. Existing hooks can still fail or format files according to
-their own configuration.
+Verification runs the configured Git pre-commit hook and checks that it
+returns the checker's deliberate failure status. Other hook commands can
+run during verification, so use a checkout with no staged work. Repeat
+verification after changing hook wiring. A successful probe confirms the
+hook connection; your rollout mode still decides what blocks a commit.
 
 ## What version 1.0.0 installs
 
@@ -73,11 +86,15 @@ No-regression tracks findings by file path. Editing an already noncompliant
 file is allowed; a renamed file is new at its destination. Delete files as
 usual: the checker only considers files still in the index.
 
-The checker uses Prettier's supported formats, project configuration,
-`.editorconfig`, `.gitignore`, and `.prettierignore`. It reads the **staged
-file content** from Git, with formatting rules from the working tree. Stage
-the changes you want to check. Unstaged edits to the files being checked, new
-untracked files, symlinks, and submodules are outside the check.
+The checker reads **staged file content** from Git. In enforcing modes, the
+root `.gitignore` and `.prettierignore` and the Prettier and `.editorconfig`
+rule files in ancestor directories of checked files must match the Git index.
+Stage new or changed rule files before enforcing. The check stops on a
+missing, untracked, or partially staged rule file rather than using local-only
+rules. Report mode can preview local rules. Executable configs and plugins
+run as part of the installed formatter; keep any inputs they load in sync
+with the checked-out revision. Ordinary unstaged edits and untracked source
+files, symlinks, and submodules are outside the formatting check.
 
 Try a different mode without changing the installed default:
 
@@ -105,6 +122,11 @@ record its final commit ID in `.git-blame-ignore-revs`. You can enable blame
 exclusions locally with `git config --local blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 ## Uninstall
+
+If you moved the managed hook section, put it back in its original place
+and check that the hook matches its installed content. Luna rejects removal
+from a modified managed file. Remove any invocation you added to another
+dispatcher before deleting the check.
 
 ```shell
 luna uninstall adopt-hygiene
