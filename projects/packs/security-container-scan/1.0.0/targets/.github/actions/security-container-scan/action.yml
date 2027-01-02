@@ -1,0 +1,14 @@
+name: Scan built container image
+description: Scan a local Docker image for high and critical vulnerabilities.
+inputs:
+  image:
+    description: Name, tag, or ID of a Docker image built in this job.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Scan operating system and application packages
+      shell: pwsh
+      env:
+        SCAN_IMAGE: ${{ inputs.image }}
+      run: ./eng/security/container-scan.ps1 -Image $env:SCAN_IMAGE

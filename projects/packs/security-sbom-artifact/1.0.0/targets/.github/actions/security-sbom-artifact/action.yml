@@ -1,0 +1,25 @@
+name: Keep build SBOM
+description: Generate and upload a CycloneDX SBOM for this job's built files.
+inputs:
+  build-directory:
+    description: Nonempty build output directory relative to the repository root.
+    required: true
+  name:
+    description: Unique name for the build artifact's SBOM.
+    default: application
+runs:
+  using: composite
+  steps:
+    - name: Generate the SBOM
+      shell: pwsh
+      env:
+        SBOM_BUILD_DIRECTORY: ${{ inputs.build-directory }}
+        SBOM_NAME: ${{ inputs.name }}
+      run: ./eng/tasks/build.d/90-sbom.ps1 -BuildDirectory $env:SBOM_BUILD_DIRECTORY -Name $env:SBOM_NAME
+
+    - name: Keep the SBOM with this build
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}-sbom
+        path: artifacts/sbom/${{ inputs.name }}.cdx.json
+        if-no-files-found: error

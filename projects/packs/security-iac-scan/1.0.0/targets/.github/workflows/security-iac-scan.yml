@@ -1,0 +1,47 @@
+name: Infrastructure security scan
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-iac-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Scan infrastructure definitions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Trivy and Bicep
+        shell: bash
+        run: |
+          set -euo pipefail
+          scanner="$(mktemp -d "$RUNNER_TEMP/iac-tools.XXXXXX")"
+          cd "$scanner"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output trivy.tar.gz \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          curl --fail --silent --show-error --location --retry 3 \
+            --output bicep \
+            https://github.com/Azure/bicep/releases/download/v0.50.24/bicep-linux-x64
+          sha256sum --check <<'CHECKSUMS'
+          c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz
+          34ed5bae619f0f3ed2a131ea8b297a4a7236ca848ff31118a36732b52885a01f  bicep
+          CHECKSUMS
+          tar -xzf trivy.tar.gz trivy
+          chmod +x bicep
+          echo "$scanner" >> "$GITHUB_PATH"
+
+      - name: Scan Terraform and ARM definitions
+        shell: pwsh
+        run: ./eng/security/iac-scan.ps1

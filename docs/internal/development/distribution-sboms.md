@@ -9,6 +9,11 @@ NuGet previews. Embed the production SBOM in each distribution or attach it to
 the image digest. Keep the development SBOM in GitHub Actions artifacts. A
 repo-wide inventory must use inputs from the same commit.
 
+The [`security-sbom-artifact`](../../developer/packs/reference/packs/security-sbom-artifact.md)
+pack targets projects consuming LunaPack. It inventories a staged build
+directory and retains the result in that project's build. The LunaPack
+distribution workflows continue to assemble package- and image-specific inventories.
+
 Use the CycloneDX npm and .NET generators for the resolved package graphs, and
 check those graphs against the contents of the native CLI and website outputs.
 Keep a pack's downstream dependency declarations distinct from its shipped

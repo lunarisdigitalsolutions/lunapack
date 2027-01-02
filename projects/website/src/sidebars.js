@@ -248,6 +248,10 @@ const sidebars = {
                 'packs/reference/packs/security-dependency-scan',
                 'packs/reference/packs/security-license-check',
                 'packs/reference/packs/security-disclosure',
+                'packs/reference/packs/security-sast',
+                'packs/reference/packs/security-container-scan',
+                'packs/reference/packs/security-iac-scan',
+                'packs/reference/packs/security-sbom-artifact',
                 {
                   type: 'category',
                   label: 'GitHub workflows',
