@@ -127,7 +127,9 @@ export default function PackDetail({ pack }) {
           <Tags tags={pack.tags} />
           <p className={styles.links}>
             {pack.reference && (
-              <Link to={pack.reference}>Read the pack reference</Link>
+              <>
+                <Link to={pack.reference}>Read the pack reference</Link>{' '}
+              </>
             )}
             <Link to={pack.sourceUrl}>View the pack source on GitHub</Link>
           </p>
