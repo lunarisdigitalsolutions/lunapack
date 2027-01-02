@@ -608,6 +608,21 @@ Run the relevant suites under `scripts/packs/tests/` with `node --test`:
   the repository starter and an existing testing foundation. It also needs npm
   and downloads actionlint and zizmor. It never changes GitHub settings.
 
+## Security scan and SBOM packs
+
+Run `node --test scripts/packs/tests/security-scans.test.mjs` with `LUNA_CLI`
+and PowerShell 7. Set `ACTIONLINT` to the actionlint executable to check the
+installed workflows, a configured CodeQL matrix, and the documented consumer
+build workflow. The consumer example uses the actions from the installed packs
+and checks the image gate and SBOM wiring without pushing an image.
+
+The IaC cases use scanner stubs to verify the exit contract, report shape,
+coverage records, and exact exceptions. When changing the Trivy pin or coverage
+logic, also run the installed script with real pinned Trivy and Bicep against
+clean Terraform (including a local module and `.tf.json`), ARM, and output-only
+Bicep files. Trivy 0.77.0 reports successful Terraform parses in its debug log
+and scans by root module; ARM coverage is reported per input template.
+
 ## Continuous integration
 
 The `PR: Packs` and `Packs: Validate` workflows run the catalog check as a

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { symlinkSync } from 'node:fs'
+import { readFileSync, symlinkSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 
@@ -124,6 +124,46 @@ test(
     uninstall('security-sbom-artifact')
     assert.match(read('.gitignore'), /\/local\//)
     assert.doesNotMatch(read('.gitignore'), /\/artifacts\/sbom\//)
+  }
+)
+
+test(
+  'documented build keeps the staged SBOM and scans the image before publishing',
+  { skip: skipWithoutLuna },
+  (t) => {
+    const workspace = createWorkspace(t)
+    const { install, exists, write, run } = workspace
+    install('security-container-scan')
+    install('security-sbom-artifact')
+
+    const page = readFileSync(
+      new URL(
+        '../../../docs/developer/packs/reference/packs/security-container-scan.md',
+        import.meta.url
+      ),
+      'utf8'
+    )
+    const workflow = page.match(/```yaml\n([\s\S]+?)\n```/)?.[1]
+    assert.ok(workflow, 'Expected a complete YAML build wiring example')
+    assert.match(
+      workflow,
+      /run: \.\/eng\/build\.sh "\$BUILD_OUTPUT"[\s\S]+name: my-app\s+path: \$\{\{ env\.BUILD_OUTPUT \}\}[\s\S]+uses: \.\/\.github\/actions\/security-sbom-artifact\s+with:\s+build-directory: \$\{\{ env\.BUILD_OUTPUT \}\}\s+name: my-app/
+    )
+    assert.match(
+      workflow,
+      /docker buildx build --load --tag "\$IMAGE" \.[\s\S]+uses: \.\/\.github\/actions\/security-container-scan\s+with:\s+image: \$\{\{ env\.IMAGE \}\}[\s\S]+if: github.event_name == 'push' && github.ref == 'refs\/heads\/main'\s+run: docker push "\$IMAGE"/
+    )
+    for (const [, action] of workflow.matchAll(
+      /uses: (\.\/\.github\/actions\/[a-z-]+)/g
+    )) {
+      assert.ok(exists(`${action}/action.yml`), action)
+    }
+    assert.doesNotMatch(workflow, /continue-on-error|always\(\)|--push/)
+    if (process.env.ACTIONLINT) {
+      const path = '.github/workflows/build-wiring-example.yml'
+      write(path, workflow)
+      run(process.env.ACTIONLINT, ['-shellcheck=', path])
+    }
   }
 )
 

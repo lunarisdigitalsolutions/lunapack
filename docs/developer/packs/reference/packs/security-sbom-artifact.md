@@ -29,8 +29,9 @@ relying on it as release evidence.
 
 ## Keep it with a GitHub build
 
-After checkout, installing Trivy and staging the artifact, add this step to the
-same job:
+**Required:** add this step to the existing build job after checkout, installing
+Trivy and staging the artifact. Use the same staged directory as your build
+artifact upload.
 
 ```yaml
 - uses: ./.github/actions/security-sbom-artifact
@@ -43,6 +44,9 @@ The action uploads `my-app-sbom` to the current workflow run. Retain the matchin
 application artifact with the same build. No SBOM server, publishing credentials,
 deployment, or vulnerability threshold is involved. Review who can download
 the workflow artifacts if component names or versions are sensitive.
+
+See the [complete build wiring example](security-container-scan.md#wire-the-github-build)
+for an application artifact and its SBOM in the same job.
 
 If you already use [`github-publish-nuget`](github-publish-nuget.md), its
 workflow generates a NuGet package inventory. Use this pack for a different
