@@ -22,8 +22,12 @@ Locally, install those CLIs on `PATH` and run the script with PowerShell 7:
 
 The script checks `.tf`, `.tf.json`, and ARM deployment template JSON under
 `eng/infrastructure`. It compiles each `.bicep` file separately so each local
-module is available for analysis, and skips tool caches and links. Trivy uses
-the checks bundled with the pinned CLI. No deployment,
+module is available for analysis. It skips tool cache contents and fails on
+links found during discovery rather than following them. Trivy uses the
+checks bundled with the pinned CLI. The script requires a coverage result for
+each ARM template and for each Terraform root module. It also checks that
+Trivy successfully parsed each Terraform file during a covered module scan.
+This applies to clean and output-only definitions too. No deployment,
 Terraform initialization, or cloud sign-in is needed. A Bicep build can restore
 referenced registry modules; provide the normal build access for those modules.
 The scan does not evaluate ARM expressions or traverse resources inside nested
@@ -32,7 +36,7 @@ checks the Bicep source and its linter rules.
 
 Exit code `0` means there were no blocking findings or no supported files,
 `1` means at least one unsuppressed high or critical finding, and `2` means the
-policy could not be read, compilation failed, or scanning failed. The log shows
+policy could not be read, compilation failed, or scan coverage is missing. The log shows
 the rule ID, severity, and path without the raw source excerpts.
 
 ## Suppress a finding

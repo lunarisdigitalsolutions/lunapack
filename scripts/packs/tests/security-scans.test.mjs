@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { symlinkSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 
@@ -188,6 +189,11 @@ test(
       "output example string = 'world'\n"
     )
     write('eng/infrastructure/tf/main.tf', '# local fixture\n')
+    write('eng/infrastructure/tf/extra.tf.json', '{}\n')
+    write(
+      'eng/infrastructure/template.json',
+      '{"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#","resources":[]}'
+    )
     write(
       'tools/scripts/bicep.ps1',
       `
@@ -201,10 +207,53 @@ test(
       'tools/scripts/trivy.ps1',
       `
     $args -join ' ' | Add-Content -LiteralPath $env:SCANNER_LOG
-    if (-not (Test-Path -LiteralPath (Join-Path $args[-1] 'definitions/tf/main.tf'))) { exit 1 }
-    if (-not (Test-Path -LiteralPath (Join-Path $args[-1] 'compiled/modules storage/one.bicep.json'))) { exit 1 }
+    $type = $args[([array]::IndexOf($args, '--misconfig-scanners') + 1)]
     $output = $args[([array]::IndexOf($args, '--output') + 1)]
-    Set-Content -LiteralPath $output -Value '{"SchemaVersion":2,"Results":[{"Target":"compiled/modules storage/one.bicep.json","Misconfigurations":[{"ID":"AZU-0001","Severity":"HIGH","Status":"FAIL","Message":"raw fixture details"}]}]}'
+    $marker = @{ ID = 'LUNA-COVERAGE-001'; Severity = 'LOW'; Status = 'PASS' }
+    $report = @{ SchemaVersion = 2; Trivy = @{ Version = '0.77.0' }; ArtifactType = 'filesystem' }
+    if ($type -eq 'terraform') {
+      if (-not (Test-Path -LiteralPath (Join-Path $args[-1] 'tf/main.tf'))) { exit 1 }
+      Write-Output '2027-01-01T10:00:00Z INFO [terraform scanner] Scanning root module file_path="tf"'
+      Write-Output '2027-01-01T10:00:00Z DEBUG [terraform parser] Added file module="root" file_path="tf/main.tf"'
+      if ($env:TEST_REPORT -ne 'partial-module') {
+        Write-Output '2027-01-01T10:00:00Z DEBUG [terraform parser] Added file module="root" file_path="tf/extra.tf.json"'
+      }
+      if ($env:TEST_REPORT -eq 'scanner-error') {
+        Write-Output '2027-01-01T10:00:00Z ERROR [terraform parser] Error parsing file cause="raw fixture details"'
+      }
+      $report.Results = @(@{ Target = 'tf'; Class = 'config'; Type = $type; Misconfigurations = @($marker) })
+    }
+    else {
+      if (-not (Test-Path -LiteralPath (Join-Path $args[-1] 'compiled/modules storage/one.bicep.json'))) { exit 1 }
+      $report.Results = @(
+        foreach ($target in 'compiled/main.bicep.json', 'compiled/modules storage/one.bicep.json', 'templates/template.json') {
+          @{ Target = $target; Class = 'config'; Type = $type; Misconfigurations = @($marker) }
+        }
+      )
+      if ($env:TEST_REPORT -ne 'clean') {
+        $report.Results[1].Misconfigurations += @{ ID = 'AZU-0001'; Severity = 'HIGH'; Status = 'FAIL'; Message = 'raw fixture details' }
+      }
+      switch ($env:TEST_REPORT) {
+        'schema-only' { $report = @{ SchemaVersion = 2 } }
+        'empty' { $report.Results = @() }
+        'partial' { $report.Results = @($report.Results[0], $report.Results[1]) }
+        'unknown-target' { $report.Results[2].Target = '../template.json' }
+        'wrong-scanner' { $report.Results[2].Type = 'terraform' }
+        'malformed-result' { $report.Results[2].Misconfigurations = $marker }
+        'malformed-finding' { $report.Results[1].Misconfigurations[1].Status = 'UNEXPECTED' }
+        'missing-marker' { $report.Results[1].Misconfigurations = @($report.Results[1].Misconfigurations[1]) }
+      }
+    }
+    foreach ($result in $report.Results) {
+      $result.MisconfSummary = @{
+        Successes = @($result.Misconfigurations | Where-Object Status -CEQ 'PASS').Count
+        Failures = @($result.Misconfigurations | Where-Object Status -CEQ 'FAIL').Count
+      }
+    }
+    if ($env:TEST_REPORT -eq 'partial-findings' -and $type -eq 'azure-arm') {
+      $report.Results[1].Misconfigurations = @($marker)
+    }
+    $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $output
   `
     )
     const result = scan(1)
@@ -216,8 +265,27 @@ test(
     )
     assert.match(
       read('scanner.log'),
-      /config .*--ignorefile=.*--misconfig-scanners azure-arm[, ]terraform/
+      /config .*--ignorefile=.*--misconfig-scanners terraform/
     )
+    assert.match(read('scanner.log'), /--misconfig-scanners azure-arm/)
+    assert.match(scan(0, { TEST_REPORT: 'clean' }), /Scanned 5/)
+    for (const invalid of [
+      'schema-only',
+      'empty',
+      'partial',
+      'partial-module',
+      'partial-findings',
+      'unknown-target',
+      'wrong-scanner',
+      'malformed-result',
+      'malformed-finding',
+      'missing-marker',
+      'scanner-error'
+    ]) {
+      const output = scan(2, { TEST_REPORT: invalid })
+      assert.match(output, /IaC scan failed/)
+      assert.doesNotMatch(output, /raw fixture details/)
+    }
 
     const exception = {
       id: 'AZU-0001',
@@ -245,5 +313,33 @@ test(
     scan(2, { TEST_BICEP_FAIL: '1' })
     write('eng/infrastructure/tf/main.tf', '# trivy:ignore:AZU-0001\n')
     assert.match(scan(2), /inline suppressions/i)
+  }
+)
+
+test(
+  'IaC discovery rejects linked definitions and directories before scanning',
+  { skip: skipWithoutLuna },
+  (t) => {
+    const workspace = createWorkspace(t)
+    const { install, write, cwd } = workspace
+    install('security-iac-scan')
+    write('outside/example.tf', '# local fixture\n')
+    write('eng/infrastructure/.keep', '')
+    const scan = () =>
+      runScript(workspace, 'eng/security/iac-scan.ps1', [], {}, 2)
+
+    if (process.platform !== 'win32') {
+      symlinkSync(
+        join(cwd, 'outside', 'example.tf'),
+        join(cwd, 'eng/infrastructure/linked.tf')
+      )
+      assert.match(scan(), /must not contain links: "linked.tf"/)
+    }
+    symlinkSync(
+      join(cwd, 'outside'),
+      join(cwd, 'eng/infrastructure/linked-directory'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+    assert.match(scan(), /must not contain links/)
   }
 )
