@@ -58,11 +58,23 @@ when all required terms are allowed. The full declared license list remains in
 The advisory PR check compares npm and CLI NuGet lockfiles and the repository's
 .NET tool manifest with the PR base. New packages and upgraded versions are
 checked against npm and NuGet.org metadata; private or unverifiable sources
-need review. The check creates or updates one bot comment for exceptions and
-updates that comment if later changes resolve them. It reads Git objects as
-data and does not run PR code, restore packages, generate an SBOM, or perform a
-vulnerability scan. Neither the PR license findings nor CI findings block a
-release. Scanner execution errors and empty coverage still fail the CI audit.
+need review. From the PR's **Checks** tab, open **PR: Dependency Licenses** and
+select **Summary** to see **New and upgraded dependency licenses** or an
+incomplete-review notice if checkout or scanning fails. A cancellation or hard
+job timeout can prevent that notice from appearing.
+
+Keep the check advisory and non-required. As written, it runs on `pull_request`
+with read-only contents access and no repository secrets, uses the script and
+policy from the exact base commit, and reads lockfiles from the verified head
+as Git objects without executing head code. A PR can change the workflow
+definition, so review changes to the workflow, scanner, and policy before
+merging. See [the decision record](../architecture/adr/0140-report-pr-dependency-licenses-in-the-actions-summary.md)
+for the fork and same-repository distinction.
+
+The workflow does not post PR comments, restore packages, generate an SBOM, or
+perform a vulnerability scan. Neither the PR license findings nor CI findings
+block a release. Scanner execution errors and empty coverage still fail the
+CI audit.
 
 ## Publication and retries
 

@@ -1,13 +1,12 @@
 name: 'PR: Dependency Licenses'
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
   group: dependency-licenses-${{ github.event.pull_request.number }}
@@ -19,39 +18,47 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      # Only the base is checked out. The head is fetched as Git objects for the
-      # trusted script to read. Do not run builds, installs or scripts from it.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      # The PR can change this workflow. Keep this check advisory and review
+      # changes to the workflow and scanner before merging.
+      - name: Check out the pull request base
+        id: base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        continue-on-error: true
+        timeout-minutes: 2
         with:
           ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
 
       - name: Compare dependency lockfiles
         id: review
+        if: steps.base.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if ! git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head"; then
-            echo 'Dependency license review incomplete: could not fetch the pull request.' >> "$GITHUB_STEP_SUMMARY"
+          checked_out_sha=$(git rev-parse HEAD)
+          if [[ "$checked_out_sha" != "$BASE_SHA" ]]; then
+            echo 'The checkout does not match the pull request base.' >&2
             exit 1
           fi
-          if [[ $(git rev-parse FETCH_HEAD) != "$HEAD_SHA" ]]; then
+          # Fetch only Git objects. Do not check out or execute code from the head.
+          git fetch --no-tags --no-recurse-submodules --depth=1 origin "refs/pull/$PR_NUMBER/head"
+          fetched_sha=$(git rev-parse FETCH_HEAD)
+          if [[ "$fetched_sha" != "$HEAD_SHA" ]]; then
             echo 'Dependency license review skipped: a newer head is available.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if ! python3 scripts/sbom/pr_licenses.py review "$BASE_SHA" "$HEAD_SHA" "$RUNNER_TEMP/license-comment.md"; then
-            echo 'Dependency license review incomplete. Check the step log.' >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          echo 'ready=true' >> "$GITHUB_OUTPUT"
+          # The old base script also writes a comment draft. Discard it while
+          # that version is still on main; the report goes to the summary.
+          python3 scripts/sbom/pr_licenses.py review "$BASE_SHA" "$HEAD_SHA" /dev/null
 
-      - name: Update dependency license comment
-        if: ${{ steps.review.outputs.ready == 'true' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 scripts/sbom/pr_licenses.py publish "$PR_NUMBER" "$HEAD_SHA" "$RUNNER_TEMP/license-comment.md"
+      - name: Report incomplete review
+        if: ${{ !cancelled() && (steps.base.outcome == 'failure' || steps.review.outcome == 'failure') }}
+        shell: bash
+        run: |
+          printf '## Dependency license review incomplete\n\n%s\n' \
+            'Check the base checkout and lockfile comparison logs for details.' >> "$GITHUB_STEP_SUMMARY"
