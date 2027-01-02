@@ -196,6 +196,13 @@ runs:
         ACTIONLINT: ${{ runner.temp }}/actionlint/actionlint
       run: node --test scripts/packs/tests/foundation-security.test.mjs
 
+    - name: Test the static, image and infrastructure scans and build SBOM
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+        ACTIONLINT: ${{ runner.temp }}/actionlint/actionlint
+      run: node --test scripts/packs/tests/security-scans.test.mjs
+
     # The governance test downloads actionlint and zizmor itself, with the
     # script of the pack under test. The scripts that change GitHub settings
     # run against a stand-in for the GitHub CLI.
