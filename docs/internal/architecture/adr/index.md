@@ -143,6 +143,7 @@ Create a new architecture decision record from the [MADR-based template](templat
 | [ADR-0137](0137-keep-packs-directly-installable-by-default.md)                         | Keep maintained packs directly installable unless they have no use of their own.                             |
 | [ADR-0138](0138-fail-dotnet-ci-without-tests-or-reviewed-scripts.md)                   | Fail .NET CI without executed tests or reviewed install scripts, and keep the name `release-notes`.          |
 | [ADR-0139](0139-check-library-packages-before-trusted-publishing.md)                   | Check the .NET library archive and API before a separate NuGet publishing job.                               |
+| [ADR-0140](0140-report-pr-dependency-licenses-in-the-actions-summary.md)               | Report advisory PR dependency licenses in the Actions summary with read-only access.                         |
 
 [adr-0070]: 0070-bind-privileged-workflows-to-trusted-provenance.md
 [adr-0071]: 0071-reject-filesystem-aliases-at-mutation-boundaries.md

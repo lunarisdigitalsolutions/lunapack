@@ -1,5 +1,7 @@
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -7,7 +9,7 @@ from unittest.mock import patch
 from audit import audit
 from bom import component, write
 from license_policy import ALLOWED, DENIED, REVIEW, assess, load_policy
-from pr_licenses import comment_body, findings, publish
+from pr_licenses import findings
 
 
 class LicensePolicyTests(unittest.TestCase):
@@ -53,7 +55,7 @@ class LicensePolicyTests(unittest.TestCase):
                 self.assertNotIn(value, text)
             self.assertIn('CVE-medium', (path / 'reports/production-vuln.json').read_text(encoding='utf8'))
 
-    def test_pr_checks_new_versions_and_updates_only_its_bot_comment(self):
+    def test_pr_checks_new_versions_for_license_exceptions(self):
         before = {('npm', 'upgraded', '1'): True, ('npm', 'unchanged', '1'): True}
         after = {('npm', 'upgraded', '2'): True, ('npm', 'unchanged', '1'): True,
                  ('nuget', 'new', '2'): True, ('npm', 'git', '1'): False}
@@ -63,14 +65,17 @@ class LicensePolicyTests(unittest.TestCase):
             rows = findings('base', 'head')
         self.assertEqual([(row[0], row[1]) for row in rows], [('npm: upgraded@2', DENIED), ('npm: git@1', REVIEW)])
         self.assertEqual(registry.call_count, 2)
-        head = 'ab' * 20
-        body = comment_body(rows, head)
-        comments = [[{'id': 2, 'user': {'login': 'another-user'}, 'body': body},
-                     {'id': 3, 'user': {'login': 'github-actions[bot]'}, 'body': body}]]
+
+    def test_pr_review_writes_only_the_job_summary(self):
+        script = Path(__file__).with_name('pr_licenses.py').resolve()
+        revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'comment.md'
-            path.write_text(body, encoding='utf8')
-            with patch.dict(os.environ, GITHUB_REPOSITORY='example/repo'), \
-                    patch('pr_licenses.gh', side_effect=[{'state': 'open', 'head': {'sha': head}}, comments, {}]) as api:
-                publish('123', head, path)
-        self.assertEqual(api.call_args.args[:3], ('--method', 'PATCH', 'repos/example/repo/issues/comments/3'))
+            path = Path(directory)
+            summary = path / 'summary.md'
+            legacy_output = path / 'comment.md'
+            subprocess.run([sys.executable, '-B', str(script), 'review', revision, revision, str(legacy_output)],
+                           check=True, env={**os.environ, 'GITHUB_STEP_SUMMARY': str(summary)})
+            report = summary.read_text(encoding='utf8')
+            self.assertIn('## New and upgraded dependency licenses', report)
+            self.assertIn('No new dependency license exceptions found.', report)
+            self.assertFalse(legacy_output.exists())

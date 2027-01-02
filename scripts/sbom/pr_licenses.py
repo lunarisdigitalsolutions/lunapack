@@ -3,7 +3,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
@@ -14,7 +13,6 @@ import xml.etree.ElementTree as ET
 from license_policy import ALLOWED, REVIEW, assess, license_table, load_policy
 
 
-MARKER = '<!-- lunapack:dependency-license-review -->'
 NPM_LOCKS = {'package-lock.json', 'projects/website/package-lock.json'}
 PACKAGE_NAME = re.compile(r'(?:@[a-z0-9._-]+/)?[a-z0-9][a-z0-9._-]*', re.I)
 VERSION = re.compile(r'\d[\w.+-]{0,127}', re.ASCII)
@@ -110,58 +108,13 @@ def findings(base, head):
     return sorted(rows, key=lambda row: (-row[1], row[0].lower()))
 
 
-def comment_body(rows, head):
-    intro = f'{MARKER}\n## Dependency license review\n\nHead: `{head[:12]}`. Advisory only.\n\n'
-    if not rows:
-        return intro + 'No new dependency license exceptions found.'
-    header, divider, *entries = license_table([(name[:300], status, evidence[:500])
-                                               for name, status, evidence in rows[:50]])
-    lines = [intro, header, divider]
-    size = sum(len(line.encode('utf8')) + 1 for line in lines)
-    for entry in entries:
-        size += len(entry.encode('utf8')) + 1
-        if size > 60_000:
-            break
-        lines.append(entry)
-    remaining = len(rows) - (len(lines) - 3)
-    if remaining:
-        lines.extend(['', f'{remaining} more entries are in the Actions job summary.'])
-    return '\n'.join(lines)
-
-
-def gh(*args, body=None):
-    return json.loads(subprocess.check_output(['gh', 'api', *args], input=body))
-
-
-def publish(number, head, path):
-    endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}'
-    pull = gh(f'{endpoint}/pulls/{number}')
-    if pull['state'] != 'open' or pull['head']['sha'] != head:
-        return
-    pages = gh('--paginate', '--slurp', f'{endpoint}/issues/{number}/comments?per_page=100')
-    previous = next((comment['id'] for page in pages for comment in page
-                     if comment['user']['login'] == 'github-actions[bot]'
-                     and comment['body'].startswith(MARKER)), None)
-    body = Path(path).read_text(encoding='utf8')
-    if previous:
-        gh('--method', 'PATCH', f'{endpoint}/issues/comments/{previous}', '--input', '-',
-           body=json.dumps({'body': body}).encode())
-    elif body.endswith('No new dependency license exceptions found.'):
-        return
-    else:
-        gh('--method', 'POST', f'{endpoint}/issues/{number}/comments', '--input', '-',
-           body=json.dumps({'body': body}).encode())
-
-
 if __name__ == '__main__':
-    mode, *args = sys.argv[1:]
-    if mode == 'publish':
-        publish(*args)
-    else:
-        base, head, output = args
-        rows = findings(base, head)
-        summary = ['## New and upgraded dependency licenses', '']
-        summary.extend(license_table(rows) if rows else ['No new dependency license exceptions found.'])
-        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf8') as file:
-            print('\n'.join(summary), file=file)
-        Path(output).write_text(comment_body(rows, head), encoding='utf8')
+    if len(sys.argv) not in (4, 5) or sys.argv[1] != 'review':
+        raise SystemExit('Usage: pr_licenses.py review BASE_SHA HEAD_SHA')
+    # Accept the old comment output argument during the workflow transition.
+    base, head = sys.argv[2:4]
+    rows = findings(base, head)
+    summary = ['## New and upgraded dependency licenses', '']
+    summary.extend(license_table(rows) if rows else ['No new dependency license exceptions found.'])
+    with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf8') as file:
+        print('\n'.join(summary), file=file)

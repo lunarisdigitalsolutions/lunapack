@@ -58,10 +58,13 @@ when all required terms are allowed. The full declared license list remains in
 The advisory PR check compares npm and CLI NuGet lockfiles and the repository's
 .NET tool manifest with the PR base. New packages and upgraded versions are
 checked against npm and NuGet.org metadata; private or unverifiable sources
-need review. The check creates or updates one bot comment for exceptions and
-updates that comment if later changes resolve them. It reads Git objects as
-data and does not run PR code, restore packages, generate an SBOM, or perform a
-vulnerability scan. Neither the PR license findings nor CI findings block a
+need review. From the PR's **Checks** tab, open **PR: Dependency Licenses** and
+select **Summary** to see **New and upgraded dependency licenses**. The report
+is advisory, and the workflow does not post PR comments. It runs on
+`pull_request` with read-only contents access, uses the script and policy from
+the exact base commit, and reads lockfiles from the verified head as Git
+objects. It does not run PR code, restore packages, generate an SBOM, or perform
+a vulnerability scan. Neither the PR license findings nor CI findings block a
 release. Scanner execution errors and empty coverage still fail the CI audit.
 
 ## Publication and retries
