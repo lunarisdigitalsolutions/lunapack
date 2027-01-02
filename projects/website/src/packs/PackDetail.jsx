@@ -125,11 +125,14 @@ export default function PackDetail({ pack }) {
             )}
           </dl>
           <Tags tags={pack.tags} />
-          {pack.reference && (
-            <p className={styles.reference}>
-              <Link to={pack.reference}>Read the pack reference</Link>
-            </p>
-          )}
+          <p className={styles.links}>
+            {pack.reference && (
+              <>
+                <Link to={pack.reference}>Read the pack reference</Link>{' '}
+              </>
+            )}
+            <Link to={pack.sourceUrl}>View the pack source on GitHub</Link>
+          </p>
 
           <section>
             <h2>Installation</h2>
