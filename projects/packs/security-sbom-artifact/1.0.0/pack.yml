@@ -1,0 +1,20 @@
+id: security-sbom-artifact
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Generate a CycloneDX SBOM from a built artifact directory and keep it with the build outputs.
+tags: [security, sbom, cyclonedx, build, trivy]
+managedFiles:
+  - source: targets/eng/tasks/build.d/90-sbom.ps1
+    target: eng/tasks/build.d/90-sbom.ps1
+  - source: targets/.github/actions/security-sbom-artifact/action.yml
+    target: .github/actions/security-sbom-artifact/action.yml
+  - source: fragments/.gitignore/security-sbom-artifact.gitignore
+    target: .gitignore
+    strategy:
+      type: merge
+      method: section
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

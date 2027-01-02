@@ -1,0 +1,20 @@
+id: security-iac-scan
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Scan Terraform, ARM templates, and compiled Bicep for high and critical misconfigurations with time-limited exceptions.
+tags: [security, iac, bicep, terraform, trivy, github-actions]
+managedFiles:
+  - source: targets/eng/security/iac-scan.ps1
+    target: eng/security/iac-scan.ps1
+  - source: targets/eng/security/iac-suppressions.json
+    target: eng/security/iac-suppressions.json
+    strategy:
+      type: copy
+      method: skip-if-exists
+  - source: targets/.github/workflows/security-iac-scan.yml
+    target: .github/workflows/security-iac-scan.yml
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

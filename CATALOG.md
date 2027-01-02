@@ -6,9 +6,9 @@ The packs that LunaPack maintains in `projects/packs`. See [Pack scope, taxonomy
 
 This file is generated from the pack manifests. Run `node scripts/packs/generate-catalog.mjs` after you change a manifest.
 
-- Packs: 121 (130 releases)
+- Packs: 125 (134 releases)
 - Composites: 74
-- Parts: 47
+- Parts: 51
 - Not directly installable: 9
 
 A pack that is not directly installable does not appear in `luna discover` or `luna search`. It is installed only as a dependency of another pack. A draft appears only with `--allow-draft`.
@@ -174,9 +174,13 @@ A part has no dependencies. Parts are grouped by family.
 
 | Pack                                | Latest version | Description                                                                                                             | Role | Directly installable | Dependencies |
 | ----------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------- | ---- | -------------------- | ------------ |
+| `security-container-scan`           | 1.0.0          | Scan a locally built container image for high and critical vulnerabilities before it leaves the build job.              | Part | Yes                  | -            |
 | `security-dependency-scan`          | 1.0.0          | Check npm and NuGet dependencies for known vulnerabilities and stop on severity high or critical.                       | Part | Yes                  | -            |
 | `security-disclosure`               | 1.0.0          | Publish how to report a vulnerability, with a SECURITY.md and an optional security.txt that follows RFC 9116.           | Part | Yes                  | -            |
+| `security-iac-scan`                 | 1.0.0          | Scan Terraform, ARM templates, and compiled Bicep for high and critical misconfigurations with time-limited exceptions. | Part | Yes                  | -            |
 | `security-license-check`            | 1.0.0          | Check the licences of npm and NuGet dependencies against an allow list that the project owns.                           | Part | Yes                  | -            |
+| `security-sast`                     | 1.0.0          | Run GitHub CodeQL static security analysis on pull requests and report findings in code scanning.                       | Part | Yes                  | -            |
+| `security-sbom-artifact`            | 1.0.0          | Generate a CycloneDX SBOM from a built artifact directory and keep it with the build outputs.                           | Part | Yes                  | -            |
 | `security-secret-scanning-gitleaks` | 2.0.0          | Scan staged changes and the Git history for secrets with a pinned, checksum-verified Gitleaks and a project allow list. | Part | Yes                  | -            |
 
 ### Family `release`

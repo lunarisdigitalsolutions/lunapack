@@ -1,0 +1,13 @@
+id: security-sast
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Run GitHub CodeQL static security analysis on pull requests and report findings in code scanning.
+tags: [security, sast, codeql, github-actions]
+managedFiles:
+  - source: targets/.github/workflows/security-sast.yml
+    target: .github/workflows/security-sast.yml
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

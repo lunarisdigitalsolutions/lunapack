@@ -110,6 +110,16 @@ GitHub Actions, and you install them next to it:
 - [`github-license-check-workflow`](github-license-check-workflow.md): the
   licence check for every pull request.
 
+Additional checks and build evidence install independently:
+
+- [`security-sast`](security-sast.md): CodeQL static analysis on pull requests.
+- [`security-container-scan`](security-container-scan.md): scan the final local
+  Docker image before publishing.
+- [`security-iac-scan`](security-iac-scan.md): scan Terraform, ARM and Bicep
+  definitions, with owned and expiring exceptions.
+- [`security-sbom-artifact`](security-sbom-artifact.md): retain a CycloneDX
+  inventory alongside a build artifact.
+
 ## Web quality foundation
 
 Install [`foundation-web-quality`](foundation-web-quality.md) to set up the

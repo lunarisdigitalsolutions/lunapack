@@ -1,0 +1,15 @@
+id: security-container-scan
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Scan a locally built container image for high and critical vulnerabilities before it leaves the build job.
+tags: [security, container, trivy, vulnerabilities]
+managedFiles:
+  - source: targets/eng/security/container-scan.ps1
+    target: eng/security/container-scan.ps1
+  - source: targets/.github/actions/security-container-scan/action.yml
+    target: .github/actions/security-container-scan/action.yml
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md
