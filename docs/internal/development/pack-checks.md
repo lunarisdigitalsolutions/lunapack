@@ -296,17 +296,17 @@ node --test scripts/packs/tests/github-governance.test.mjs
   rules of both tools, because neither tool runs in the test. Titles with
   the default settings of each tool must fail.
 - **Workflows.** The workflows of the three new workflow packs must use
-  `pull_request`, read permissions only, and pinned actions. Every workflow
-  and action file of the catalog must pass actionlint and the pin check of
-  `github-workflow-hygiene`. The pin check, actionlint, and zizmor must each
-  report a planted problem, and a download whose checksum differs must stop
-  the script.
+  `pull_request`, read permissions only, and pinned actions. Workflows of the
+  catalog pass actionlint. Both workflows and action manifests pass the pin
+  check of `github-workflow-hygiene`. The pin check, actionlint, and zizmor
+  must each report a planted problem, and a download whose checksum differs
+  must stop the script.
 - **Pin check.** One case for each way to write an unpinned action or image
   must fail: flow style, keys in quotes, a value on the next line, a
   container, and a service. Pinned forms, and the same words inside a
   `run: |` block or a comment, must pass.
-- **Expected zizmor findings.** zizmor runs on every workflow of the catalog
-  with the configuration of the pack. `knownZizmorFindings` in the test lists
+- **Expected zizmor findings.** zizmor scans every staged workflow and action
+  manifest using the configuration of the pack. `knownZizmorFindings` lists
   each finding in a workflow of a pack that was released earlier. The test
   fails on a finding that is not listed, and on a listed finding that is
   gone. Do not add a pack of a new pull request to the list: correct its

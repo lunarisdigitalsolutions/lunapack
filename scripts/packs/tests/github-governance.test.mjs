@@ -5,8 +5,8 @@
 // - All nine install together with the three foundations. The result passes
 //   the workflow check and the checks of the documentation foundation.
 // - The generated Dependabot, Renovate, ruleset, and label files are valid.
-// - Every workflow in the catalog passes actionlint and the pin check, and the
-//   pin check fails on an action that is not pinned.
+// - Every catalog workflow passes actionlint. Workflows and action manifests
+//   pass the pin check, and zizmor reports exactly the known findings.
 // - The ruleset script and the label script change nothing without -Apply.
 //   They talk to a stand-in for the GitHub CLI and never to GitHub.
 // - The gate script decides as its page says for simulated sets of checks.
@@ -132,6 +132,27 @@ function write(repository, path, content) {
 }
 
 const read = (repository, path) => readFileSync(join(repository, path), 'utf8')
+
+function zizmorCompleted(output) {
+  return [...output.matchAll(/\bcompleted ([^\r\n]+)\r?$/gm)].map((match) =>
+    match[1].replaceAll('\\', '/')
+  )
+}
+
+function assertZizmorClean(result, inputs) {
+  assert.equal(result.exitCode, 0, result.output)
+  const count = /zizmor: no finding in ([1-9]\d*) file\(s\)\./.exec(
+    result.output
+  )
+  assert.ok(count && Number(count[1]) >= inputs.length, result.output)
+  const completed = zizmorCompleted(result.output)
+  for (const input of inputs) {
+    assert.ok(
+      completed.includes(input),
+      `${input} was not scanned:\n${result.output}`
+    )
+  }
+}
 
 // A folder with a Luna project and the catalog as its source. With "git" it
 // is a Git repository as well.
@@ -904,9 +925,9 @@ describe('the workflows', () => {
   // installs. A file that is a template is rendered by an install.
   function installCatalogWorkflows() {
     const { repository, runLuna } = createRepository()
-    const folder = join(repository, '.github/workflows')
-    mkdirSync(folder, { recursive: true })
-    const names = []
+    install(runLuna, 'github-workflow-hygiene')
+    rmSync(join(repository, '.github/workflows/workflow-hygiene.yml'))
+    const staged = new Map()
     for (const release of latestReleases(releases)) {
       const files = release.managedFiles.filter(
         (file) =>
@@ -915,6 +936,7 @@ describe('the workflows', () => {
       if (files.length === 0) {
         continue
       }
+      let rendered = null
       if (files.some((file) => file.template)) {
         const required = Object.entries(release.parameters ?? {}).filter(
           ([, declaration]) =>
@@ -927,39 +949,47 @@ describe('the workflows', () => {
         )
         const scratch = createRepository()
         install(scratch.runLuna, release.id)
-        for (const file of files) {
-          copyFileSync(
-            join(scratch.repository, file.target),
-            join(folder, `${release.id}--${file.target.split('/').at(-1)}`)
-          )
-          names.push(`${release.id}: ${file.target}`)
-        }
-        continue
+        rendered = scratch.repository
       }
       for (const file of files) {
-        copyFileSync(
-          join(catalogFolder, release.id, release.version, file.source),
-          join(folder, `${release.id}--${file.target.split('/').at(-1)}`)
+        const workflow = /^\.github\/workflows\/([^/]+\.ya?ml)$/.exec(
+          file.target
         )
-        names.push(`${release.id}: ${file.target}`)
+        const action = /^\.github\/actions\/(.+\/action\.ya?ml)$/.exec(
+          file.target
+        )
+        assert.ok(workflow || action, `Unexpected GitHub file: ${file.target}`)
+        const path = workflow
+          ? `.github/workflows/${release.id}--${workflow[1]}`
+          : `.github/actions/${release.id}/${action[1]}`
+        const source = rendered
+          ? join(rendered, file.target)
+          : join(catalogFolder, release.id, release.version, file.source)
+        write(repository, path, readFileSync(source))
+        staged.set(`${release.id}: ${file.target}`, path)
       }
     }
-    install(runLuna, 'github-workflow-hygiene')
-    return { repository, names }
+    // The local source is fixture setup, not an installed action. The script
+    // discovers action manifests throughout the workspace, including this copy.
+    rmSync(join(repository, catalogCopy), { recursive: true, force: true })
+    return { repository, staged }
   }
 
   it(
-    'finds no error and no unpinned action in any workflow of the catalog',
+    'lints catalog workflows and checks pins in both workflows and action manifests',
     { skip },
     () => {
-      const { repository, names } = installCatalogWorkflows()
+      const { repository, staged } = installCatalogWorkflows()
       for (const [id, file] of own) {
-        assert.ok(
-          names.includes(`${id}: .github/workflows/${file}`),
-          names.join('\n')
-        )
+        assert.ok(staged.has(`${id}: .github/workflows/${file}`), id)
       }
-      assert.ok(names.length >= 12, names.join('\n'))
+      const workflows = [...staged.values()].filter((path) =>
+        path.startsWith('.github/workflows/')
+      )
+      assert.ok(workflows.length >= 12)
+      for (const id of ['security-container-scan', 'security-sbom-artifact']) {
+        assert.ok(staged.has(`${id}: .github/actions/${id}/action.yml`), id)
+      }
       seedTools(repository)
       const result = pwsh(repository, 'eng/github/workflow-hygiene.ps1', [
         '-Only',
@@ -968,9 +998,14 @@ describe('the workflows', () => {
       assert.equal(result.exitCode, 0, result.output)
       assert.match(
         result.output,
-        /pins: every action in \d+ file\(s\) is pinned/
+        new RegExp(`pins: every action in ${staged.size} file\\(s\\) is pinned`)
       )
-      assert.match(result.output, /actionlint: no finding in \d+ workflow file/)
+      assert.match(
+        result.output,
+        new RegExp(
+          `actionlint: no finding in ${workflows.length} workflow file`
+        )
+      )
     }
   )
 
@@ -1018,8 +1053,13 @@ describe('the workflows', () => {
 
   // Runs the zizmor that the script downloaded, with the options of the
   // script, and returns one line for each finding.
-  function zizmorFindings(repository) {
+  function zizmorFindings(repository, inputs) {
     const folder = '.github/workflows'
+    const files =
+      inputs ??
+      readdirSync(join(repository, folder))
+        .sort()
+        .map((name) => `${folder}/${name}`)
     const result = run(
       repository,
       join(
@@ -1036,9 +1076,7 @@ describe('the workflows', () => {
         '.github/zizmor.yml',
         '--format',
         'json',
-        ...readdirSync(join(repository, folder))
-          .sort()
-          .map((name) => `${folder}/${name}`)
+        ...files
       ]
     )
     // zizmor ends with 10 or more for a finding.
@@ -1057,21 +1095,22 @@ describe('the workflows', () => {
             (location) => location.symbolic.kind === 'Primary'
           ) ?? finding.locations[0]
         const path = place.symbolic.key.Local.verbatim_path
-        return `${path.slice(folder.length + 1)}: ${finding.ident}`
+        return `${path.replaceAll('\\', '/').replace(`${folder}/`, '')}: ${finding.ident}`
       })
       .sort()
   }
 
   it(
-    'finds with zizmor only the listed findings in the workflows of the catalog',
+    'finds with zizmor only the listed findings in catalog workflows and actions',
     { skip },
     () => {
-      const { repository, names } = installCatalogWorkflows()
+      const { repository, staged } = installCatalogWorkflows()
+      const inputs = [...staged.values()]
       seedTools(repository)
       // A new finding fails this test, and so does a listed finding that is
       // gone. Remove the entry then, here and on the page of the pack.
       assert.deepEqual(
-        zizmorFindings(repository),
+        zizmorFindings(repository, inputs),
         knownZizmorFindings
           .map(([id, file, rule]) => `${id}--${file}: ${rule}`)
           .sort()
@@ -1086,7 +1125,7 @@ describe('the workflows', () => {
       ]
       for (const id of clean) {
         assert.ok(
-          names.some((name) => name.startsWith(`${id}: `)),
+          [...staged.keys()].some((name) => name.startsWith(`${id}: `)),
           `${id} has no workflow in this run.`
         )
         assert.ok(
@@ -1096,7 +1135,7 @@ describe('the workflows', () => {
       }
       // Every listed pack was released before this test.
       for (const [id, file] of knownZizmorFindings) {
-        assert.ok(names.includes(`${id}: .github/workflows/${file}`), id)
+        assert.ok(staged.has(`${id}: .github/workflows/${file}`), id)
       }
       // The script reports them as findings, not as a check that failed.
       const result = pwsh(repository, 'eng/github/workflow-hygiene.ps1', [
@@ -1105,6 +1144,7 @@ describe('the workflows', () => {
       ])
       assert.equal(result.exitCode, 1, result.output)
       assert.match(result.output, /zizmor: reported the findings above/)
+      assert.deepEqual(zizmorCompleted(result.output).sort(), inputs.sort())
     }
   )
 
@@ -1114,6 +1154,7 @@ describe('the workflows', () => {
     () => {
       const { repository, runLuna } = createRepository()
       install(runLuna, 'github-workflow-hygiene')
+      rmSync(join(repository, catalogCopy), { recursive: true, force: true })
       // The five workflows at the paths where their packs install them.
       const scratch = installCatalogWorkflows()
       const files = [
@@ -1164,8 +1205,11 @@ describe('the workflows', () => {
         `${configuration.trimEnd()}\n${entries[1].replace('rules:\n', '')}`
       )
       result = pwsh(repository, script, ['-Only', 'zizmor'])
-      assert.equal(result.exitCode, 0, result.output)
-      assert.match(result.output, /zizmor: no finding in 6 file/)
+      const inputs = readdirSync(join(repository, '.github/workflows')).map(
+        (file) => `.github/workflows/${file}`
+      )
+      assertZizmorClean(result, inputs)
+      assert.deepEqual(zizmorFindings(repository), [])
 
       // The entries hide nothing else: another finding in a listed file,
       // and a listed finding in another file, are still reported.
@@ -3011,12 +3055,21 @@ describe('all nine packs with the three foundations', () => {
       assert.match(ignore, /# BEGIN Lunapack downloaded tool ignores/)
       assert.match(ignore, /# BEGIN Lunapack workflow check tool ignores/)
 
-      // The workflows of all installed packs, and the Dependabot file.
+      // Require actual scans of the installed workflows and Dependabot file.
+      const workflows = [...installed.keys()].filter((path) =>
+        /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)
+      )
+      const dependabotPath = '.github/dependabot.yml'
+      assert.ok(workflows.length > 0 && installed.has(dependabotPath))
       seedTools(repository)
       let result = pwsh(repository, 'eng/github/workflow-hygiene.ps1')
-      assert.equal(result.exitCode, 0, result.output)
-      assert.match(result.output, /actionlint: no finding in 3 workflow file/)
-      assert.match(result.output, /zizmor: no finding in 4 file/)
+      assertZizmorClean(result, [...workflows, dependabotPath])
+      assert.match(
+        result.output,
+        new RegExp(
+          `actionlint: no finding in ${workflows.length} workflow file`
+        )
+      )
 
       // On Windows, npm is a command file that only a shell can start.
       runOrFail(repository, 'npm install --no-audit --no-fund', [], {
