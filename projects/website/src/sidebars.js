@@ -188,6 +188,7 @@ const sidebars = {
                 'packs/reference/packs/starter-dotnet-library'
               ]
             },
+            'packs/reference/packs/adopt-hygiene',
             {
               type: 'category',
               label: '.NET repositories',

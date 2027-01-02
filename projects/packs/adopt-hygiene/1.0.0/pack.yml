@@ -1,0 +1,38 @@
+id: adopt-hygiene
+version: 1.0.0
+license: MIT
+author: Lunaris Digital Solutions <info@lunaris.digital>
+description: Introduce read-only formatting checks, a Husky pre-commit step, and repository guidance without taking over existing configuration.
+tags: [adopt, repository, formatting, husky, agents]
+parameters:
+  mode:
+    type: enum
+    default: report
+    displayName: Rollout mode
+    description: Report existing formatting debt, block formatting in changed files, block newly noncompliant files, or require all supported tracked files to pass.
+    values: [report, changed-files, no-regression, strict]
+packs:
+  - id: repository-blame-ignore
+    version: 1.0.0
+  - id: agent-instructions
+    version: 1.0.0
+managedFiles:
+  - source: fragments/gitattributes/adopt-hygiene.gitattributes
+    target: .gitattributes
+    strategy:
+      type: merge
+      method: section
+  - source: fragments/.husky/pre-commit/adopt-hygiene.sh
+    target: .husky/pre-commit
+    strategy:
+      type: merge
+      method: section
+  - source: targets/eng/hygiene/check-format.mjs
+    target: eng/hygiene/check-format.mjs
+    template: true
+  - source: targets/eng/tasks/lint.d/15-adopt-hygiene.ps1
+    target: eng/tasks/lint.d/15-adopt-hygiene.ps1
+hooks:
+  postInstall:
+    - type: instruction
+      file: instructions/install.md

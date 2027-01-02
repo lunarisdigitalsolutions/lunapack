@@ -245,6 +245,12 @@ runs:
       shell: bash
       run: npm install --global npm@11.21.3
 
+    - name: Test incremental hygiene adoption
+      shell: bash
+      env:
+        LUNA_CLI: ${{ runner.temp }}/luna-cli/luna
+      run: node --test scripts/packs/tests/adopt-hygiene.test.mjs
+
     # Build a local package and consumer, and exercise the web testing composition.
     - name: Test NuGet packaging and compatibility
       shell: bash
