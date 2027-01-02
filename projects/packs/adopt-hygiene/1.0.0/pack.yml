@@ -24,6 +24,7 @@ managedFiles:
       method: section
   - source: fragments/.husky/pre-commit/adopt-hygiene.sh
     target: .husky/pre-commit
+    # Section merge appends new markers. Verify reachability after setup.
     strategy:
       type: merge
       method: section

@@ -20,6 +20,26 @@ const manifest = {
 }
 const testOptions = { skip: skipWithoutLuna }
 
+function putCheckFirst(ws) {
+  const hook = ws.read(preCommit)
+  const marker = hook.indexOf('# BEGIN Lunapack adopt-hygiene')
+  assert.ok(marker > 0)
+  const firstLine = hook.startsWith('#!') ? hook.indexOf('\n') + 1 : 0
+  ws.write(
+    preCommit,
+    hook.slice(0, firstLine) +
+      hook.slice(marker) +
+      hook.slice(firstLine, marker)
+  )
+}
+
+function verifyHook(ws, fails = false) {
+  return ws.run(process.execPath, [check, '--verify-hook'], {
+    fails,
+    env: { XDG_CONFIG_HOME: join(ws.root, 'xdg') }
+  })
+}
+
 function installTools(ws) {
   const args = [
     'npm',
@@ -178,6 +198,28 @@ it(
     }
     assert.ok(ws.exists('.husky/pre-commit.d/50-lint-staged.sh'))
     assert.ok(ws.exists('.github/workflows/format-check.yml'))
+
+    ws.run('git', ['add', '--all'])
+    commit(ws, 'build: Seed starter and web foundation')
+    installTools(ws)
+    ws.install(pack, ['-p', 'mode=changed-files'])
+    const installedHook = ws.read(preCommit)
+    putCheckFirst(ws)
+    assert.match(verifyHook(ws), /blocks a failure/)
+    ws.write('added.json', dirtyJson)
+    ws.run('git', ['add', '--', 'added.json'])
+    assert.match(
+      commit(ws, 'fix: Reject staged formatting', { fails: true }),
+      /Needs formatting: "added\.json"/
+    )
+    ws.write('added.json', cleanJson)
+    ws.run('git', ['add', '--', 'added.json'])
+    const accepted = commit(ws, 'fix: Accept staged formatting')
+    assert.match(accepted, /Formatting \(changed-files\): 0 finding/)
+    assert.match(accepted, /gitleaks|lint-staged/i)
+    ws.write(preCommit, installedHook)
+    ws.uninstall('adopt-hygiene')
+    assert.equal(ws.read(preCommit), original[preCommit])
   }
 )
 
@@ -201,13 +243,14 @@ it(
     assert.match(ws.run(process.execPath, [check]), /report skipped/i)
     assert.match(
       ws.run(process.execPath, [check, '--mode', 'strict'], { fails: true }),
-      /Install the repository.*Prettier dependency/
+      /Install Prettier.*Git repository root/
     )
     installTools(ws)
     assert.equal(
       ws.run('git', ['config', '--local', 'core.hooksPath']).trim(),
       '.husky/_'
     )
+    assert.match(verifyHook(ws), /blocks a failure/)
 
     const format = (mode, fails = false, ref = base) =>
       ws.run(process.execPath, [check, '--mode', mode, '--base', ref], {
@@ -257,3 +300,111 @@ it(
     assert.match(blockedCommit, /"clean.json"/)
   }
 )
+
+it(
+  'rejects unstaged rule changes and uses staged rules once the worktree matches',
+  testOptions,
+  (t) => {
+    const ws = createWorkspace(t, {
+      'package.json': `${JSON.stringify(manifest, null, 2)}\n`,
+      '.gitignore': '/node_modules/\n',
+      '.prettierignore': '# Existing exclusions\n',
+      'nested/.prettierrc.json': '{}\n',
+      'nested/code.json': cleanJson
+    })
+    ws.run('git', ['add', '--all'])
+    commit(ws, 'Seed repository formatting rules')
+    ws.install(pack)
+    installTools(ws)
+    ws.write('nested/code.json', dirtyJson)
+    ws.run('git', ['add', '--', 'nested/code.json'])
+    ws.write('nested/code.json', cleanJson)
+
+    ws.write('.prettierignore', 'nested/code.json\n')
+    for (const mode of ['changed-files', 'no-regression', 'strict']) {
+      assert.match(
+        ws.run(process.execPath, [check, '--mode', mode], { fails: true }),
+        /"\.prettierignore".*matching the Git index/
+      )
+    }
+    ws.write('.prettierignore', '# Existing exclusions\n')
+    const enforce = () =>
+      ws.run(process.execPath, [check, '--mode', 'changed-files'], {
+        fails: true
+      })
+
+    ws.write('nested/.prettierrc.json', '{ "printWidth": 100 }\n')
+    ws.run('git', ['add', '--', 'nested/.prettierrc.json'])
+    ws.write('nested/.prettierrc.json', '{ "printWidth": 120 }\n')
+    assert.match(
+      enforce(),
+      /"nested\/\.prettierrc\.json".*matching the Git index/
+    )
+    ws.write('nested/.prettierrc.json', '{ "printWidth": 100 }\n')
+
+    ws.write('nested/.editorconfig', '[*.json]\nindent_style = tab\n')
+    assert.match(enforce(), /"nested\/\.editorconfig".*matching the Git index/)
+    ws.remove('nested/.editorconfig')
+    ws.write('nested/package.json', '{"prettier":{"tabWidth":4}}\n')
+    assert.match(enforce(), /"nested\/package\.json".*matching the Git index/)
+    ws.remove('nested/package.json')
+
+    assert.match(enforce(), /Needs formatting: "nested\/code\.json"/)
+    ws.write('.prettierignore', 'nested/code.json\n')
+    ws.run('git', ['add', '--', '.prettierignore'])
+    assert.match(
+      ws.run(process.execPath, [check, '--mode', 'changed-files']),
+      /0 finding/
+    )
+    assert.equal(ws.read('nested/code.json'), cleanJson)
+    assert.equal(ws.run('git', ['show', ':nested/code.json']), dirtyJson)
+  }
+)
+
+it(
+  'tells a nested-only project where to install Prettier',
+  testOptions,
+  (t) => {
+    const ws = createWorkspace(t, {
+      'packages/app/package.json': `${JSON.stringify(manifest, null, 2)}\n`
+    })
+    ws.install(pack)
+    assert.match(ws.run(process.execPath, [check]), /report skipped/i)
+    assert.match(
+      ws.run(process.execPath, [check, '--mode', 'strict'], { fails: true }),
+      /package\.json at the Git repository root/
+    )
+  }
+)
+
+it('rejects activation after an existing terminal exit', testOptions, (t) => {
+  const hook = '#!/bin/sh\nprintf "%s\\n" "existing hook ran"\nexit 0\n'
+  const ws = createWorkspace(t, {
+    'package.json': `${JSON.stringify(manifest, null, 2)}\n`,
+    '.gitignore': '/node_modules/\n',
+    [preCommit]: hook
+  })
+  ws.run('git', ['add', '--all'])
+  commit(ws, 'Seed the existing hook')
+  ws.install(pack, ['-p', 'mode=changed-files'])
+  const installedHook = ws.read(preCommit)
+  assert.ok(ws.read(preCommit).startsWith(hook))
+  installTools(ws)
+  const unusable = verifyHook(ws, true)
+  assert.match(unusable, /existing hook ran/)
+  assert.match(unusable, /did not propagate the formatting check failure/)
+  putCheckFirst(ws)
+  assert.match(verifyHook(ws), /blocks a failure/)
+  ws.write('added.json', dirtyJson)
+  ws.run('git', ['add', '--', 'added.json'])
+  assert.match(
+    commit(ws, 'Reject dirty staged file', { fails: true }),
+    /Needs formatting: "added\.json"/
+  )
+  ws.write('added.json', cleanJson)
+  ws.run('git', ['add', '--', 'added.json'])
+  assert.match(commit(ws, 'Accept clean staged file'), /existing hook ran/)
+  ws.write(preCommit, installedHook)
+  ws.uninstall('adopt-hygiene')
+  assert.equal(ws.read(preCommit), hook)
+})
