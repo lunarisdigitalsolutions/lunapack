@@ -28,12 +28,24 @@ advisory and should not require write access to pull requests.
 Use `pull_request` with read-only `contents` permission. Check out the event's
 base SHA without persisting credentials, fetch the PR head ref, and confirm
 both commits match the event before running the base script. The script reads
-head lockfiles from Git objects. No Actions policy change is required.
+head lockfiles from Git objects. The workflow uses no repository secrets.
+No Actions policy change is required.
 
 ### Consequences
 
 Contributors open the Actions run summary for findings and review status.
 The workflow does not create or update a PR comment.
+
+On `pull_request`, the PR can change the workflow definition. The revision
+checks describe how this workflow is written, so keep the check advisory and
+non-required. Fork PRs normally have restricted tokens and no repository
+secrets; same-repository PRs do not get those fork-specific protections.
+Review changes to the workflow, scanner, and license policy before merging.
+
+Checkout and scanner failures are advisory and reported as incomplete in the
+summary. Their step time limits leave time to write that summary within the
+job limit. GitHub cancellation or a hard job timeout can prevent that step
+from running.
 
 ### Confirmation
 
